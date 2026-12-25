@@ -9,79 +9,18 @@ packages first; SKIP_BUILD=1 uses those in dist/. By starting the servers you ac
 (https://aka.ms/MinecraftEULA).
 """
 
-import os
-import pathlib
-import platform
 import re
-import shutil
-import subprocess
 import sys
-import tarfile
-import zipfile
+import time
 
+import java
 from agents import Place, until
-from project import ROOT, TARGET
-from server import build, fetch, trials
+from project import ROOT
+from server import build, trials
 
 KINDS = ["native", "wasm", "java"]
 SHOP = ROOT / "examples/shop"
 DIAMOND = "minecraft:diamond"
-# The Open Bukkit Layer that runs plugins in Java, the one Soulshale 0.1.0-beta.39 installs, and the
-# library by which such a plugin offers functions.
-LAYER = "0.1.54"
-LAYERS = {
-    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "846638fba4f06f43182a696cff7e9b6ad54f3af515551976db20cb545294aaed"),
-    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "90188da1c385049a59faad97773c3a260259b9e33f22d749661314f16566b67d"),
-    ("Darwin", "arm64"): ("aarch64-apple-darwin", "47cbe1029d427804be60c04fb6699eb491bc78a58fe7d219053f5836f8d3f94d"),
-    ("Darwin", "x86_64"): ("x86_64-apple-darwin", "e97684bb563a1b3b80e424d38f8e1b626687d162d26ecba329b6c326d242f464"),
-}
-LIBRARY = "ea9cfe91cae94e987bd78dd0130daf54f539380c85ff867fd178100a37f76f74"
-LAYER_URL = f"https://github.com/hthoene/open-bukkit-layer/releases/download/v{LAYER}"
-# What the plugin in Java is compiled against, out of the list the layer brings along.
-NEEDED = re.compile(r"io\.papermc\.paper:paper-api|net\.kyori:")
-JARS = "https://repo.papermc.io/repository/maven-public"
-
-
-def java_layer():
-    """The folder with the layer."""
-    key = (platform.system(), platform.machine())
-    if key not in LAYERS:
-        sys.exit(f"no Open Bukkit Layer for {key}")
-    system, sha256 = LAYERS[key]
-    name = f"openbukkit-{LAYER}-{system}.tar.gz"
-    folder = TARGET / f"openbukkit-{LAYER}"
-    if not folder.exists():
-        with tarfile.open(fetch(f"{LAYER_URL}/{name}", name, sha256)) as archive:
-            archive.extractall(folder, filter="data")
-    return folder / "openbukkit"
-
-
-def java_plugin(layer):
-    """Compiles the shop in Java, with the library in its jar."""
-    name = f"openbukkit-plugin-apis-{LAYER}.jar"
-    library = fetch(f"{LAYER_URL}/{name}", name, LIBRARY)
-    path = [library]
-    with zipfile.ZipFile(layer / "openbukkit.jar") as package:
-        listed = package.read("libraries.txt").decode().splitlines()
-    for group, name, version, sha256 in (re.split("[: ]", l)[:4] for l in listed if NEEDED.match(l)):
-        file = f"{name}-{version}.jar"
-        path.append(fetch(f"{JARS}/{group.replace('.', '/')}/{name}/{version}/{file}", file, sha256))
-    out = TARGET / "java"
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
-    subprocess.run(
-        [pathlib.Path(os.environ["JAVA_HOME"]) / "bin/javac", "--release", "21", "-nowarn", "-proc:none",
-         "-cp", os.pathsep.join(map(str, path)), "-d", out, SHOP / "java/Shop.java"], check=True,
-    )  # fmt: skip
-    jar = TARGET / "Shop.jar"
-    with zipfile.ZipFile(jar, "w") as package, zipfile.ZipFile(library) as shared:
-        package.write(SHOP / "java/plugin.yml", "plugin.yml")
-        for file in out.rglob("*.class"):
-            package.write(file, file.relative_to(out))
-        for name in shared.namelist():
-            if name.endswith(".class"):
-                package.writestr(name, shared.read(name))
-    return jar
 
 
 class Trial(Place):
@@ -95,8 +34,7 @@ class Trial(Place):
             case "wasm":
                 files["plugins/wasm"] = [ROOT / "dist/shop.wasm"]
             case "java":
-                layer = java_layer()
-                files["plugins"] = [layer, java_plugin(layer)]
+                files["plugins"] = [java.layer(), java.plugin(SHOP / "java")]
         self.begin(f"extensions-{kind}", files)
 
     def turn(self, word):
@@ -134,6 +72,22 @@ def calls(server, agent):
     check("runs after it", until(5, lambda: price()[1] == {"coins": 5000}), price())
     well, told = agent.call("jobs_wait", job=1)
     check("the agent hears of it", well and told["state"] == "done" and told["result"]["before"] == 20, told)
+
+    begin = time.monotonic()
+    well, told = agent.call("shop_restock", item=DIAMOND, count=10)
+    check("work that goes on, quick enough", well and told == {"item": DIAMOND, "count": 10}, told)
+    well, told = agent.call("shop_restock", item=DIAMOND, count=80)
+    number = told.get("job")
+    runs = well and told["state"] == "running" and 0.3 < told["done"] < 1 and "80 pieces" in told["doing"]
+    check("its number after five seconds", runs and time.monotonic() - begin < 9, told)
+    well, told = agent.call("jobs_wait", job=number)
+    check("its end", well and told["state"] == "done" and told["result"]["count"] == 80, told)
+    number = agent.call("shop_restock", item=DIAMOND, count=9000)[1].get("job")
+    listed = agent.call("jobs_list")[1]["jobs"]
+    check("in the list", listed[0]["job"] == number and listed[0]["state"] == "running", listed)
+    agent.call("jobs_cancel", job=number)
+    well, told = agent.call("jobs_wait", job=number)
+    check("stopped", told["state"] == "not done" and "sent back" in told["why"], told)
 
 
 def test(server):
@@ -174,7 +128,7 @@ def test(server):
 
 
 def main():
-    kinds = sys.argv[1:] or [k for k in KINDS if k != "java" or os.environ.get("JAVA_HOME")]
+    kinds = sys.argv[1:] or [k for k in KINDS if k != "java" or java.is_there()]
     if any(kind not in KINDS for kind in kinds):
         sys.exit(__doc__)
     build(".", "native")

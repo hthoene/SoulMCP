@@ -5,8 +5,10 @@
 #![deny(unsafe_code)]
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
-use soulkit_api::tools::{Instead, Tool, Tools};
+use soulkit_api::orders::new_id;
+use soulkit_api::tools::{Follow, Instead, Progress, Tool, Tools};
 use soulkit_api::{Refused, record};
 use soulkit_server::sdk::{self, prelude::*};
 
@@ -46,8 +48,59 @@ record! {
     }
 }
 
+record! {
+    /// What is delivered.
+    pub struct Delivery {
+        /// The item, for example `minecraft:diamond`.
+        item: String,
+        /// How many pieces, at most 10000.
+        count: u32,
+    }
+}
+
+/// How long one piece takes to come.
+const PIECE: Duration = Duration::from_millis(100);
+/// How long is said how a delivery has ended.
+const KEPT: Duration = Duration::from_secs(600);
+
 struct Shop {
     prices: BTreeMap<String, f64>,
+    /// What is on its way, by the id of the order, and since when.
+    deliveries: BTreeMap<String, (Delivery, Instant)>,
+}
+
+impl Shop {
+    /// Takes an order for what comes later.
+    fn order(&mut self, wanted: Delivery) -> Instead {
+        if wanted.count > 10_000 {
+            return Refused::new("too-many".into(), "At most 10000 pieces.").into();
+        }
+        self.deliveries
+            .retain(|_, (delivery, since)| since.elapsed() < PIECE * delivery.count + KEPT);
+        let id = format!("{:032x}", new_id().to_u128());
+        self.deliveries.insert(id.clone(), (wanted, Instant::now()));
+        Instead::Order(id)
+    }
+
+    /// Says how far a delivery is, or sends it back.
+    fn delivery(&mut self, follow: &Follow) -> Result<Progress, Instead> {
+        let Some((delivery, since)) = self.deliveries.get(&follow.order) else {
+            return Err(Refused::not_found("delivery").into());
+        };
+        let share = since.elapsed().as_secs_f64() / (PIECE * delivery.count).as_secs_f64();
+        if share >= 1.0 {
+            return Ok(Progress::done(delivery.clone()));
+        }
+        if follow.cancel {
+            self.deliveries.remove(&follow.order);
+            return Ok(Progress::failed("The delivery was sent back"));
+        }
+        let text = format!(
+            "{} pieces of {} on their way",
+            delivery.count, delivery.item
+        );
+        Ok(Progress::at(Some(share)).doing(text))
+    }
 }
 
 impl Plugin for Shop {
@@ -81,9 +134,19 @@ impl Plugin for Shop {
                     Ok(Changed { before, coins })
                 },
             )
+            .add(
+                Tool::change(
+                    "restock",
+                    "Orders pieces of an item for the shop. Ten pieces take a second to come.",
+                )
+                .long(),
+                |shop, _, wanted: Delivery| Err::<Delivery, _>(shop.order(wanted)),
+            )
+            .orders(|shop, _, _, follow| shop.delivery(&follow))
             .register()?;
         let prices = [("minecraft:diamond".to_owned(), 12.5)].into();
-        Ok(Self { prices })
+        let deliveries = BTreeMap::new();
+        Ok(Self { prices, deliveries })
     }
 }
 

@@ -94,7 +94,7 @@ SoulMCP listens on its own port with one address, `/mcp`, and speaks MCP over HT
 | **Private network** (WireGuard, Tailscale) | small teams | the network | SoulMCP listens on the address in that network; needs `allow-plain = true` |
 | **Reverse proxy** (Caddy, nginx, cloudflared) | web clients, which need a public address on port 443 [R] | the proxy | the proxy fetches the certificate |
 | **Certificate in SoulMCP** | a server without a proxy | SoulMCP (TLS 1.3 and 1.2) | `tls.certificate` and `tls.key`; read again when the files change |
-| **Rented server with a single port** | many | nobody yet | not possible today; gap G7 |
+| **Rented server with a single port** | many | nobody yet | not possible today; Soulshale plans it without a date (gap G7) |
 
 - **An address that is not local, without TLS, is refused** at the start with a message that names the ways above. `allow-plain = true` overrides it.
 - In Docker the plugin has to listen on `0.0.0.0` inside the container; the example in the settings file maps it with `-p 127.0.0.1:25590:25590`.
@@ -182,7 +182,7 @@ Nobody wants to tick a hundred boxes. A key starts with a level and then gets mo
 | `build` | `look`, and taking back its own work, SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
 | `operate` | `moderate` and `build`, and settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name | files, free commands, rights of players, installing plugins |
 | `full` | every function, also those that plugins add later | what is fixed in section 7.3; private data and free commands, until each is switched on |
-| `none` | only what concerns the key itself (`me`, `jobs.wait`); the rights are given one by one | |
+| `none` | only what concerns the key itself (`me`, `jobs.list`, `jobs.wait`, `jobs.cancel`); the rights are given one by one | |
 
 Example in `keys.toml`:
 
@@ -588,7 +588,7 @@ So the trial and most of S2 to S4 do not wait. There is no substitute meanwhile:
 
 ## 13. Long work and events
 
-**Long work.** A call answers within 50 seconds. What takes longer than 5 seconds returns a job with its number: `{"job": 41, "what": "Back up all worlds", "state": "running", "done": 0.3, "doing": "saving north"}`. `jobs.list` shows all of the key, `jobs.cancel(41)` stops one after the step it is in, or takes back a question to a person. `jobs.wait(41)` answers when it ends, at the latest after 50 seconds. That works with every client. Clients that know MCP's extension "Tasks" get it in that form [R: Claude Code does]. A job goes on when the connection breaks and belongs to the key; its result is kept for an hour. At a restart, unfinished jobs are reported as interrupted.
+**Long work.** A call answers within 50 seconds. What takes longer than 5 seconds returns a job with its number: `{"job": 41, "what": "Back up all worlds", "state": "running", "done": 0.3, "doing": "saving north"}`. `jobs.list` shows all of the key, `jobs.cancel(41)` stops one after the step it is in, or takes back a question to a person. `jobs.wait(41)` answers when it ends, at the latest after 50 seconds. That works with every client. Clients that know MCP's extension "Tasks" get it in that form [R: Claude Code does]. A job goes on when the connection breaks and belongs to the key; its result is kept for an hour. At a restart, unfinished jobs are reported as interrupted. Long work of other plugins is in the same list.
 
 **Events.** `events.wait(kinds, after, seconds)` answers as soon as something of these kinds happens, or after at most 50 seconds, with a mark to go on from without missing anything.
 
@@ -704,7 +704,7 @@ In **Java** or another language the plugin offers `describe` and its functions t
 | **Class** | The plugin says it. **If it says nothing, it is danger.** The operator can raise it in the settings, and lower it, too. |
 | **Reload** | Functions disappear with the plugin and return with it, for the agent within a second. A call that runs meanwhile gets "the plugin is gone". |
 | **Wrong descriptions** | The function is left out and the console names the plugin, the field and the reason. The others of the plugin stay. |
-| **Limits** | 128 functions a plugin, 30 seconds a call (Soulshale's limit for late answers [R]); longer work returns a job. |
+| **Limits** | 128 functions a plugin, 30 seconds a call (Soulshale's limit for late answers [R]). Longer work answers with an order (`Instead::Order`), and `Tools::orders` says how far it is: for the agent a job like any other. |
 | **Unclear end** | If Soulshale cannot say whether a call arrived (`Unclear`), it is **never repeated**. The agent hears that it may or may not have happened and that it has to look first. |
 | **Who calls** | For the plugin the caller is SoulMCP, which cannot be forged. SoulMCP passes on the name of the agent and whether a person confirmed; the plugin can check more itself. |
 | **Trust** | SoulMCP checks the input against the description before the plugin sees it, and shortens and cleans what comes back. It cannot check whether a function marked `read` really changes nothing. |
@@ -756,7 +756,7 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 | `[sleep]` | `keep-awake` (false) |
 | `[pictures]` | `size`, `area`, `memory-mb` (32) |
 
-**Sleep:** a sleeping server does not hear an agent, and nothing wakes it through a plugin's port today (gap G8). `keep-awake = true` keeps it awake while an active key exists; the default leaves the server its sleep and says so in `/soulmcp`.
+**Sleep:** a sleeping server does not hear an agent, and nothing wakes it through a plugin's port, or every scanner of ports would. `keep-awake = true` keeps it awake while an active key exists; the default leaves the server its sleep and says so in `/soulmcp`.
 
 **Pause:** an empty server pauses after `pause-when-empty-seconds` (60 by default) and then ticks no world. A function that looks at a world keeps it from pausing for as long as the look takes, a tick or two; then it pauses again [T].
 

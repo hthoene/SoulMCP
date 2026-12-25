@@ -179,7 +179,9 @@ impl Jobs {
     /// Notes how far a job is.
     pub fn is_at(&self, number: u64, share: Option<f64>, doing: &str) {
         if let Some(job) = self.inner().all.get_mut(&number) {
-            job.share = share.map(|share| share.clamp(0.0, 1.0));
+            job.share = share
+                .filter(|share| share.is_finite())
+                .map(|share| share.clamp(0.0, 1.0));
             job.doing = (!doing.is_empty()).then(|| doing.to_owned());
         }
     }

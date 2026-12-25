@@ -9,8 +9,6 @@ use std::{fs, io};
 use soulkit::command::Sender;
 use soulkit::files::Problem;
 use soulkit::message::{Message, Text};
-use soulkit_api::Fault;
-use soulkit_api::tools::{Answer, By, json};
 use soulkit_server::sdk::{Player, info, warn};
 use soulkit_server::texts::Texts;
 use soulmcp_core::Core;
@@ -56,21 +54,7 @@ impl Runner for State {
         };
         let foreign = self.foreign.get();
         let foreign = foreign.ok_or_else(|| Stop::refused("The plugin is gone."))?;
-        let by = By {
-            agent: Some(call.view.key.name.clone()),
-            confirmed: call.is_confirmed,
-            preview: call.is_preview,
-        };
-        let answer = foreign.call(plugin, &call.function.tool.name, call.input, by);
-        match answer {
-            Ok(Answer::Done(data)) => Ok(json::from_data(data).into()),
-            Ok(Answer::Ask(text)) => Err(Stop::Ask(text)),
-            Err(fault) if fault.is_unclear() => Err(Stop::Unclear(fault.to_string())),
-            Err(fault @ (Fault::Refused(_) | Fault::Missing(_))) => {
-                Err(Stop::Refused(fault.to_string()))
-            }
-            Err(fault) => Err(Stop::Failed(fault.to_string())),
-        }
+        foreign.run(plugin, &call)
     }
 
     fn check(&self, call: Call<'_>) -> Result<Option<String>, Stop> {
