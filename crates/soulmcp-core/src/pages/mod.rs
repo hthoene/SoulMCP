@@ -159,6 +159,9 @@ impl Site {
             if let Some(why) = self.text.gone.get(path) {
                 return format!("{path} is gone: {}.", why.trim_end_matches('.'));
             }
+            if path == "object" {
+                return "object stands beside make and set, not in them.".to_owned();
+            }
             format!("There is no value {path} on this page. pages.about finds it by a word.")
         })
     }

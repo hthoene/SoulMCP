@@ -24,7 +24,8 @@ record! {
     pub struct Edit {
         /// The page.
         page: String,
-        /// The object, on a page that has some; with `make` its new name.
+        /// The object, on a page that has some. A new one gets this name: it stands beside `make`, not
+        /// in it.
         object: Option<String>,
         /// Other values by their paths.
         set: Option<BTreeMap<String, NewValue>>,

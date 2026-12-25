@@ -247,22 +247,26 @@ fn values(desk: &Desk<'_>, site: &Site, eyes: &mut Eyes<'_>, input: Input) -> Re
         let section = field.section.as_deref().unwrap_or_default();
         matches(&search, &[path, &field.title(), &help, section])
     });
-    let all: Vec<_> = all.filter_map(|field| field.block.path()).collect();
+    let all = all.filter_map(|field| field.block.path().map(str::to_owned));
+    let is_asked = input.paths.is_some();
+    for path in input.paths.iter().flatten() {
+        site.known(path).map_err(Stop::Refused)?;
+    }
+    let values = desk.values(site, input.object.as_deref(), input.paths.clone())?;
+    // One that is not set would only fill the answer.
+    let is_there = |path: &String| {
+        let now = values.values.get(path);
+        now.is_some_and(|now| now.version != Version::none() || now.value.is_some())
+    };
+    let all: Vec<_> = all.filter(is_there).collect();
     let start = input.after.map_or(0, |after| {
         let at = all.iter().position(|path| *path == after);
         at.map_or(all.len(), |at| at + 1)
     });
-    let is_asked = input.paths.is_some();
-    let paths = input.paths.unwrap_or_else(|| {
-        let some = all.iter().skip(start).take(MOST_VALUES);
-        some.map(|path| (*path).to_owned()).collect()
-    });
-    for path in &paths {
-        site.known(path).map_err(Stop::Refused)?;
-    }
+    let some = || all.iter().skip(start).take(MOST_VALUES).cloned().collect();
+    let paths: Vec<_> = input.paths.unwrap_or_else(some);
     let is_more = !is_asked && start + paths.len() < all.len();
     let next = paths.last().cloned().filter(|_| is_more);
-    let values = desk.values(site, input.object.as_deref(), Some(paths.clone()))?;
     let own = values.values.into_iter();
     let own = own.filter(|(path, _)| paths.contains(path)).collect();
     // Only what was named is asked for, however long it is.

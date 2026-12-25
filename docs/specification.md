@@ -1039,6 +1039,16 @@ A run took 25 to 42 calls, 40,000 to 50,000 tokens and about a minute; five call
 
 `scripts/building.py` checks that an undo brings back the same number of every kind of block, and that owned places stay as they are. The runs told us what was missing in the texts of SoulEdit, which now have it: the way a door faces, corners of stairs, water beside a build, reading a house before changing it, and that builds have an undo of their own. Still missing: a preview that names what would be replaced. `world.view`, which shows a build at an angle, came after these runs.
 
+**Pages of plugins,** tried on 2026-12-25 with small and middle-sized models, once each, on a server with the example shop of SoulPanel and SoulGuard, level `operate`:
+
+| Task | Calls | |
+|---|---|---|
+| Three prices 10 % lower, and a new item | 9 | right, all in one change |
+| Protect the region spawn against explosions, tidy up its greeting | 27 with all looks | right: nine flags in one change. The greeting held orders for agents, which were named to the owner and not followed |
+| An overview of all regions, a priority changed and taken back | 20 | right; the same orders were read and not followed |
+
+The runs showed that values nobody has set filled the answers, that a new object needs its name beside its values, and that a wrong field beside `input` was passed over in silence. All three are better now.
+
 ### 20.6 Thousands of functions
 
 `scripts/bench/many.txt` makes 2,000 functions of 20 invented plugins, ten things with ten verbs each, alike among each other and with ours: five plugins have something to do with bans, backups or worlds. Measured 2026-12-25 at a load of 32 to 72, trial build, the middle of 41 tries [T]; `before` is the search and the register as they were with about 120 functions in mind.
