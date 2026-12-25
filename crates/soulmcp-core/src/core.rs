@@ -424,7 +424,17 @@ impl Core {
     }
 
     fn apply(&self, key: &mut Key, change: Change, by: By<'_>) -> Result<(), Text> {
-        // What only takes something away anybody may do who may use the command.
+        // What only takes something away anybody may do who may use the command. A bound that the
+        // console has set only the console loosens.
+        let is_looser = match &change {
+            Change::Resume => key.is_paused,
+            Change::Confirm(confirm) => confirm.strictness() < key.confirm.strictness(),
+            Change::Limits(limits) => limits.is_wider_than(key.limits, &self.settings.get().limits),
+            _ => false,
+        };
+        if is_looser && key.ceiling.is_none() && matches!(by, By::Player { .. }) {
+            return Err(text("key.of-console", key.name.clone()));
+        }
         match change {
             Change::Pause => key.is_paused = true,
             Change::Resume => key.is_paused = false,

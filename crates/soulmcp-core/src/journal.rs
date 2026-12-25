@@ -1,6 +1,8 @@
 //! The log of what agents do: `log/<day>.jsonl`, a line for each call.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::IpAddr;
@@ -17,10 +19,26 @@ use crate::time;
 
 const FOLDER: &str = "log";
 const DAY: u64 = 24 * 3600;
-/// How much of a day is read at most, from its end.
-const MOST_BYTES: u64 = 2_000_000;
+/// The highest number of a job there was. A number a person has once answered never means another
+/// question, even if the lines about it are gone.
+const LAST_JOB: &str = "last-job";
+/// How large a file gets at most, and which share of everything. Then the next one begins, so that
+/// the oldest can go.
+const FILE_BYTES: u64 = 20_000_000;
+const FILES: u64 = 20;
+/// How much is read at once, from the end.
+const BLOCK: u64 = 256 * 1024;
+/// How much is searched at most for the last lines of a key, and for what was cut off.
+const MOST_SEARCHED: u64 = 256_000_000;
+const MOST_CAUGHT_UP: u64 = 64_000_000;
 /// Letters of a value in a line. Of longer ones the beginning, the length and the hash are kept.
 const MOST_LETTERS: usize = 500;
+/// Bytes of a whole input in a line, and of one that was refused: nobody shall fill the log or hide
+/// something in it.
+const MOST_INPUT: usize = 4000;
+const MOST_BRIEF: usize = 1000;
+/// Letters of a sentence in a line.
+const MOST_SENTENCE: usize = 2000;
 
 /// What became of a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -58,9 +76,9 @@ pub struct Line<'a> {
     pub from: Option<IpAddr>,
     /// The function by its full name, or what the agent has called it.
     pub function: &'a str,
-    /// What it was given. Secrets are blanked and long texts shortened when it is written.
+    /// What it was given.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub input: Option<&'a Value>,
+    pub input: Option<&'a Shown>,
     /// The number of the job, if it is one: long work, or a question to a person.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<u64>,
@@ -81,10 +99,75 @@ pub struct Line<'a> {
     pub why: Option<&'a str>,
 }
 
+/// An input as people and the log see it: without secrets, and never longer than a line should be.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Shown {
+    value: Value,
+    #[serde(skip)]
+    is_cut: bool,
+}
+
+impl Shown {
+    /// The form of what an agent has given.
+    pub fn of(input: &Value) -> Self {
+        let value = shown(input, "");
+        let own = Self {
+            value,
+            is_cut: false,
+        };
+        own.within(MOST_INPUT, || whole(input, "").to_string())
+    }
+
+    /// The same for a call that has not run, of which the beginning is enough.
+    #[must_use]
+    pub fn brief(self) -> Self {
+        let whole = self.value.to_string();
+        self.within(MOST_BRIEF, || whole)
+    }
+
+    /// As it is, or if it is too long the beginning, the length and the hash of the whole.
+    fn within(self, most: usize, whole: impl FnOnce() -> String) -> Self {
+        let text = self.value.to_string();
+        if self.is_cut || text.len() <= most {
+            return self;
+        }
+        let whole = whole();
+        let start: String = text.chars().take(MOST_LETTERS).collect();
+        let value = json!({ "start": start, "bytes": whole.len(), "sha256": hex(&hash(&whole)) });
+        Self {
+            value,
+            is_cut: true,
+        }
+    }
+
+    /// Its value.
+    pub const fn value(&self) -> &Value {
+        &self.value
+    }
+}
+
+impl fmt::Display for Shown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.value.fmt(f)
+    }
+}
+
 #[derive(Debug)]
 struct Open {
     day: u64,
+    size: u64,
     file: File,
+}
+
+/// A file of the log, the older first.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Part {
+    day: u64,
+    /// `2026-12-25.jsonl` is the first one of its day, `2026-12-25.2.jsonl` the second one.
+    number: u32,
+    size: u64,
+    path: PathBuf,
 }
 
 /// Writes the log. Everything here touches files and belongs beside the ticks.
@@ -92,6 +175,7 @@ struct Open {
 pub struct Journal {
     folder: PathBuf,
     open: Mutex<Option<Open>>,
+    last_job: Mutex<u64>,
 }
 
 impl Journal {
@@ -100,132 +184,207 @@ impl Journal {
         Self {
             folder: folder.join(FOLDER),
             open: Mutex::default(),
+            last_job: Mutex::default(),
         }
     }
 
     /// Writes a line and answers its text. When this returns, the system has it: it survives a
     /// crash of the server.
     pub fn write(&self, line: &Line<'_>, now: u64, settings: &Log) -> io::Result<String> {
-        let input = line.input.map(|input| shown(input, ""));
+        let sentence = |text: Option<&'_ str>| text.map(shortened).map(Cow::into_owned);
+        let (about, why) = (sentence(line.about), sentence(line.why));
         let line = Line {
-            input: input.as_ref(),
+            about: about.as_deref(),
+            why: why.as_deref(),
             ..line.clone()
         };
         let mut value = serde_json::to_value(&line)?;
         value["time"] = time::text(now).into();
         let text = value.to_string();
-        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let written = format!("{text}\n");
         let day = now / DAY;
-        let is_other = open.as_ref().is_none_or(|open| open.day != day);
-        if is_other {
-            fs::create_dir_all(&self.folder)?;
-            self.tidy(day, settings);
-            let name = time::text(day * DAY);
-            let name = name.split('T').next().unwrap_or_default();
-            let mut options = OpenOptions::new();
-            options.append(true).create(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-            let file = options.open(self.folder.join(format!("{name}.jsonl")))?;
-            *open = Some(Open { day, file });
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_full = |open: &Open| open.day != day || open.size >= most_of_a_file(settings);
+        if open.as_ref().is_none_or(is_full) {
+            *open = Some(self.next(day, settings)?);
         }
         if let Some(open) = open.as_mut() {
-            open.file.write_all(format!("{text}\n").as_bytes())?;
+            open.file.write_all(written.as_bytes())?;
+            open.size += written.len() as u64;
         }
         Ok(text)
     }
 
-    /// The highest number of a job there was, and the last line of each job that has not ended. Looks
-    /// only at the last days, and at none before the day a job ended or began.
-    pub fn jobs(&self) -> (u64, Vec<Value>) {
-        const DAYS: usize = 7;
-        let (mut last, mut jobs) = (0, BTreeMap::<u64, Option<Value>>::new());
-        let days = self.days();
-        let mut is_last = false;
-        for (_, _, path) in days.iter().rev().take(DAYS) {
-            for line in end_of(path).unwrap_or_default().lines().rev() {
-                let Ok(line) = serde_json::from_str::<Value>(line) else {
-                    continue;
-                };
-                let Some(number) = line["job"].as_u64() else {
-                    continue;
-                };
-                last = last.max(number);
-                if matches!(
-                    line["what"].as_str(),
-                    Some("asks" | "begins" | "interrupted")
-                ) {
-                    jobs.entry(number).or_insert(Some(line));
-                } else {
-                    jobs.insert(number, None);
-                }
-            }
-            // Work can go on past midnight.
-            if is_last {
-                break;
-            }
-            is_last = last > 0;
+    /// The file for the next lines: the last one of the day while it has room, or else a new one.
+    fn next(&self, day: u64, settings: &Log) -> io::Result<Open> {
+        fs::create_dir_all(&self.folder)?;
+        self.tidy(day, settings);
+        let last = self.parts().pop().filter(|part| part.day == day);
+        let number = match last {
+            Some(part) if part.size < most_of_a_file(settings) => part.number,
+            Some(part) => part.number + 1,
+            None => 1,
+        };
+        let name = time::text(day * DAY);
+        let name = name.split('T').next().unwrap_or_default();
+        let name = match number {
+            1 => format!("{name}.jsonl"),
+            number => format!("{name}.{number}.jsonl"),
+        };
+        let mut options = OpenOptions::new();
+        options.append(true).create(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(self.folder.join(name))?;
+        let size = file.metadata()?.len();
+        Ok(Open { day, size, file })
+    }
+
+    /// Remembers the number of a job, so that it is never given again.
+    pub fn numbered(&self, job: u64) {
+        let mut last = self.last_job.lock().unwrap_or_else(PoisonError::into_inner);
+        if job > *last {
+            *last = job;
+            // Without it the lines of the log still say it, unless they are gone.
+            let _ = fs::create_dir_all(&self.folder)
+                .and_then(|()| fs::write(self.folder.join(LAST_JOB), job.to_string()));
         }
+    }
+
+    /// The highest number of a job there was, and the last line of each job that has not ended. Looks
+    /// only at the last days.
+    pub fn jobs(&self) -> (u64, Vec<Value>) {
+        const DAYS: u64 = 7;
+        let last = fs::read_to_string(self.folder.join(LAST_JOB)).ok();
+        let mut last = last.and_then(|last| last.trim().parse().ok()).unwrap_or(0);
+        let mut jobs = BTreeMap::<u64, Option<Value>>::new();
+        let mut parts = self.parts();
+        let newest = parts.last().map_or(0, |part| part.day);
+        parts.retain(|part| part.day + DAYS > newest);
+        search(&parts, "\"job\":", MOST_CAUGHT_UP, |line| {
+            if let Some(number) = line["job"].as_u64() {
+                last = last.max(number);
+                let what = line["what"].as_str();
+                let is_open = matches!(what, Some("asks" | "begins" | "interrupted"));
+                jobs.entry(number).or_insert(is_open.then_some(line));
+            }
+            true
+        });
         (last, jobs.into_values().flatten().collect())
     }
 
     /// The last lines, the newest first, all or those of a key by its name.
     pub fn last(&self, key: Option<&str>, count: usize) -> Vec<Value> {
         let mut lines = Vec::new();
-        for (_, _, path) in self.days().into_iter().rev() {
-            // A day that cannot be read is left out; its file says more than we could.
-            let day = end_of(&path).unwrap_or_default();
-            let entries = day
-                .lines()
-                .rev()
-                .filter_map(|line| serde_json::from_str(line).ok());
-            let is_asked = |line: &Value| key.is_none_or(|key| line["key"] == key);
-            lines.extend(entries.filter(is_asked).take(count - lines.len()));
-            if lines.len() == count {
-                break;
-            }
-        }
+        let part = key.map(|key| format!("\"key\":{}", Value::from(key)));
+        search(
+            &self.parts(),
+            &part.unwrap_or_default(),
+            MOST_SEARCHED,
+            |line| {
+                if key.is_none_or(|key| line["key"] == key) {
+                    lines.push(line);
+                }
+                lines.len() < count
+            },
+        );
         lines
     }
 
-    /// The days there are with the size and place of each, the oldest first.
-    fn days(&self) -> Vec<(u64, u64, PathBuf)> {
+    /// The files there are, the oldest first.
+    fn parts(&self) -> Vec<Part> {
         let files = fs::read_dir(&self.folder).into_iter().flatten().flatten();
-        let day = |file: fs::DirEntry| {
+        let part = |file: fs::DirEntry| {
             let name = file.file_name().into_string().ok()?;
-            let day = time::parse(name.strip_suffix(".jsonl")?)? / DAY;
-            Some((day, file.metadata().ok()?.len(), file.path()))
+            let name = name.strip_suffix(".jsonl")?;
+            let (day, number) = match name.split_once('.') {
+                Some((day, number)) => (day, number.parse().ok()?),
+                None => (name, 1),
+            };
+            Some(Part {
+                day: time::parse(day)? / DAY,
+                number,
+                size: file.metadata().ok()?.len(),
+                path: file.path(),
+            })
         };
-        let mut days: Vec<_> = files.filter_map(day).collect();
-        days.sort_unstable();
-        days
+        let mut parts: Vec<_> = files.filter_map(part).collect();
+        parts.sort_unstable();
+        parts
     }
 
-    /// Deletes what is too old, and the oldest while all is too much.
+    /// Deletes what is too old, and the oldest while there is no room for another whole file.
     fn tidy(&self, today: u64, settings: &Log) {
-        let days = self.days();
-        let mut size: u64 = days.iter().map(|(_, size, _)| size).sum();
-        for (day, own, path) in days {
-            let is_old = day + u64::from(settings.days) <= today;
-            if (is_old || size > settings.size_mb * 1_000_000) && fs::remove_file(path).is_ok() {
-                size -= own;
+        let parts = self.parts();
+        let most = settings.size_mb * 1_000_000 - most_of_a_file(settings);
+        let mut size: u64 = parts.iter().map(|part| part.size).sum();
+        for part in parts {
+            let is_old = part.day + u64::from(settings.days) <= today;
+            if (is_old || size > most) && fs::remove_file(part.path).is_ok() {
+                size -= part.size;
             }
         }
     }
 }
 
-/// The end of a file, from the beginning of a line on.
-fn end_of(path: &Path) -> io::Result<String> {
+fn most_of_a_file(settings: &Log) -> u64 {
+    (settings.size_mb * 1_000_000 / FILES).min(FILE_BYTES)
+}
+
+/// A sentence as long as a line should have it.
+fn shortened(text: &str) -> Cow<'_, str> {
+    match text.char_indices().nth(MOST_SENTENCE) {
+        Some((end, _)) => format!("{}…", &text[..end]).into(),
+        None => text.into(),
+    }
+}
+
+/// Shows the lines that have `part` in them, the newest first, until `see` has enough or `most` bytes
+/// are read. A file that cannot be read is left out; it says more than we could.
+fn search(parts: &[Part], part: &str, most: u64, mut see: impl FnMut(Value) -> bool) {
+    let mut left = most;
+    let mut see = |line: &str| {
+        let line = line.contains(part).then(|| serde_json::from_str(line).ok());
+        line.flatten().is_none_or(&mut see)
+    };
+    for file in parts.iter().rev() {
+        if !read_back(&file.path, &mut left, &mut see).unwrap_or(true) {
+            break;
+        }
+    }
+}
+
+/// Reads a file line by line from its end. Whether there is a wish for more.
+fn read_back(path: &Path, left: &mut u64, see: &mut impl FnMut(&str) -> bool) -> io::Result<bool> {
     let mut file = File::open(path)?;
-    let from = file.metadata()?.len().saturating_sub(MOST_BYTES);
-    file.seek(SeekFrom::Start(from))?;
-    let mut bytes = Vec::new();
-    file.take(MOST_BYTES).read_to_end(&mut bytes)?;
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    Ok(match text.split_once('\n') {
-        Some((_, whole)) if from > 0 => whole.to_owned(),
-        _ => text,
-    })
+    let mut end = file.metadata()?.len();
+    // The end of a line that begins before what was read.
+    let mut rest = Vec::new();
+    while end > 0 {
+        if *left == 0 {
+            return Ok(false);
+        }
+        let from = end.saturating_sub(BLOCK);
+        file.seek(SeekFrom::Start(from))?;
+        let mut bytes = Vec::new();
+        (&file).take(end - from).read_to_end(&mut bytes)?;
+        bytes.append(&mut rest);
+        let whole = match bytes.iter().position(|byte| *byte == b'\n') {
+            _ if from == 0 => 0,
+            Some(at) => at + 1,
+            None => bytes.len(),
+        };
+        for line in String::from_utf8_lossy(&bytes[whole..]).lines().rev() {
+            if !see(line) {
+                return Ok(false);
+            }
+        }
+        bytes.truncate(whole);
+        rest = bytes;
+        *left = left.saturating_sub(end - from);
+        end = from;
+    }
+    Ok(true)
 }
 
 /// A value for people who want to see all of it: only without secrets.
@@ -242,8 +401,8 @@ pub fn whole(value: &Value, name: &str) -> Value {
     }
 }
 
-/// A value for people and the log: without secrets, long texts shortened.
-pub fn shown(value: &Value, name: &str) -> Value {
+/// A value without secrets, long texts and lists shortened.
+fn shown(value: &Value, name: &str) -> Value {
     match value {
         Value::Null => Value::Null,
         _ if is_secret(name) => "<hidden>".into(),
@@ -274,7 +433,7 @@ mod tests {
 
     use super::*;
 
-    fn line(input: &Value) -> Line<'_> {
+    fn line(input: &Shown) -> Line<'_> {
         Line {
             what: What::Begins,
             key: "helper",
@@ -295,9 +454,9 @@ mod tests {
     fn lines_hold_no_secrets_and_no_long_texts() {
         let folder = folder("journal-lines");
         let journal = Journal::new(&folder);
-        let input = json!({
+        let input = Shown::of(&json!({
             "text": "é".repeat(501), "a": [{ "db-password": "abc" }], "token": ["x"], "monkey": 1,
-        });
+        }));
         let text = journal.write(&line(&input), 0, &Log::default()).unwrap();
         let read: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(read["input"]["a"][0]["db-password"], "<hidden>");
@@ -317,7 +476,7 @@ mod tests {
         let folder = folder("journal-last");
         let journal = Journal::new(&folder);
         assert_eq!(journal.last(None, 5), [] as [Value; 0]);
-        let input = json!({});
+        let input = Shown::of(&json!({}));
         for number in 0..6 {
             let mut line = line(&input);
             line.key = if number % 2 == 0 { "even" } else { "odd" };
@@ -339,7 +498,7 @@ mod tests {
     fn old_days_go() {
         let folder = folder("journal-days");
         let journal = Journal::new(&folder);
-        let input = json!({ "text": "a".repeat(400) });
+        let input = Shown::of(&json!({ "text": "a".repeat(400) }));
         let settings = Log {
             days: 3,
             ..Log::default()
@@ -363,5 +522,61 @@ mod tests {
                 "note.txt"
             ]
         );
+    }
+
+    #[test]
+    fn nobody_fills_it_or_hides_something_in_it() {
+        let folder = folder("journal-flood");
+        let journal = Journal::new(&folder);
+        let settings = Log {
+            size_mb: 1,
+            ..Log::default()
+        };
+        let small = Shown::of(&json!({}));
+        let quiet = Line {
+            key: "quiet",
+            job: Some(7),
+            ..line(&small)
+        };
+        journal.write(&quiet, 0, &settings).unwrap();
+        journal.numbered(7);
+        // Many fields and nested lists, which are not shortened one by one.
+        let fields = (0..9000).map(|n| (format!("k{n}"), json!(vec![["\"key\":\"quiet\""; 9]; 9])));
+        let large = Shown::of(&Value::Object(fields.collect()));
+        assert!(
+            large.to_string().len() < 2000 && large.value()["bytes"].as_u64() > Some(1_000_000)
+        );
+        let sentence = "x".repeat(9000);
+        let loud = Line {
+            why: Some(&sentence),
+            ..line(&large)
+        };
+        let size = || -> u64 { journal.parts().iter().map(|part| part.size).sum() };
+        for _ in 0..300 {
+            journal.write(&loud, 0, &settings).unwrap();
+        }
+        // It lies more than one block and several files back.
+        assert!(size() > 2 * BLOCK && journal.parts().len() > 5);
+        assert_eq!(journal.last(Some("quiet"), 5).len(), 1);
+        assert_eq!(journal.last(Some("helper"), 299).len(), 299);
+        assert_eq!(journal.jobs().1.len(), 1);
+        for _ in 0..500 {
+            journal.write(&loud, 0, &settings).unwrap();
+            assert!(size() <= 1_000_000);
+        }
+        // Even now no number comes twice.
+        assert_eq!(Journal::new(&folder).jobs(), (7, vec![]));
+    }
+
+    #[test]
+    fn an_input_that_is_too_long_keeps_its_beginning_and_a_hash_without_secrets() {
+        let input = |secret: &str| json!({ "a": vec!["a longer name"; 700], "password": secret });
+        let shown = Shown::of(&input("x"));
+        assert_eq!(shown, Shown::of(&input("y")));
+        let start = shown.value()["start"].as_str().unwrap();
+        assert!(start.len() == MOST_LETTERS && shown.value()["sha256"].is_string());
+        assert_eq!(shown.clone().brief(), shown);
+        let refused = Shown::of(&json!({ "a": vec!["name"; 200] }));
+        assert!(refused.value()["a"].is_array() && refused.brief().value()["start"].is_string());
     }
 }

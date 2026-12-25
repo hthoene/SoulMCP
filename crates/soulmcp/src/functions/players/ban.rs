@@ -151,13 +151,14 @@ impl Own for BanThem {
             let _ = write!(text, " Operators among them: {}.", listed(&operators));
         }
         let facts = operators.iter().map(|name| format!("operator {name}"));
-        let question = Question::from(text)
+        let mut question = Question::from(text)
             .with_words(&plan.reason)
             .with_facts(facts);
         let mut whom = ids(&plan.players);
         whom.extend(plan.addresses.iter().cloned());
         if !plan.addresses.is_empty() || !operators.is_empty() {
-            return Err(Stop::Ask(question.with_facts(whom)));
+            question.players = whom;
+            return Err(Stop::Ask(question));
         }
         who::question(call, whom, question)
     }

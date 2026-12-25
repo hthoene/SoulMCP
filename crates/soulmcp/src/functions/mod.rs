@@ -99,6 +99,7 @@ impl Entry {
                 };
                 if let Some(question) = &question {
                     call.still_fits(question)?;
+                    call.reach(question)?;
                 }
                 let Reply { answer, picture } = F::run(call, input)?;
                 let data = json::from_data(answer.into_data());

@@ -213,7 +213,12 @@ impl Server {
 
     fn visitor(&self) -> Visitor {
         let id = self.id.clone();
-        Visitor { id, from: HERE }
+        let hash = secret();
+        Visitor {
+            id,
+            from: HERE,
+            hash,
+        }
     }
 
     /// Sends a request of the older kind, which needs no headers.
@@ -354,6 +359,89 @@ fn a_proxy_on_this_machine_says_for_whom_it_asks() {
     assert_eq!(why(("x-forwarded-for", "127.0.0.1"), "127.0.0.1"), None);
     assert!(why(other, "127.0.0.1").unwrap().contains("X-Forwarded-For"));
     assert!(why(named, "::1").is_some());
+}
+
+#[test]
+fn a_call_that_was_let_in_is_looked_at_again_when_it_is_whole() {
+    let server = server("halfway");
+    let visitor = server.admit(&[("host", "localhost")], &server.bearer(), HERE);
+    let visitor = visitor.unwrap();
+    let ends = || {
+        let params = json!({ "name": "sample_changes", "arguments": { "number": 5 } });
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+        let (kept, _) = mpsc::channel();
+        let (core, body) = (&server.core, body.to_string());
+        let way = &mut Kept(kept);
+        let answer = server.gate.answer(
+            core,
+            &server.runner,
+            &visitor,
+            |_| None,
+            body.as_bytes(),
+            way,
+        );
+        answer.unwrap().0
+    };
+    assert_eq!(ends(), 200);
+    server.change(Change::Pause);
+    assert_eq!(ends(), 403);
+    server.change(Change::Resume);
+    server.gate.set_over(&server.core, true);
+    assert_eq!(ends(), 503);
+    server.gate.set_over(&server.core, false);
+    // The secret before counts for as long as it was said to.
+    server.change(Change::Secret(hash("new"), Some(now() + 60)));
+    assert_eq!(ends(), 200);
+    server.change(Change::Secret(hash("newer"), None));
+    assert_eq!(ends(), 401);
+    server.core.remove(&server.id).unwrap();
+    assert_eq!(ends(), 401);
+    let count = server.journal().len();
+    assert_eq!(count, 4);
+}
+
+#[test]
+fn calls_over_the_limit_share_a_line() {
+    let server = server("flood");
+    let large = json!({ "text": "x".repeat(100_000) });
+    // An invented name takes from the same limit.
+    for name in ["sample_reads", "nobody"].iter().cycle().take(100) {
+        server.call(name, &large);
+    }
+    let lines = server.journal();
+    assert!((21..=23).contains(&lines.len()), "{}", lines.len());
+    let (gate, start) = (&server.gate, Instant::now());
+    let minute = |number: u64| {
+        gate.write_refused(
+            &server.core,
+            &server.runner,
+            start + Duration::from_secs(61 * number),
+        );
+    };
+    minute(0);
+    assert_eq!(server.journal().len(), lines.len());
+    minute(1);
+    minute(2);
+    assert_eq!(server.journal().len(), lines.len() + 1);
+    let why = gate.journal.last(None, 1)[0]["why"].to_string();
+    assert!(why.contains("calls more over the limit"), "{why}");
+}
+
+#[test]
+fn an_agent_cannot_show_people_one_question_after_the_other() {
+    let server = server("many-questions");
+    let mut asked = 0;
+    for number in 10..20 {
+        let answer = server.call("sample_destroys", &json!({ "number": number }));
+        if let Some(job) = answer["result"]["structuredContent"]["job"].as_u64() {
+            server.gate.jobs.cancel(job, &server.id, Instant::now());
+            asked += 1;
+        } else {
+            let text = answer["result"]["content"][0]["text"].to_string();
+            assert!(text.contains("Too many questions to people."), "{text}");
+        }
+    }
+    assert_eq!((asked, server.runner.asked.lock().unwrap().len()), (6, 6));
 }
 
 #[test]

@@ -1,5 +1,7 @@
 //! Players as agents name them: by name or UUID, in the game or not.
 
+use std::fmt::Write as _;
+
 use soulkit::command::players::NoPlayer;
 use soulkit_server::sdk::{OfflinePlayer, Player, Uuid};
 use soulkit_server::who;
@@ -215,18 +217,27 @@ pub fn ids(players: &[Known]) -> Vec<String> {
 }
 
 /// The question for something that is done to these players, each by their id: a person has to agree
-/// if there are more than the settings allow. A yes counts for them and nobody else.
+/// if there are more than the settings allow, together with those from the calls before. A yes counts
+/// for them and nobody else.
 pub fn question(
     call: &Call<'_>,
     players: Vec<String>,
-    question: Question,
+    mut question: Question,
 ) -> Result<Option<Question>, Stop> {
-    let is_many = players.len() > call.settings().confirm.players as usize;
-    let question = question.with_facts(players);
-    if is_many {
-        return Err(Stop::Ask(question));
+    let most = call.settings().confirm.players as usize;
+    let (reached, minutes) = call.reaches(&players);
+    let is_one_of_many = players.len() <= most;
+    question.players = players;
+    if reached <= most || question.players.is_empty() {
+        return Ok(Some(question));
     }
-    Ok(Some(question))
+    if is_one_of_many {
+        let _ = write!(
+            question.text,
+            " With this the agent reaches {reached} players within {minutes} minutes."
+        );
+    }
+    Err(Stop::Ask(question))
 }
 
 #[cfg(test)]

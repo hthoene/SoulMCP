@@ -132,9 +132,9 @@ One key for each agent. Nothing else opens SoulMCP.
 | Compared | in constant time |
 | Shown | exactly once. In the game as a button that copies it, never as readable text in the chat; on the console as a file `new-key.txt` (mode 0600) that is deleted after 10 minutes, because consoles are written to the log |
 | Has | name, level, rights (section 6), confirmation (section 7), limits (section 8); if wanted an end date, allowed addresses, allowed worlds, an area |
-| Paused | `/soulmcp key pause`; the next request gets "403", running work of the key is cancelled |
+| Paused | `/soulmcp key pause`; the next request gets "403", also one whose body was still on its way, and running work of the key is cancelled |
 | Withdrawn | `/soulmcp key remove`; final, at once |
-| Renewed | `/soulmcp key renew`; new secret, same rights; the old one stays valid for an hour if wanted |
+| Renewed | `/soulmcp key renew`; new secret, same rights; the old one stays valid for an hour if wanted. If not, requests and streams with it end, and what somebody has agreed to with `always` is forgotten |
 | Last used | `/soulmcp key list` shows when and from which address |
 
 **Who may create keys**
@@ -144,7 +144,7 @@ One key for each agent. Nothing else opens SoulMCP.
 | Console | everything |
 | In the game, with `soulmcp.key.create` | only functions the person holds as a right themself (`soulmcp.fn.…`), never `full`, never without questions |
 
-So nobody makes themself stronger with a key. An agent can never create, change or read keys through a function; there is none for it.
+A key of the console, once paused, asked for more or limited, is loosened again only on the console; to tighten it, the right for the command is enough. So nobody makes themself stronger with a key. An agent can never create, change or read keys through a function; there is none for it.
 
 **OAuth** (a login page instead of a copied key) is needed only for ChatGPT in the browser. It means a public login page, consent, tokens and their renewal: as much attack surface as everything else together. It comes last (S7), if wanted at all.
 
@@ -271,7 +271,7 @@ Every function belongs to one class:
 | **change** | can be undone, or does little harm | `souledit.set`, `worlds.set`, `chat.say`, `players.ban` for one player |
 | **danger** | destroys, stops, or gives power | free commands, operator, `files.write`, `plugins.install` and loading, `backups.restore`, `server.restart`, deleting worlds, bans of many |
 
-A **change** becomes a **danger** when it is big: an edit above `confirm.blocks` (default 1,000,000), more than `confirm.players` people at once (default 5) in `players.kick`, `players.ban`, `players.unban`, `players.teleport` and `players.whitelist`, where those count who would have to leave. Banning an address or an operator and switching the whitelist off always ask. Messages never do, however many read them, and nobody is asked when there is nothing to do.
+A **change** becomes a **danger** when it is big: an edit above `confirm.blocks` (default 1,000,000), more than `confirm.players` people (default 5) in `players.kick`, `players.ban`, `players.unban`, `players.teleport`, `players.whitelist` and `worlds.load`, where those count who would have to leave. All of them count together for each key, everybody once, over `confirm.players-minutes` (default 10), so that many small calls ask like a large one; whom a person has agreed to does not count. Banning an address or an operator and switching the whitelist off always ask. Messages never do, however many read them, and nobody is asked when there is nothing to do.
 
 | `confirm` of the key | Asks for |
 |---|---|
@@ -321,7 +321,7 @@ Functions of the class danger and all bulk edits take `preview: true`. Then noth
 
 ### 8.1 Log
 
-Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash), who confirmed, result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Kept 90 days, at most 1 GB.
+Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash, all of them together to 4 kB, of a refused call to 1 kB), who confirmed, result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Calls over the limit of 8.4 share one line a minute, with their number and without arguments. Kept 90 days, at most 1 GB: a day is split into files, `<date>.2.jsonl` and so on, and while the log is written the oldest file goes when the next one begins. So no agent can fill the disk. `/soulmcp log <key>` searches back up to 256 MB, so that it does not push the trace of another one out of sight either.
 
 `/soulmcp log [key] [page]` shows it in the game. Agents with `soulmcp.fn.audit.read` can read it; no function deletes or changes it.
 
@@ -361,6 +361,7 @@ It does not take back what happened before; for that there is 8.2.
 | Pictures | 20 a minute, one at a time for the server | |
 | Files | 1 MB a call, 100 MB a day written | |
 | Waiting questions to people | 5 | nobody shall click away a hundred questions |
+| New questions to people | 6 a minute | also if the agent takes each of them back |
 | Other requests | 60 a minute | the list of functions, the search in it, the start of a connection; the same for all keys |
 | Connections | as many as calls at the same time, and 6 more | the calls that hang count here, too; never more than three quarters of all |
 | Wrong keys from an address | 10 in a minute, then 10 minutes no more | a right key is let in all the same: with 256 random bits nobody guesses it, and an old key beside it shall not lock out the owner. Addresses of the own machine are only slowed down |
@@ -774,7 +775,7 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 | `[messages]`, `[colors]` | the common entries of all our plugins (SoulKit, docs/chat-design.md) |
 | `[levels.<name>]` | `based-on`, `rights` |
 | `[commands]` | `free` (false), `nested` (the commands that run others) |
-| `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `commands` |
+| `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `players-minutes` (10), `commands` |
 | `[limits]` | section 8.4 |
 | `[answers]` | `size-kb` (20), `most-kb` (60) |
 | `[private]` | `hide-names` (patterns for secret names), `chat-lines` (2000), `shown-commands` ([]), `login-commands` ([]) |

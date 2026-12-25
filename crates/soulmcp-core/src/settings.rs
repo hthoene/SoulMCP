@@ -145,8 +145,11 @@ settings! {
         wait_minutes: u32 = 10 => Whole(1, 1440),
         /// Minutes for which "always" agrees to the same function for the same key.
         always_minutes: u32 = 60 => Whole(1, 1440),
-        /// Players an agent may kick, ban or move at once without a question. 0 asks for each.
+        /// Players an agent may kick, ban, let in, move or put on the whitelist without a question,
+        /// in one call or in several within players-minutes. 0 asks for each.
         players: u32 = 5 => Whole(0, 1000),
+        /// Minutes for which these players are counted.
+        players_minutes: u32 = 10 => Whole(1, 1440),
     }
 }
 
@@ -168,6 +171,9 @@ settings! {
         pictures_a_minute: u32 = 20 => Whole(0, 1000),
         /// Questions to people that wait for an answer.
         questions: u32 = 5 => Whole(0, 64),
+        /// New questions to people a minute, so that nobody has to read one after the other from an
+        /// agent that takes each of them back.
+        questions_a_minute: u32 = 6 => Whole(0, 1000),
         /// Milliseconds of a tick that all agents together may take on average for looking at worlds.
         tick_ms: u32 = 2 => Whole(0, 50),
         /// Minutes between two backups an agent makes. The server keeps only some of them
@@ -188,11 +194,12 @@ settings! {
 }
 
 settings! {
-    /// What agents do is written into log/<day>.jsonl, refused calls too.
+    /// What agents do is written into log/<day>.jsonl, refused calls too. Of a day with very much there
+    /// are several files.
     pub struct Log {
         /// Days it is kept.
         days: u32 = 90 => Whole(1, 3650),
-        /// Megabytes all of it takes at most. The oldest day goes first.
+        /// Megabytes all of it takes at most. The oldest file goes first.
         size_mb: u64 = 1000 => Whole(1, 1_000_000),
         /// Whether the console shows it as well, for servers that collect their log elsewhere.
         also_console: bool = false => Switch,

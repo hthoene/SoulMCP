@@ -15,11 +15,11 @@ use super::{
 use crate::core::Core;
 use crate::doors;
 use crate::jobs::{Asked, Job, State};
-use crate::journal::{Line, What};
+use crate::journal::{Line, Shown, What};
+use crate::key::Hash;
 use crate::register::Function;
 use crate::time;
 use crate::told::{Picture, Question, Stop, Told};
-use crate::usage::Full;
 
 /// How long an agent waits for long work before it gets the number of the job instead.
 pub(super) const QUICK: Duration = Duration::from_secs(5);
@@ -131,7 +131,7 @@ impl Gate {
             }
         };
         let title = function.tool.title.as_deref().unwrap_or(&function.name);
-        let question = question.unwrap_or_else(|| match in_words(run.shown) {
+        let question = question.unwrap_or_else(|| match in_words(run.shown.value()) {
             input if input.is_empty() => title.into(),
             input => format!("{title}: {input}").into(),
         });
@@ -147,10 +147,10 @@ impl Gate {
             shown: run.shown.clone(),
             question,
         };
-        let started = self
-            .jobs
-            .start(asked, usize::try_from(most).unwrap_or(usize::MAX));
-        let (job, is_new) = started.ok_or_else(|| too_much(Full::Jobs(most)))?;
+        let (job, is_new) = self.jobs.start(asked, most).map_err(too_much)?;
+        if is_new {
+            self.journal.numbered(job.number);
+        }
         if is_new && let Err(error) = runner.beside(&job) {
             self.jobs.forget(job.number);
             return Err(format!("Nothing has happened: it cannot begin. {error}"));
@@ -199,6 +199,7 @@ impl Gate {
             let visitor = Visitor {
                 id: job.asked.id.clone(),
                 from,
+                hash: Hash::default(),
             };
             let run = Run {
                 view,
@@ -274,7 +275,7 @@ impl Gate {
                     key,
                     function,
                     input: Data::Null,
-                    shown: line["input"].clone(),
+                    shown: Shown::of(&line["input"]),
                 };
                 cut_off.push((number, at, asked, Told::error(why)));
             }

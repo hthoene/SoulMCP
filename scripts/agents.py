@@ -279,6 +279,25 @@ def test(name):
     status, message = new.ask("tools/list", Origin="https://example.com")
     check("a web page", status == 403, status)
 
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "me", "arguments": {}}}).encode()
+
+    def halfway(meanwhile, sign):
+        """The status of a call whose last byte comes after that."""
+        line = http.client.HTTPConnection("127.0.0.1", server.port, timeout=20)
+        line.putrequest("POST", "/mcp")
+        head = {"Authorization": f"Bearer {old.key}", "Content-Type": "application/json", "Content-Length": len(body)}
+        for name, value in (head | {"Accept": "application/json", "MCP-Protocol-Version": OLD}).items():
+            line.putheader(name, value)
+        line.endheaders(body[:-1])
+        time.sleep(0.3)
+        expect(meanwhile, f"soulmcp {meanwhile}", sign)
+        line.send(body[-1:])
+        return line.getresponse().status
+
+    check("a call that was let in before", halfway("key list", "old") == 200, "no")
+    check("a call from before a pause", halfway("key pause old", "rests") == 403, "it ran")
+    expect("goes on", "soulmcp key resume old", "goes on")
+
     line, stream = new.request("subscriptions/listen", {"notifications": {"toolsListChanged": True}})
     heard = []
     threading.Thread(target=lambda: heard.extend(iter(stream.readline, b"")), daemon=True).start()
@@ -646,7 +665,11 @@ def backs_up(name):
 def players(name):
     """An agent helps players, sends them away, keeps them out and takes it back."""
     server = Place()
-    server.begin(name, settings="[confirm]\nplayers = 2\n[limits]\ncalls-in-a-row = 200\n")
+    own = TARGET / "server" / f"{name}-world"
+    own.mkdir(parents=True, exist_ok=True)
+    worlds = own / "soulshale.toml"
+    worlds.write_text('[extra-worlds.old]\ngenerator = "flat"\n')
+    server.begin(name, {".": [worlds]}, "[confirm]\nplayers = 2\n[limits]\ncalls-in-a-row = 200\nquestions-a-minute = 0\n")
     program, check, expect = tester.build(), server.check, server.expect
     agent = server.agent("guard", "moderate")
     ann, ben, cem = (tester.Player(program, server, one) for one in ("Ann", "Ben", "Cem"))
@@ -698,12 +721,22 @@ def players(name):
     call("to a player", "players_teleport", lambda told: told["moved"] == ["Ann"], players=["Ann", "Ben"], **{"to-player": "Ben"})
     check("in his world", place("Ann")[0] == "world_nether", place("Ann"))
     call("to the spawn", "players_teleport", lambda told: told["moved"] == ["Ann", "Ben"], players=["Ann", "Ben"], world="world")
-    told = agrees("many", "players_teleport", "Move Ann, Ben, Cem", players=["Ann", "Ben", "Cem"], position=[8, 80, 8])
+    told = agrees("many", "players_teleport", "Move Ann, Ben, Cem", players=["Ann", "Ben", "Cem"], world="old", position=[8, 80, 8])
     check("all of them", told.get("moved") == ["Ann", "Ben", "Cem"], told)
     wrong("too deep", "players_teleport", "outside", players=["Ann"], position=[0, -500, 0])
     wrong("nowhere", "players_teleport", "Say where to", players=["Ann"])
     expect("less worlds", "soulmcp key deny guard soulmcp.world.world_nether", "")
     wrong("a world it may not touch", "players_teleport", "world_nether", players=["Ann"], world="world_nether")
+
+    expect("another function", "soulmcp key allow guard worlds.load", "")
+    told = agrees("out of a world", "worlds_load", "Players in it, who go to the main world: Ann, Ben, Cem.", world="old", loaded=False)
+    check("they are out", sorted(told.get("moved-players", [])) == ["Ann", "Ben", "Cem"], told)
+    told = call("one after the other: a person is asked", "players_kick", lambda told: told["what"]
+                == "Kick Cem. With this the agent reaches 3 players within 10 minutes.", players=["Cem"])  # fmt: skip
+    call("not after all", "jobs_cancel", job=told["job"])
+    config = server.folder / "plugins/soulmcp/config.toml"
+    config.write_text(config.read_text().replace("\nplayers = 2\n", "\nplayers = 50\n"))
+    expect("more players", "soulmcp reload", "")
 
     call("a kick", "players_kick", lambda told: told["kicked"] == ["Cem"] and not told["still-here"], players=["Cem"],
          reason="Too loud")  # fmt: skip

@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::net::Net;
 use crate::node::Entry;
+use crate::settings::Limits;
 
 /// What a key asks a person for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,6 +20,18 @@ pub enum Confirm {
     AfterForeignText,
     /// For nothing. Only the console can choose it.
     Never,
+}
+
+impl Confirm {
+    /// How much it asks for, the more the higher.
+    pub const fn strictness(self) -> u8 {
+        match self {
+            Self::Never => 0,
+            Self::Danger => 1,
+            Self::AfterForeignText => 2,
+            Self::All => 3,
+        }
+    }
 }
 
 /// How an agent sees its functions.
@@ -46,6 +59,42 @@ pub struct OwnLimits {
     pub pictures_a_minute: Option<u32>,
     /// Questions to people that wait at the same time.
     pub questions: Option<u32>,
+    /// New questions to people a minute.
+    pub questions_a_minute: Option<u32>,
+}
+
+impl OwnLimits {
+    /// Whether one of these is wider than before, where those of the settings count for a key that has
+    /// none of its own.
+    pub fn is_wider_than(self, before: Self, all: &Limits) -> bool {
+        // 0 is no limit.
+        let width = |own: Option<u32>, all: u32| match own.unwrap_or(all) {
+            0 => u32::MAX,
+            most => most,
+        };
+        let pairs = [
+            (
+                self.calls_a_minute,
+                before.calls_a_minute,
+                all.calls_a_minute,
+            ),
+            (self.calls_at_once, before.calls_at_once, all.calls_at_once),
+            (self.jobs_at_once, before.jobs_at_once, all.jobs_at_once),
+            (
+                self.pictures_a_minute,
+                before.pictures_a_minute,
+                all.pictures_a_minute,
+            ),
+            (self.questions, before.questions, all.questions),
+            (
+                self.questions_a_minute,
+                before.questions_a_minute,
+                all.questions_a_minute,
+            ),
+        ];
+        let is_wider = |(new, old, all)| width(new, all) > width(old, all);
+        pairs.into_iter().any(is_wider)
+    }
 }
 
 /// The hash of a secret.
@@ -88,12 +137,12 @@ pub struct Key {
 }
 
 impl Key {
-    /// Whether a secret opens it at this time. Takes as long for a wrong one as for the right one.
-    pub fn is_opened_by(&self, secret: &str, now: u64) -> bool {
-        let hash = hash(secret);
+    /// Whether the secret with this hash opens it at this time. Takes as long for a wrong one as for
+    /// the right one.
+    pub fn is_opened_by(&self, hash: &Hash, now: u64) -> bool {
         let before = self.before.filter(|(_, until)| now < *until);
-        let is_now = is_same(&hash, &self.hash);
-        let is_before = before.is_some_and(|(before, _)| is_same(&hash, &before));
+        let is_now = is_same(hash, &self.hash);
+        let is_before = before.is_some_and(|(before, _)| is_same(hash, &before));
         is_now | is_before
     }
 
