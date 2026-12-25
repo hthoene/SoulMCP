@@ -46,25 +46,50 @@ pub const CONFIRMS: &[(&str, Confirm)] = &[
 ];
 
 settings! {
+    /// The connection is encrypted with a certificate of yours, for agents on other machines. Both
+    /// are files in PEM, by their full path or from the folder of this file, and are read again
+    /// when they change. Empty: nothing is encrypted. docs/remote.md in the repository has the
+    /// other ways, which are often simpler.
+    pub struct Encryption {
+        /// The certificate, followed by its chain, such as fullchain.pem of certbot. The programs of
+        /// the agents have to trust it, and have to connect to a name that is in it.
+        certificate: String = String::new() => Text,
+        /// The private key without a password, such as privkey.pem of certbot. The user the server
+        /// runs as has to be able to read it, and nobody else should.
+        key: String = String::new() => Text,
+    }
+}
+
+impl Encryption {
+    /// Whether anything of it is set.
+    pub const fn is_wanted(&self) -> bool {
+        !self.certificate.is_empty() || !self.key.is_empty()
+    }
+}
+
+settings! {
     /// Where SoulMCP listens. Without a key it does not listen at all.
     pub struct Listen {
         /// The address. Only programs on this machine reach 127.0.0.1. From another machine an SSH
         /// tunnel is the simplest way: ssh -L 25590:127.0.0.1:25590 you@server
-        /// In a container it has to be 0.0.0.0, with allow-plain and -p 127.0.0.1:25590:25590.
+        /// In a container it has to be 0.0.0.0, with allow-plain or a certificate, and -p 127.0.0.1:25590:25590.
         address: String = "127.0.0.1".to_owned() => Text,
         /// The port. Not that of the game.
         port: u16 = 25590 => Whole(1, 65535),
         /// Whether to listen on an address other machines reach although nothing is encrypted
         /// then: whoever is on the way can read the keys. Right behind a proxy that encrypts, in
-        /// a private network such as WireGuard, and in a container.
+        /// a private network such as WireGuard, and in a container. With a certificate in
+        /// listen.tls it is not needed.
         allow_plain: bool = false => Switch,
         /// Web pages that may call SoulMCP, such as "https://example.com". All others are refused.
         origins: Vec<String> = Vec::new() => List(Text, 100),
-        /// Addresses of proxies in front of SoulMCP. Only from them the header X-Forwarded-For
-        /// says who an agent is.
+        /// Addresses of proxies in front of SoulMCP, ["127.0.0.1"] for one on this machine. Only
+        /// from them the header X-Forwarded-For says who an agent is, and they have to send it.
         trusted_proxies: Vec<String> = Vec::new() => List(Text, 100),
-        /// Connections at the same time.
+        /// Connections at the same time. One of eight is kept for addresses from which an agent has
+        /// come in before, and one key never takes more than three of four.
         connections: usize = 32 => Whole(1, 256),
+        tls: Encryption,
     }
 }
 
@@ -128,6 +153,9 @@ settings! {
         calls_in_a_row: u32 = 20 => Whole(1, 10_000),
         /// Calls at the same time.
         calls_at_once: u32 = 4 => Whole(0, 64),
+        /// Other requests a minute, which call nothing: the list of functions, the search in it, the start
+        /// of a connection. The same for all keys.
+        requests_a_minute: u32 = 60 => Whole(0, 100_000),
         /// Jobs that run at the same time: work that takes long, such as a backup.
         jobs_at_once: u32 = 4 => Whole(0, 64),
         /// Pictures a minute.
@@ -136,8 +164,8 @@ settings! {
         questions: u32 = 5 => Whole(0, 64),
         /// Milliseconds of a tick that all agents together may take on average for looking at worlds.
         tick_ms: u32 = 2 => Whole(0, 50),
-        /// Wrong keys from an address within a minute until it is shut out for 10 minutes.
-        /// Addresses of this machine are only slowed down.
+        /// Wrong keys from an address within a minute until it is shut out for 10 minutes. A right
+        /// key opens all the same. Addresses of this machine are only slowed down.
         wrong_keys: u32 = 10 => Whole(1, 1000),
     }
 }

@@ -10,8 +10,11 @@ publish.workspace = true
 
 [dependencies]
 httparse.workspace = true
+rustls.workspace = true
+webpki.workspace = true
 
 [dev-dependencies]
+rcgen.workspace = true
 soulkit = { workspace = true, features = ["testing"] }
 
 [lints]
