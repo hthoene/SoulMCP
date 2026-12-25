@@ -3,6 +3,8 @@
 //!
 //! A new function is a file with an [`Own`], and its name in the group.
 
+#[cfg(feature = "invented")]
+mod invented;
 mod jobs;
 mod me;
 mod places;
@@ -77,14 +79,21 @@ const ALL: &[&[Entry]] = &[
 /// All of them, for the register.
 pub fn source() -> Source {
     let tools = ALL.iter().flat_map(|group| *group);
+    let tools = tools.map(|entry| (entry.tool)());
+    #[cfg(feature = "invented")]
+    let tools = tools.chain(invented::tools());
     Source {
-        tools: tools.map(|entry| (entry.tool)()).collect(),
+        tools: tools.collect(),
         ..Source::default()
     }
 }
 
 /// Runs one of ours.
 pub fn run(call: &Call<'_>) -> Result<Done, Stop> {
+    #[cfg(feature = "invented")]
+    if let Some(answer) = invented::run(call) {
+        return answer;
+    }
     let mut all = ALL.iter().flat_map(|group| *group);
     let entry = all.find(|entry| (entry.tool)().name == call.function.tool.name);
     let entry = entry.ok_or_else(|| Stop::Failed("The function is gone.".to_owned()))?;
