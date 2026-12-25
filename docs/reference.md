@@ -279,12 +279,21 @@ Where SoulMCP listens. Without a key it does not listen at all.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `address` | `"127.0.0.1"` | The address. Only programs on this machine reach 127.0.0.1. From another machine an SSH tunnel is the simplest way: ssh -L 25590:127.0.0.1:25590 you@server In a container it has to be 0.0.0.0, with allow-plain and -p 127.0.0.1:25590:25590. |
+| `address` | `"127.0.0.1"` | The address. Only programs on this machine reach 127.0.0.1. From another machine an SSH tunnel is the simplest way: ssh -L 25590:127.0.0.1:25590 you@server In a container it has to be 0.0.0.0, with allow-plain or a certificate, and -p 127.0.0.1:25590:25590. |
 | `port` | `25590` | The port. Not that of the game. |
-| `allow-plain` | `false` | Whether to listen on an address other machines reach although nothing is encrypted then: whoever is on the way can read the keys. Right behind a proxy that encrypts, in a private network such as WireGuard, and in a container. |
+| `allow-plain` | `false` | Whether to listen on an address other machines reach although nothing is encrypted then: whoever is on the way can read the keys. Right behind a proxy that encrypts, in a private network such as WireGuard, and in a container. With a certificate in listen.tls it is not needed. |
 | `origins` | `[]` | Web pages that may call SoulMCP, such as "https://example.com". All others are refused. |
 | `trusted-proxies` | `[]` | Addresses of proxies in front of SoulMCP. Only from them the header X-Forwarded-For says who an agent is. |
 | `connections` | `32` | Connections at the same time. |
+
+### `[listen.tls]`
+
+The connection is encrypted with a certificate of yours, for agents on other machines. Both are files in PEM, by their full path or from the folder of this file, and are read again when they change. Empty: nothing is encrypted. docs/remote.md in the repository has the other ways, which are often simpler.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `certificate` | `""` | The certificate, followed by its chain, such as fullchain.pem of certbot. The programs of the agents have to trust it, and have to connect to a name that is in it. |
+| `key` | `""` | The private key without a password, such as privkey.pem of certbot. The user the server runs as has to be able to read it, and nobody else should. |
 
 ### `[functions]`
 

@@ -6,7 +6,7 @@ use soulkit::testing::Rng;
 use super::*;
 
 /// Lets in whoever has the key `k`, and answers with what came.
-struct Echo;
+pub(super) struct Echo;
 
 impl Service for Echo {
     type Pass = IpAddr;
@@ -38,7 +38,7 @@ impl Service for Echo {
     }
 }
 
-fn server(change: impl FnOnce(&mut Options)) -> Server<Echo> {
+pub(super) fn server(change: impl FnOnce(&mut Options)) -> Server<Echo> {
     let address = SocketAddr::from(([127, 0, 0, 1], 0));
     let mut options = Options::new(address, 8, Vec::new());
     options.head_time = Duration::from_millis(300);
@@ -48,7 +48,7 @@ fn server(change: impl FnOnce(&mut Options)) -> Server<Echo> {
     Server::start(options, Arc::new(Echo)).unwrap()
 }
 
-fn connect(server: &Server<Echo>) -> TcpStream {
+pub(super) fn connect(server: &Server<Echo>) -> TcpStream {
     let stream = TcpStream::connect(server.address()).unwrap();
     let time = Some(Duration::from_secs(5));
     stream.set_read_timeout(time).unwrap();
@@ -56,7 +56,7 @@ fn connect(server: &Server<Echo>) -> TcpStream {
 }
 
 /// Sends bytes and answers all that comes back.
-fn ask(server: &Server<Echo>, bytes: &[u8]) -> String {
+pub(super) fn ask(server: &Server<Echo>, bytes: &[u8]) -> String {
     let mut stream = connect(server);
     let _ = stream.write_all(bytes);
     let mut answer = Vec::new();
@@ -64,11 +64,11 @@ fn ask(server: &Server<Echo>, bytes: &[u8]) -> String {
     String::from_utf8_lossy(&answer).into_owned()
 }
 
-fn status(answer: &str) -> &str {
+pub(super) fn status(answer: &str) -> &str {
     answer.split(' ').nth(1).unwrap_or("none")
 }
 
-const HEAD: &str = "POST /mcp HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n";
+pub(super) const HEAD: &str = "POST /mcp HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n";
 
 #[test]
 fn requests_are_answered() {

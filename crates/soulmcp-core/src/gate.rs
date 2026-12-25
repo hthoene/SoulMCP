@@ -320,13 +320,15 @@ impl Gate {
     }
 
     /// Whether a request may come in, by its head alone. `head` answers the headers by their names
-    /// in lower case. Who has no key learns nothing.
+    /// in lower case, and `is_certified` whether our certificate is for a name. Who has no key
+    /// learns nothing.
     pub fn admit<'h>(
         &self,
         core: &Core,
         head: impl Fn(&str) -> Option<&'h str>,
         bearer: Option<&str>,
         from: IpAddr,
+        is_certified: impl Fn(&str) -> bool,
     ) -> Result<Visitor, Closed> {
         let settings = core.settings.get();
         if self.is_over() {
@@ -335,7 +337,7 @@ impl Gate {
         // A web page in the browser of somebody who can reach us. One of this very machine may.
         let is_ours = |origin: &str| {
             let host = origin.split_once("://").map(|(_, host)| host);
-            from.is_loopback() && host.is_some_and(is_this_machine)
+            from.is_loopback() && host.is_some_and(|host| is_this_machine(bare(host)))
         };
         if let Some(origin) = head("origin")
             && !settings.listen.origins.iter().any(|known| known == origin)
@@ -343,7 +345,12 @@ impl Gate {
         {
             return Err(closed(403, None));
         }
-        if from.is_loopback() && !head("host").is_some_and(is_this_machine) {
+        // A web page can give itself our address under a name of its own, but no certificate.
+        let is_known = |host: &str| {
+            let is_ours = || head("x-forwarded-for").is_none() && is_certified(bare(host));
+            is_this_machine(bare(host)) || is_ours()
+        };
+        if from.is_loopback() && !head("host").is_some_and(is_known) {
             let why = "The header Host names another machine. A proxy in front of SoulMCP has to \
                 be in listen.trusted-proxies.";
             return Err(closed(403, Some(why)));
@@ -982,13 +989,17 @@ fn counts(key: &Key) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Whether a `Host` names the machine it is on, with any port.
-fn is_this_machine(host: &str) -> bool {
+/// A `Host` without its port.
+fn bare(host: &str) -> &str {
     let name = match host.strip_prefix('[') {
         Some(rest) => rest.split(']').next(),
         None => host.split(':').next(),
     };
-    let name = name.unwrap_or_default();
+    name.unwrap_or_default()
+}
+
+/// Whether a name is that of the machine it is used on.
+fn is_this_machine(name: &str) -> bool {
     let address = name.parse::<IpAddr>();
     name.eq_ignore_ascii_case("localhost") || address.is_ok_and(|address| address.is_loopback())
 }
