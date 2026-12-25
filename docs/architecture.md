@@ -177,7 +177,7 @@ View     { key, tools: indices, list_json, search_index }
 - The register is rebuilt when a plugin comes, goes or is reloaded; that is rare and takes well below a millisecond for 300 functions [A]. It is made beside the ticks and swapped as an `Arc`.
 - A view is made when a key first calls after a change and dropped after an hour. `list_json` is the finished answer for the list, so a list costs one copy. The order is fixed by name, which MCP asks for [R].
 - **Forbidden means: not in the view.** `call`, `find_functions` and the list have no other source. The error for "forbidden" and "unknown" is made in one place that cannot tell the two apart.
-- **Search:** words of name, title, text and a small list of synonyms ("tps" → lag, "wand" → region), scored by where they stand. No model, no index file. V6 says whether that is enough.
+- **Search:** words of name, title, text and a small list of synonyms ("tps" → lag, "wand" → region), scored by where they stand. No model, no index file. V6: enough for 12 of 12 tasks.
 - **Schemas** come from `record!`: name, type, documentation, may be missing, words, bounds. No `anyOf` at the top, no references, because some clients cannot do that [R].
 
 ## 6. Rights
@@ -288,7 +288,7 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | `soulmcp-http` | cases of smuggling, slow clients, wrong headers; fuzzing of head, body and JSON |
 | `soulkit-api::tools` | descriptions with faults, too large, names twice; class and *restricted* always fit together; from native, WASM and Java |
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
-| `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, reload, shut out and let in |
+| `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, price, preview, refusal, question and yes, reload, shut out and let in |
 | `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person |
 | Conformance suite | by hand when the protocol part changes. It sends no key, so a proxy in front adds one. What asks for the suite's own example functions, prompts or resources does not apply |
 | `scripts/tasks.py` | P1 to P12 with a real model, by hand before a release: prepares the world, starts Claude Code without a surface, checks the state of the server, writes the table |
@@ -322,7 +322,7 @@ flowchart LR
 | **MC4** Trial | 6 to 8 functions, map picture, confirmation, log; measurements and V1 to V7; report with yes or no | MC2, MC3 | S1 |
 | **MC5** Finding and long work | `find_functions`, three doors, jobs, undo | MC4 | S2 |
 | **MC6** Players and chat | specification 12.3 (S2), 12.4 | MC4 | S2 |
-| **MC7** Worlds and blocks | 12.6 (S2), `game.lookup` | MC4 | S2 |
+| **MC7** Worlds and blocks | 12.6 (S2) with `worlds.delete`, `game.lookup` | MC4 | S2 |
 | **MC8** Server | log file, backup, restart, settings of the server | MC4 | S2 |
 | **MC17** Commands | `command.run`, the fixed commands with their functions (lag, plugins, settings, schedule, restore) | MC8, **(a)** | with (a), S2 at the earliest |
 | **MC9** First version | TLS, clients tried one by one, tasks P1 to P12 as far as possible, security review, documentation | MC5 to MC8 | S2 |
@@ -333,6 +333,24 @@ flowchart LR
 | **MC14** SoulGuard, SoulPlots | one package in each repository | MC11 as a model | S5 |
 | **MC15** Displays, game data, spawn points | 12.8 | MC9 | S5 |
 | **MC16** Installing, data packs, foreign interfaces, OAuth, Tasks, Events | | MC10, MC17 | S6, S7 |
+
+### What the runs with models ask of the packages
+
+Seven runs of a model at `scripts/bench.py` (specification 20.5). The planned functions there only gave fixed answers, so what did not fit together in them is no fault to repair but something the real ones have to get right:
+
+| Package | Has to |
+|---|---|
+| **MC5** jobs, undo | know every job number another function has given, from the first moment (`backups.create`), and say what it does and how far it is. `undo.run` covers `worlds.delete` |
+| **MC5** questions | check a call before a person is asked: what does not exist or cannot work is refused at once. The question and the waiting answer say what exactly would happen (the world is loaded, so many files, kept until when), from the preview where there is one |
+| **MC5** search | put the right function among the first three for each sentence of the bench, also with all plugins there |
+| **MC6** bans, whitelist | say when nothing had to be done (`players.unban` for somebody who is not banned); `players.whitelist list` answers the names, not only how many |
+| **MC7** `worlds.delete` | be a function of its own, of the class danger: takes the name of a world, says in the question how large it is and who is in it, unloads it, and keeps its folder in `undo/` so that `undo.run` brings it back. Until it exists four of five runs asked for its folder to be deleted, by a path they had guessed. With it `worlds.load` and unloading. Where SoulWorlds runs only one of the two is offered |
+| **MC7** `world.blocks` | count exactly the box that was asked for, both corners included |
+| **MC8** log, backups | `log.read` with a level answers only this one and worse ones. `backups.create` says what is in the backup and what is not (settings, plugins), since people say "everything" |
+| **MC8** performance | `server.status` and `server.memory` take their figures from the same place and say which memory they mean. `server.lag` gives the tick time of each world; until then causes are concluded from numbers of animals and blocks, which all runs said themselves. Soulshale measures it, but only as text of a command (G5) |
+| **MC10** files | `files.delete` and `files.move` refuse the folder of a world and name `worlds.delete`; they refuse a path that does not exist before anybody is asked |
+| **MC17** commands, schedule | `command.run` and `command.help` are not in the list of a key that may run no command. `schedule.add` answers when it runs next, in the time of the server and in UTC, and `schedule.list` has it at once |
+| **S3** `audit.read` | show the calls of the same conversation, too, as `/soulmcp log` does |
 
 After the trial four people can work side by side, each in folders of their own. SoulEdit, SoulGuard and SoulPlots keep precedence: SoulMCP needs from them only `tools.rs`.
 

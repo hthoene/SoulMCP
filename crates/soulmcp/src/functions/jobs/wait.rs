@@ -29,6 +29,8 @@ record! {
         result: Option<Data>,
         /// Why it was not done.
         why: Option<String>,
+        /// Seconds a person still has to answer; after that it is not done.
+        seconds_left: Option<u64>,
         /// What to do now.
         hint: Option<String>,
     }
@@ -42,7 +44,8 @@ impl Own for Wait {
 
     fn tool() -> Tool {
         let text = "Waits until a job of yours has ended, and answers what came of it. Call it again \
-            while the job still waits or runs.";
+            while the job still runs. What a person has to answer can take minutes: the result is \
+            kept for an hour, so you need not wait for it without a break.";
         Tool::read("jobs.wait", text).title("Wait for a job").long()
     }
 
@@ -56,7 +59,8 @@ impl Own for Wait {
             state: far.state.to_owned(),
             result: far.answer.and_then(|answer| json::to_data(answer).ok()),
             why: far.why,
-            hint: far.hint.map(str::to_owned),
+            seconds_left: far.seconds_left,
+            hint: far.hint,
         };
         Ok(answer.into())
     }

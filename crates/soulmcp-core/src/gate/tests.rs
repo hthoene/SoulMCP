@@ -351,6 +351,8 @@ fn a_person_agrees_to_exactly_what_was_asked() {
         (&fields["job"], &fields["state"]),
         (&json!(1), &json!("waiting for a person"))
     );
+    assert!((590..=600).contains(&fields["seconds-left"].as_u64().unwrap()));
+    assert!(fields["hint"].as_str().unwrap().contains("/soulmcp yes 1"));
     server.call("sample_destroys", &json!({ "number": 5 }));
     server.call("sample_destroys", &json!({ "number": 6 }));
     assert_eq!(*runner.asked.lock().unwrap(), [1, 2]);
@@ -463,4 +465,27 @@ fn many_functions_are_found_through_a_few() {
     assert_eq!(found["guides"]["shop"], "Ask first.");
     server.change(Change::Listing(crate::key::Listing::All));
     assert_eq!(server.names().len(), 41);
+}
+
+#[test]
+fn a_search_knows_the_forms_of_a_word() {
+    let server = server("forms");
+    let tools = [
+        ("guard.at", "The protected regions at a place."),
+        ("copies.restore", "Puts a copy back."),
+    ];
+    let tools = tools.map(|(name, text)| Tool::read(name, text));
+    server.core.offer(vec![Source {
+        tools: tools.into(),
+        ..Source::default()
+    }]);
+    server.change(Change::Level("full".to_owned()));
+    let view = server.core.view(&server.id).unwrap();
+    let names = |what| {
+        let found = doors::search(&view, what, None);
+        found.iter().map(|f| f.name.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(names("which one protects this"), ["guard.at"]);
+    assert_eq!(names("position"), ["guard.at"]);
+    assert_eq!(names("restart"), Vec::<String>::new());
 }

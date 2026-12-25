@@ -35,9 +35,9 @@ record! {
     pub struct Spot {
         /// Its world.
         world: String,
-        /// The x of its middle.
+        /// The x of its middle, in blocks.
         x: i32,
-        /// The z of its middle.
+        /// The z of its middle, in blocks.
         z: i32,
         /// Entities in it: animals, monsters, items on the ground and so on.
         entities: u32,
