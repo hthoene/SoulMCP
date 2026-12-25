@@ -1,0 +1,48 @@
+use soulkit::arguments;
+use soulkit::command::Required;
+use soulkit::command::kind::{Choice, Whole};
+use soulkit::message::Message;
+use soulmcp_core::core::Change;
+
+use super::super::{KeyName, SOULMCP};
+use super::change;
+use crate::{Command, SoulMcp};
+
+#[derive(Clone, Copy, Debug)]
+enum Limit {
+    CallsAMinute,
+    CallsAtOnce,
+    PicturesAMinute,
+}
+
+const LIMITS: Choice<Limit> = Choice(&[
+    (&["calls-a-minute"], Limit::CallsAMinute),
+    (&["calls-at-once"], Limit::CallsAtOnce),
+    (&["pictures-a-minute"], Limit::PicturesAMinute),
+]);
+
+arguments! {
+    struct Input for SoulMcp {
+        key: String = Required(KeyName),
+        what: Limit = Required(LIMITS),
+        most: u32 = Required(Whole(0, 100_000)),
+    }
+}
+
+pub const COMMAND: Command = Command::new(&["key limit"], "soulmcp.key.limit", |given, call| {
+    let input = Input::read(given)?;
+    let keys = call.own().core.keys();
+    let mut limits = keys.get(&input.key).map(|key| key.limits).unwrap_or_default();
+    let most = Some(input.most);
+    match input.what {
+        Limit::CallsAMinute => limits.calls_a_minute = most,
+        Limit::CallsAtOnce => limits.calls_at_once = most,
+        Limit::PicturesAMinute => limits.pictures_a_minute = most,
+    }
+    Ok(change(call, input.key, Change::Limits(limits), move |name| {
+        Message::new("key.has-limits").arg(name)
+    }))
+})
+.within(&SOULMCP)
+.text("key.limit")
+.takes(Input::PARAMS);

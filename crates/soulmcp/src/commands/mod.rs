@@ -1,0 +1,139 @@
+//! The commands, all below `/soulmcp`, one file each, and the argument types they share.
+
+pub mod key;
+
+use soulkit::command::{Caller, Commands, Fault, Group, Kind, Offers, Sender};
+use soulkit::message::{Message, Text};
+use soulkit::uuid;
+use soulmcp_core::core::By;
+use soulmcp_core::node::Entry;
+
+use crate::{Command, SoulMcp};
+
+soulkit::area! { Command: functions, reload, status, test, version }
+
+/// All commands of the plugin.
+pub const ALL: Commands<SoulMcp> = &[COMMANDS, key::COMMANDS];
+
+const SOULMCP: Group<SoulMcp> = Group::new(&["soulmcp"]).alone("status");
+
+/// Does something as whoever typed the command: the console may give everything, a player only
+/// what they may do themself.
+fn as_sender<T>(caller: &dyn Caller<SoulMcp>, run: impl FnOnce(By<'_>) -> T) -> T {
+    let Sender::Player(id) = caller.sender() else {
+        return run(By::Console);
+    };
+    let id = uuid::write(id);
+    let may = |node: &str| caller.may(node);
+    run(By::Player { id: &id, may: &may })
+}
+
+fn refused(text: Text) -> soulkit::command::Failure {
+    Message::from(text).into()
+}
+
+/// The id of a key, typed as its name.
+#[derive(Clone, Copy, Debug)]
+struct KeyName;
+
+impl Kind<SoulMcp> for KeyName {
+    type Value = String;
+
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulMcp>) -> Result<String, Fault> {
+        let keys = caller.own().core.keys();
+        let id = keys.find(text).map(str::to_owned);
+        id.ok_or_else(|| Fault::all(text, Message::new("key.unknown").arg(text)))
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulMcp>, offers: &mut Offers<'_>) {
+        let keys = caller.own().core.keys();
+        keys.iter().for_each(|(_, key)| offers.add(&key.name));
+    }
+
+    fn explain(&self) -> Message {
+        Message::new("kind.key")
+    }
+}
+
+/// The name of a level.
+#[derive(Clone, Copy, Debug)]
+struct LevelName;
+
+impl Kind<SoulMcp> for LevelName {
+    type Value = String;
+
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulMcp>) -> Result<String, Fault> {
+        let mut levels = caller.own().core.levels().into_iter();
+        let level = levels.find(|level| level == text);
+        level.ok_or_else(|| Fault::all(text, Message::new("level.unknown").arg(text)))
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulMcp>, offers: &mut Offers<'_>) {
+        let levels = caller.own().core.levels();
+        for level in &levels {
+            offers.add(level);
+        }
+    }
+
+    fn explain(&self) -> Message {
+        Message::new("kind.level")
+    }
+}
+
+/// Rights: `players.list`, `players.*`, `soulmcp.see.private`. Without the sign in front.
+#[derive(Clone, Copy, Debug)]
+struct Node;
+
+impl Kind<SoulMcp> for Node {
+    type Value = Entry;
+
+    fn parse(&self, text: &str, _: &dyn Caller<SoulMcp>) -> Result<Entry, Fault> {
+        let entry = Entry::parse(text).ok().filter(Entry::allows);
+        entry.ok_or_else(|| Fault::all(text, Message::new("right.wrong").arg(text)))
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulMcp>, offers: &mut Offers<'_>) {
+        let register = caller.own().core.register();
+        for function in register.functions() {
+            offers.add(&function.name);
+            if function.name.contains('.') {
+                offers.add(&format!("{}.*", function.group()));
+            }
+        }
+        offers.add("soulmcp.see.private");
+        for world in caller.worlds() {
+            offers.add(&format!("soulmcp.world.{}", world.folder));
+        }
+    }
+
+    fn explain(&self) -> Message {
+        Message::new("kind.right")
+    }
+}
+
+/// The full name of a function.
+#[derive(Clone, Copy, Debug)]
+struct FunctionName;
+
+impl Kind<SoulMcp> for FunctionName {
+    type Value = String;
+
+    fn parse(&self, text: &str, caller: &dyn Caller<SoulMcp>) -> Result<String, Fault> {
+        let register = caller.own().core.register();
+        let name = register.find(text).map(|function| function.name.clone());
+        name.ok_or_else(|| Fault::all(text, Message::new("function.unknown").arg(text)))
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulMcp>, offers: &mut Offers<'_>) {
+        let register = caller.own().core.register();
+        let functions = register.functions().iter();
+        functions.for_each(|function| offers.add(&function.name));
+    }
+
+    fn explain(&self) -> Message {
+        Message::new("kind.function")
+    }
+}
+
+#[cfg(test)]
+mod tests;

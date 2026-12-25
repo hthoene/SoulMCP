@@ -1,0 +1,9 @@
+# The package description. `scripts/package.sh` fills in the version.
+id = "soulmcp"
+name = "SoulMCP"
+version = "@version@"
+api = "1.0"
+library = "soulmcp"
+threading = "concurrent"
+description = "Lets AI agents work on your server, as far as you allow."
+website = "https://github.com/hthoene/SoulMCP"

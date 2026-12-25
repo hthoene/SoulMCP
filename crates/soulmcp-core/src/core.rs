@@ -1,0 +1,448 @@
+//! Settings, keys and functions together, and what a change of them reaches.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+
+use soulkit::config::Current;
+use soulkit::files::Problem;
+use soulkit::message::{Message, Text};
+
+use crate::key::{self, Confirm, Key, Listing, OwnLimits};
+use crate::keys::{Keys, MOST_KEYS};
+use crate::level::{FULL, Levels};
+use crate::node::{Entry, FUNCTION, Rules};
+use crate::register::{LeftOut, Register, Source};
+use crate::rights::{Answer, Rights};
+use crate::settings::Settings;
+use crate::view::View;
+
+/// Letters a name of a key may have.
+const MOST_LETTERS: usize = 32;
+/// Letters of an id. They only tell keys apart.
+const ID_LETTERS: usize = 8;
+
+/// Somebody who changes keys.
+#[derive(Clone, Copy)]
+pub enum By<'a> {
+    /// The console, which may give everything.
+    Console,
+    /// A player, who gives only what they may do themself.
+    Player {
+        /// Their UUID.
+        id: &'a str,
+        /// Whether they have a right.
+        may: &'a dyn Fn(&str) -> bool,
+    },
+}
+
+impl fmt::Debug for By<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Console => f.write_str("Console"),
+            Self::Player { id, .. } => f.debug_tuple("Player").field(id).finish(),
+        }
+    }
+}
+
+/// A change of a key, or of what it may do.
+#[derive(Clone, Debug)]
+pub enum Change {
+    /// Lets it rest.
+    Pause,
+    /// Lets it go on.
+    Resume,
+    /// Allows or denies something.
+    Right(Entry),
+    /// Forgets what is said about these rights beside the level.
+    Reset(Entry),
+    /// Another level.
+    Level(String),
+    /// What it asks a person for.
+    Confirm(Confirm),
+    /// How the agent sees its functions.
+    Listing(Listing),
+    /// Other limits.
+    Limits(OwnLimits),
+    /// Another secret, with the hash; the one before counts until the time, if there is one.
+    Secret(key::Hash, Option<u64>),
+}
+
+/// What follows from settings and plugins, for all keys.
+#[derive(Debug, Default)]
+struct Decided {
+    levels: Levels,
+    /// The functions no key has.
+    off: Rules,
+    register: Arc<Register>,
+}
+
+/// All that decides.
+#[derive(Debug)]
+pub struct Core {
+    folder: PathBuf,
+    /// The settings.
+    pub settings: Current<Settings>,
+    keys: Mutex<Keys>,
+    decided: RwLock<Arc<Decided>>,
+    sources: Mutex<Vec<Source>>,
+    /// Goes up with each change. A view of another number does not count any more.
+    changes: AtomicU64,
+    views: Mutex<BTreeMap<String, (u64, Arc<View>)>>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn text(key: &'static str, arg: impl Into<String>) -> Text {
+    let args = vec![arg.into()];
+    Text { key, args }
+}
+
+impl Core {
+    /// Reads settings and keys from the folder of the plugin. Touches files.
+    pub fn open(folder: &Path) -> (Self, Vec<Problem>) {
+        let (settings, mut problems) = Current::open(folder.join("config.toml"));
+        let (keys, wrong) = Keys::read(folder);
+        problems.extend(wrong);
+        let core = Self {
+            folder: folder.to_owned(),
+            settings,
+            keys: Mutex::new(keys),
+            decided: RwLock::default(),
+            sources: Mutex::default(),
+            changes: AtomicU64::new(0),
+            views: Mutex::default(),
+        };
+        problems.extend(core.decide().0);
+        (core, problems)
+    }
+
+    /// The folder of the plugin.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Reads settings and keys again. Wrong settings leave the old ones in force, and a key with
+    /// a mistake does not count. Touches files.
+    pub fn reload(&self) -> Vec<Problem> {
+        let mut problems = self.settings.reload();
+        let (keys, wrong) = Keys::read(&self.folder);
+        *locked(&self.keys) = keys;
+        problems.extend(wrong);
+        problems.extend(self.decide().0);
+        problems
+    }
+
+    /// Replaces the functions there are, ours first, and answers those that are left out.
+    pub fn offer(&self, sources: Vec<Source>) -> Vec<LeftOut> {
+        *locked(&self.sources) = sources;
+        self.decide().1
+    }
+
+    /// Works out what follows from the settings and the functions.
+    fn decide(&self) -> (Vec<Problem>, Vec<LeftOut>) {
+        let settings = self.settings.get();
+        let (levels, wrong) = Levels::new(&settings.levels);
+        let mut problems: Vec<_> = wrong
+            .into_iter()
+            .map(|(name, what)| wrong_setting(format!("levels.{name}"), what))
+            .collect();
+        let mut off = Vec::new();
+        for text in &settings.functions.off {
+            match Entry::parse(text) {
+                Ok(entry) if entry.allows() => off.push(entry),
+                Ok(_) => problems.push(wrong_setting(
+                    "functions.off".to_owned(),
+                    self::text("right.wrong", text),
+                )),
+                Err(what) => problems.push(wrong_setting("functions.off".to_owned(), what)),
+            }
+        }
+        // Held to the end, so that of two calls the later sources count.
+        let sources = locked(&self.sources);
+        let (register, left_out) = Register::build(sources.clone(), &settings.functions.class);
+        let decided = Arc::new(Decided {
+            levels,
+            off: Rules::new(off),
+            register: Arc::new(register),
+        });
+        *self.decided.write().unwrap_or_else(PoisonError::into_inner) = decided;
+        drop(sources);
+        self.changed();
+        (problems, left_out)
+    }
+
+    fn decided(&self) -> Arc<Decided> {
+        Arc::clone(&self.decided.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// From now on no view made before counts.
+    fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// A number that goes up with each change of keys, settings or functions.
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Ordering::Acquire)
+    }
+
+    /// All functions.
+    pub fn register(&self) -> Arc<Register> {
+        Arc::clone(&self.decided().register)
+    }
+
+    /// The keys as they are now.
+    pub fn keys(&self) -> Keys {
+        locked(&self.keys).clone()
+    }
+
+    /// The names of all levels.
+    pub fn levels(&self) -> Vec<String> {
+        self.decided().levels.names().map(str::to_owned).collect()
+    }
+
+    /// What a key sees now; `None` if there is no such key.
+    pub fn view(&self, id: &str) -> Option<Arc<View>> {
+        // Read first: a change after this makes the view an old one.
+        let changes = self.changes();
+        let views = locked(&self.views);
+        if let Some((made, view)) = views.get(id)
+            && *made == changes
+        {
+            return Some(Arc::clone(view));
+        }
+        drop(views);
+        let key = locked(&self.keys).get(id).cloned()?;
+        let view = Arc::new(self.view_of(key));
+        let mut views = locked(&self.views);
+        // Those of keys that are gone or rest go along.
+        views.retain(|_, (made, _)| *made == changes);
+        views.insert(id.to_owned(), (changes, Arc::clone(&view)));
+        Some(view)
+    }
+
+    fn view_of(&self, key: Arc<Key>) -> View {
+        let decided = self.decided();
+        let rights = Rights::of(&key, &decided.levels);
+        View::new(key, rights, Arc::clone(&decided.register), &decided.off)
+    }
+
+    /// Who decides about a function for a key, for people. `None` if one of them does not exist.
+    pub fn explain(&self, id: &str, function: &str) -> Option<Answer> {
+        let (view, decided) = (self.view(id)?, self.decided());
+        let function = decided.register.find(function)?;
+        Some(view.ask(function, &decided.off))
+    }
+
+    /// Makes a key and answers its id. A player gets one that may do only what they may.
+    pub fn create(
+        &self,
+        name: &str,
+        level: &str,
+        hash: key::Hash,
+        now: u64,
+        by: By<'_>,
+    ) -> Result<String, Text> {
+        let valid = |c: char| c.is_alphanumeric() || "_-.".contains(c);
+        let letters = name.chars().count();
+        if letters == 0 || letters > MOST_LETTERS || !name.chars().all(valid) {
+            return Err(text("key.wrong-name", name));
+        }
+        let mut keys = locked(&self.keys);
+        keys.check()?;
+        if keys.find(name).is_some() {
+            return Err(text("key.name-taken", name));
+        }
+        if keys.len() >= MOST_KEYS {
+            return Err(text("key.full", MOST_KEYS.to_string()));
+        }
+        let mut key = Key {
+            name: name.to_owned(),
+            level: String::new(),
+            rights: Vec::new(),
+            worlds: None,
+            ceiling: None,
+            by: None,
+            hash,
+            before: None,
+            is_paused: false,
+            ends: None,
+            addresses: Vec::new(),
+            confirm: self.settings.get().confirm.default,
+            listing: Listing::Auto,
+            limits: OwnLimits::default(),
+            made: now,
+        };
+        if let By::Player { id, .. } = by {
+            key.ceiling = Some(Vec::new());
+            key.by = Some(id.to_owned());
+        }
+        self.apply(&mut key, Change::Level(level.to_owned()), by)?;
+        let id = loop {
+            let id = random_id()?;
+            if keys.get(&id).is_none() {
+                break id;
+            }
+        };
+        self.keep(&mut keys, |keys| keys.set(&id, key))?;
+        Ok(id)
+    }
+
+    /// Changes a key. Nothing changes if the player may not do that or the file cannot be
+    /// written.
+    pub fn change(&self, id: &str, change: Change, by: By<'_>) -> Result<(), Text> {
+        let mut keys = locked(&self.keys);
+        keys.check()?;
+        let mut key = Key::clone(keys.get(id).ok_or_else(|| text("key.unknown", id))?);
+        self.apply(&mut key, change, by)?;
+        self.keep(&mut keys, |keys| keys.set(id, key))
+    }
+
+    /// Takes a key away for good.
+    pub fn remove(&self, id: &str) -> Result<(), Text> {
+        let mut keys = locked(&self.keys);
+        keys.check()?;
+        self.keep(&mut keys, |keys| keys.remove(id))
+    }
+
+    /// Writes the changed keys first and takes them over only then.
+    fn keep(&self, keys: &mut Keys, change: impl FnOnce(&mut Keys)) -> Result<(), Text> {
+        let mut new = keys.clone();
+        change(&mut new);
+        let failed = |error: io::Error| text("keyfile.not-written", error.to_string());
+        new.write(&self.folder).map_err(failed)?;
+        *keys = new;
+        self.changed();
+        Ok(())
+    }
+
+    fn apply(&self, key: &mut Key, change: Change, by: By<'_>) -> Result<(), Text> {
+        // What only takes something away anybody may do who may use the command.
+        match change {
+            Change::Pause => key.is_paused = true,
+            Change::Resume => key.is_paused = false,
+            Change::Listing(listing) => key.listing = listing,
+            Change::Limits(limits) => key.limits = limits,
+            Change::Confirm(confirm) => {
+                if confirm == Confirm::Never && !matches!(by, By::Console) {
+                    return Err(text("key.only-console", "never"));
+                }
+                key.confirm = confirm;
+            }
+            Change::Right(entry) if !entry.allows() => {
+                key.rights.retain(|old| !old.is_same(&entry));
+                key.rights.push(entry);
+            }
+            Change::Right(entry) => {
+                key.rights.retain(|old| !old.is_same(&entry));
+                key.rights.push(entry);
+                self.bound(key, by)?;
+            }
+            Change::Reset(entry) => {
+                key.rights.retain(|old| !old.is_same(&entry));
+                self.bound(key, by)?;
+            }
+            Change::Level(level) => {
+                if self.decided().levels.get(&level).is_none() {
+                    return Err(text("level.unknown", level));
+                }
+                if level == FULL && !matches!(by, By::Console) {
+                    return Err(text("key.only-console", FULL));
+                }
+                key.level = level;
+                self.bound(key, by)?;
+            }
+            Change::Secret(hash, until) => {
+                // Whoever gets the secret can do what the key can.
+                self.check_held(key, by)?;
+                key.before = until.map(|until| (key.hash, until));
+                key.hash = hash;
+            }
+        }
+        Ok(())
+    }
+
+    /// Lets a key that a player has widened have only what they may do themself: functions they
+    /// do not hold stay out, also those that come later and that a group such as `shop.*` allows.
+    fn bound(&self, key: &mut Key, by: By<'_>) -> Result<(), Text> {
+        let By::Player { may, .. } = by else {
+            return Ok(());
+        };
+        // Without a bound the key is one of the console and may already do more than they.
+        let mut ceiling = key.ceiling.take();
+        let known = ceiling.as_mut();
+        let known = known.ok_or_else(|| text("key.of-console", key.name.clone()))?;
+        let rights = Rights::of(key, &self.decided().levels);
+        if let Some(entry) = rights.beyond_functions(may) {
+            return Err(text("key.not-held", entry.to_string()));
+        }
+        let held = self.view_of(Arc::new(key.clone()));
+        let held = held.functions().map(|function| &function.node);
+        known.extend(held.filter(|node| may(node)).cloned());
+        known.sort();
+        known.dedup();
+        key.ceiling = ceiling;
+        Ok(())
+    }
+
+    /// Whether a player may do all that a key may.
+    fn check_held(&self, key: &Key, by: By<'_>) -> Result<(), Text> {
+        let By::Player { may, .. } = by else {
+            return Ok(());
+        };
+        if key.ceiling.is_none() {
+            return Err(text("key.of-console", key.name.clone()));
+        }
+        let view = self.view_of(Arc::new(key.clone()));
+        let name = |node: &str| node.strip_prefix(FUNCTION).unwrap_or(node).to_owned();
+        if let Some(function) = view.functions().find(|function| !may(&function.node)) {
+            return Err(text("key.not-held", name(&function.node)));
+        }
+        match view.rights.beyond_functions(may) {
+            Some(entry) => Err(text("key.not-held", entry.to_string())),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Rights {
+    /// The first entry that allows something beside functions and worlds which a player does not
+    /// hold themself.
+    fn beyond_functions(&self, may: &dyn Fn(&str) -> bool) -> Option<&Entry> {
+        self.entries().find(|entry| {
+            let is_open = entry.is_function() || entry.is_world();
+            entry.allows() && !is_open && (entry.is_group() || !may(entry.node()))
+        })
+    }
+}
+
+/// What is wrong with a setting that its rule cannot see.
+fn wrong_setting(key: String, what: Text) -> Problem {
+    let mut problem = Problem::of("config.toml", Message::from(what));
+    problem.key = key;
+    problem
+}
+
+/// Bytes nobody can guess.
+pub fn random<const N: usize>() -> Result<[u8; N], Text> {
+    let mut bytes = [0; N];
+    let failed = |error: getrandom::Error| text("key.no-random", error.to_string());
+    getrandom::fill(&mut bytes).map_err(failed)?;
+    Ok(bytes)
+}
+
+fn random_id() -> Result<String, Text> {
+    // Without letters that look like others.
+    const LETTERS: &[u8; 32] = b"abcdefghjkmnpqrstuvwxyz023456789";
+    let bytes: [u8; ID_LETTERS] = random()?;
+    let letter = |byte: &u8| char::from(LETTERS[usize::from(byte % 32)]);
+    Ok(bytes.iter().map(letter).collect())
+}
+
+#[cfg(test)]
+mod tests;

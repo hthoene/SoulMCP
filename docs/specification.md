@@ -2,7 +2,7 @@
 
 SoulMCP is a native Soulshale plugin. It lets an AI agent (Claude, Codex, ChatGPT, Gemini, an editor, a program of one's own) work on a Minecraft server through the Model Context Protocol (MCP), as far as the owner of the server allows. Other plugins add functions of their own.
 
-State: 2026-12-24. MCP revision 2026-07-28; Soulshale `dev` at `aef2b5cf3` (after beta.39); SoulKit 0.5.1. Soulshale's advice on where this belongs is worked in (architecture 15). Nothing has been built, and nothing here was tried on a server.
+State: 2026-12-24. MCP revision 2026-07-28; Soulshale `dev` at `aef2b5cf3` (after beta.39); SoulKit 0.5.1. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is being built.
 
 ## Contents
 
@@ -157,6 +157,7 @@ Every function has a node: `soulmcp.fn.` and its name.
 
 - `soulmcp.fn.players.*` is a group, `soulmcp.fn.*` is everything. A plugin's id is its group.
 - **The more exact entry wins; if two are equally exact, "no" wins.** `players.*` with `-players.kick` allows all but kicking. `*` with `-files.*` and `files.read` allows reading files and no other file function.
+- **What a key says counts more than its level,** and a level more than the one it builds on: `-players.*` in a key also takes away `players.list`, which `look` names exactly.
 - The names of our groups are reserved; a plugin called `players` gets the group `players-plugin`.
 
 SoulMCP keeps these rights itself, in `keys.toml`. **Everything is denied until it is allowed.**
@@ -201,7 +202,7 @@ The operator can define levels of their own in the settings (`[levels.<name>]`, 
 flowchart TD
     a["Agent calls a function"] --> b{"Stopped, or key paused or expired?"}
     b -- yes --> no["Refused"]
-    b -- no --> c{"Switched off for all in settings.toml?"}
+    b -- no --> c{"Switched off for all in config.toml?"}
     c -- yes --> hidden["Unknown function"]
     c -- no --> d{"Level and rights of the key allow it?"}
     d -- no --> hidden
@@ -727,7 +728,7 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 
 ## 18. Settings
 
-`plugins/soulmcp/settings.toml`, each entry explained in the file; wrong values are named with line and reason and leave the old settings in force.
+`plugins/soulmcp/config.toml`, each entry explained in the file; wrong values are named with line and reason and leave the old settings in force. Units are part of the names. An entry is in the file from the version on that uses it.
 
 | Section | Entries (default) |
 |---|---|
@@ -735,14 +736,14 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 | `[functions]` | `off` ([]), `new` ("allow" or "ask"; "allow"), `class` (table of changed classes) |
 | `[levels.<name>]` | `based-on`, `rights` |
 | `[commands]` | `free` (false), `nested` (the commands that run others) |
-| `[confirm]` | `default` ("danger"), `wait` ("10m"), `blocks`, `players`, `commands`, `backup-before` (true) |
+| `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `commands`, `backup-before` (true) |
 | `[limits]` | section 8.4 |
-| `[answers]` | `size` ("20kB"), `most` ("60kB") |
+| `[answers]` | `size-kb` (20), `most-kb` (60) |
 | `[private]` | `hide-names` (patterns for secret names), `chat-lines` (2000) |
 | `[files]` | `roots` ([]), `never` (further patterns) |
-| `[log]` | `days` (90), `size` ("1GB"), `also-console` (false) |
+| `[log]` | `days` (90), `size-mb` (1000), `also-console` (false) |
 | `[sleep]` | `keep-awake` (false) |
-| `[pictures]` | `size`, `area`, `memory` ("32MB") |
+| `[pictures]` | `size`, `area`, `memory-mb` (32) |
 
 **Sleep:** a sleeping server does not hear an agent, and nothing wakes it through a plugin's port today (gap G8). `keep-awake = true` keeps it awake while an active key exists; the default leaves the server its sleep and says so in `/soulmcp`.
 

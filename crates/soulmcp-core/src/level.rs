@@ -1,0 +1,146 @@
+//! Levels: sets of rights a key starts with.
+
+use std::collections::BTreeMap;
+
+use soulkit::config::Named;
+use soulkit::message::Text;
+
+use crate::node::{Entry, above};
+use crate::settings::LevelSettings;
+
+/// The levels there always are, each with the one it builds on and what it adds.
+const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
+    ("none", None, &[]),
+    (
+        "look",
+        None,
+        &[
+            "soulmcp.world.*",
+            "jobs.wait",
+            "me",
+            "players.list",
+            "server.crowded",
+            "server.status",
+            "world.map",
+            "worlds.get",
+            "worlds.list",
+        ],
+    ),
+    ("moderate", Some("look"), &[]),
+    ("build", Some("look"), &[]),
+    ("operate", Some("moderate"), &[]),
+    ("full", None, &["*", "soulmcp.world.*"]),
+];
+
+/// The level that may do everything, for which only the console makes keys.
+pub const FULL: &str = "full";
+
+/// All levels with their rights, those of the settings included.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Levels(BTreeMap<String, Vec<Entry>>);
+
+impl Levels {
+    /// The levels there always are and those an admin has added. What is wrong with one is
+    /// answered with its name; such a level allows nothing.
+    pub fn new(own: &Named<LevelSettings>) -> (Self, Vec<(String, Text)>) {
+        let mut levels = BTreeMap::new();
+        for (name, base, rights) in BUILT_IN {
+            let mut entries: Vec<Entry> = base
+                .and_then(|base| levels.get(base).cloned())
+                .unwrap_or_default();
+            entries.extend(rights.iter().filter_map(|right| Entry::parse(right).ok()));
+            levels.insert(name.to_owned(), entries);
+        }
+        let (mut wrong, built_in) = (Vec::new(), levels.clone());
+        for (name, _) in own.iter() {
+            let entries = if built_in.contains_key(name) {
+                let args = vec![name.to_owned()];
+                Err(Text {
+                    key: "level.built-in",
+                    args,
+                })
+            } else {
+                entries(name, own, &built_in)
+            };
+            match entries {
+                Ok(entries) => {
+                    levels.insert(name.to_owned(), entries);
+                }
+                Err(what) => wrong.push((name.to_owned(), what)),
+            }
+        }
+        (Self(levels), wrong)
+    }
+
+    /// The rights of a level; `None` if there is no such level.
+    pub fn get(&self, name: &str) -> Option<&[Entry]> {
+        self.0.get(name).map(Vec::as_slice)
+    }
+
+    /// Their names.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+}
+
+/// The rights of a level of the settings with those it builds on.
+fn entries(
+    name: &str,
+    own: &Named<LevelSettings>,
+    built_in: &BTreeMap<String, Vec<Entry>>,
+) -> Result<Vec<Entry>, Text> {
+    let (mut entries, mut seen, mut at) = (Vec::new(), Vec::new(), name);
+    loop {
+        if let Some(rights) = built_in.get(at) {
+            return Ok(above(&entries, rights));
+        }
+        let level = own.get(at).filter(|_| !seen.contains(&at));
+        let level = level.ok_or_else(|| Text {
+            key: "level.unknown",
+            args: vec![at.to_owned()],
+        })?;
+        let rights = level.rights.iter().map(|right| Entry::parse(right));
+        entries = above(&entries, &rights.collect::<Result<Vec<_>, _>>()?);
+        seen.push(at);
+        at = &level.based_on;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use soulkit::config::Section;
+
+    use super::*;
+    use crate::node::Rules;
+    use crate::settings::Settings;
+
+    #[test]
+    fn levels_of_the_settings_build_on_others() {
+        let text = "[levels.guard]\nbased-on = 'look'\nrights = ['shop.*', '-world.map']\n\
+            [levels.chief]\nbased-on = 'guard'\nrights = ['world.map2']\n\
+            [levels.a]\nbased-on = 'b'\n[levels.b]\nbased-on = 'a'\n\
+            [levels.full]\nbased-on = 'none'\n[levels.odd]\nrights = ['a b']";
+        let (settings, problems) = Settings::parse("", text);
+        assert_eq!(problems, []);
+        let (levels, wrong) = Levels::new(&settings.levels);
+        let wrong: Vec<_> = wrong
+            .iter()
+            .map(|(name, what)| (name.as_str(), what.key))
+            .collect();
+        assert_eq!(
+            wrong,
+            [
+                ("a", "level.unknown"),
+                ("b", "level.unknown"),
+                ("full", "level.built-in"),
+                ("odd", "right.wrong"),
+            ]
+        );
+        let chief = Rules::new(levels.get("chief").unwrap().iter().cloned());
+        let may = |name: &str| chief.allow(&format!("soulmcp.fn.{name}"));
+        let names = ["me", "shop.price", "world.map", "world.map2", "shop"];
+        assert_eq!(names.map(may), [true, true, false, true, false]);
+        assert!(levels.get("a").is_none());
+        assert!(Rules::new(levels.get("full").unwrap().iter().cloned()).allow("soulmcp.fn.x"));
+    }
+}

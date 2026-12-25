@@ -1,0 +1,169 @@
+//! The key of an agent.
+
+use std::fmt::Write as _;
+
+use sha2::{Digest, Sha256};
+
+use crate::node::Entry;
+
+/// What a key asks a person for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Confirm {
+    /// For danger.
+    #[default]
+    Danger,
+    /// For changes, too.
+    All,
+    /// For changes, too, once the agent has read text of strangers.
+    AfterForeignText,
+    /// For nothing. Only the console can choose it.
+    Never,
+}
+
+/// How an agent sees its functions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Listing {
+    /// All of them if its program loads descriptions only when it needs them, else a few.
+    #[default]
+    Auto,
+    /// A few, and those with which it finds and calls the others.
+    Short,
+    /// All.
+    All,
+}
+
+/// Limits of a single key in place of those of the settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OwnLimits {
+    /// Calls a minute.
+    pub calls_a_minute: Option<u32>,
+    /// Calls at the same time.
+    pub calls_at_once: Option<u32>,
+    /// Pictures a minute.
+    pub pictures_a_minute: Option<u32>,
+}
+
+/// The hash of a secret.
+pub type Hash = [u8; 32];
+
+/// The key of one agent. Its secret is known to the agent alone; here is its hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Key {
+    /// What the agent is called.
+    pub name: String,
+    /// The level its rights start with.
+    pub level: String,
+    /// What it may do more or less than the level.
+    pub rights: Vec<Entry>,
+    /// The only worlds it may touch, `event_*` for several; `None` for those of its rights.
+    pub worlds: Option<Vec<String>>,
+    /// The only functions it may have, by right: those that the player who has made it held
+    /// themself. `None` for keys of the console.
+    pub ceiling: Option<Vec<String>>,
+    /// The player who has made it.
+    pub by: Option<String>,
+    /// The hash of its secret.
+    pub hash: Hash,
+    /// The hash of the secret before, and until when that still counts.
+    pub before: Option<(Hash, u64)>,
+    /// Whether it rests.
+    pub is_paused: bool,
+    /// When it ends, in seconds since 1970.
+    pub ends: Option<u64>,
+    /// The only addresses it may come from.
+    pub addresses: Vec<String>,
+    /// What it asks a person for.
+    pub confirm: Confirm,
+    /// How the agent sees its functions.
+    pub listing: Listing,
+    /// Its limits.
+    pub limits: OwnLimits,
+    /// When it was made.
+    pub made: u64,
+}
+
+impl Key {
+    /// Whether a secret opens it at this time. Takes as long for a wrong one as for the right one.
+    pub fn is_opened_by(&self, secret: &str, now: u64) -> bool {
+        let hash = hash(secret);
+        let before = self.before.filter(|(_, until)| now < *until);
+        let is_now = is_same(&hash, &self.hash);
+        let is_before = before.is_some_and(|(before, _)| is_same(&hash, &before));
+        is_now | is_before
+    }
+
+    /// Whether it has ended.
+    pub fn has_ended(&self, now: u64) -> bool {
+        self.ends.is_some_and(|ends| ends <= now)
+    }
+}
+
+/// The SHA-256 of a text. A secret has 256 random bits, so a slow hash would add nothing.
+pub fn hash(text: &str) -> Hash {
+    Sha256::digest(text.as_bytes()).into()
+}
+
+/// Compares without telling by the time it takes where the first difference is.
+fn is_same(a: &Hash, b: &Hash) -> bool {
+    let differ = a.iter().zip(b).fold(0, |all, (a, b)| all | (a ^ b));
+    std::hint::black_box(differ) == 0
+}
+
+/// Bytes as text.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        // Writing into a text cannot fail.
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
+}
+
+/// The bytes of a hash that was written as text.
+pub fn from_hex(text: &str) -> Option<Hash> {
+    let digits: Vec<u8> = text
+        .chars()
+        .map(|c| c.to_digit(16)?.try_into().ok())
+        .collect::<Option<_>>()?;
+    let mut hash = Hash::default();
+    let (pairs, rest) = digits.as_chunks::<2>();
+    if pairs.len() != hash.len() || !rest.is_empty() {
+        return None;
+    }
+    for (byte, [high, low]) in hash.iter_mut().zip(pairs) {
+        *byte = high << 4 | low;
+    }
+    Some(hash)
+}
+
+/// The whole key as the agent shows it: `soulmcp_<id>_<secret>`.
+pub fn whole(id: &str, secret: &str) -> String {
+    format!("soulmcp_{id}_{secret}")
+}
+
+/// Id and secret of a whole key.
+pub fn split(whole: &str) -> Option<(&str, &str)> {
+    whole.strip_prefix("soulmcp_")?.split_once('_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashes_and_keys_come_back() {
+        let hash = hash("a");
+        assert_eq!(from_hex(&hex(&hash)), Some(hash));
+        assert!(hex(&hash).starts_with("ca978112ca1bbdca"));
+        for wrong in [
+            "",
+            "ca",
+            "xy",
+            &hex(&hash)[1..],
+            &format!("{}00", hex(&hash)),
+        ] {
+            assert_eq!(from_hex(wrong), None);
+        }
+        assert_eq!(split(&whole("k1", "s_2")), Some(("k1", "s_2")));
+        assert_eq!(split("k1_s"), None);
+    }
+}
