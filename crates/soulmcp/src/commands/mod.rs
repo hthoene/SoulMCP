@@ -1,6 +1,7 @@
 //! The commands, all below `/soulmcp`, one file each, and the argument types they share.
 
 pub mod key;
+pub mod question;
 
 use soulkit::command::{Caller, Commands, Fault, Group, Kind, Offers, Sender};
 use soulkit::message::{Message, Text};
@@ -10,21 +11,23 @@ use soulmcp_core::node::Entry;
 
 use crate::{Command, SoulMcp};
 
-soulkit::area! { Command: allow_plugin, functions, reload, status, test, version }
+soulkit::area! { Command: allow_plugin, functions, reload, start, status, stop, test, version }
 
 /// All commands of the plugin.
-pub const ALL: Commands<SoulMcp> = &[COMMANDS, key::COMMANDS];
+pub const ALL: Commands<SoulMcp> = &[COMMANDS, key::COMMANDS, question::COMMANDS];
 
 const SOULMCP: Group<SoulMcp> = Group::new(&["soulmcp"]).alone("status");
 
 /// Does something as whoever typed the command: the console may give everything, a player only
 /// what they may do themself.
 fn as_sender<T>(caller: &dyn Caller<SoulMcp>, run: impl FnOnce(By<'_>) -> T) -> T {
-    let Sender::Player(id) = caller.sender() else {
-        return run(By::Console);
+    let id = match caller.sender() {
+        Sender::Console => return run(By::Console),
+        Sender::Player(id) => uuid::write(id),
+        // Not served at all; if they were, they could give nothing.
+        _ => String::new(),
     };
-    let id = uuid::write(id);
-    let may = |node: &str| caller.may(node);
+    let may = |node: &str| !id.is_empty() && caller.may(node);
     run(By::Player { id: &id, may: &may })
 }
 

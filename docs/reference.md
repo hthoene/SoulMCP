@@ -31,11 +31,23 @@ Reads settings, keys and texts again.
 
 - Permission: `soulmcp.reload`
 
+### `/soulmcp start`
+
+Ends the emergency stop: agents can connect again.
+
+- Permission: `soulmcp.start`
+
 ### `/soulmcp status`
 
-Shows how many keys and functions there are.
+Shows whether agents can connect, who was here within the last hour and which questions wait.
 
 - Permission: `soulmcp.status`
+
+### `/soulmcp stop`
+
+Emergency stop: cuts off all agents at once and ends their work. What has happened stays.
+
+- Permission: `soulmcp.stop`
 
 ### `/soulmcp test <key> <function>`
 
@@ -171,6 +183,7 @@ those they have themself.
 
 | Permission | Default | Allows |
 |---|---|---|
+| `soulmcp.confirm` | operators | `/soulmcp details`, `/soulmcp no`, `/soulmcp yes` |
 | `soulmcp.fn.<function>` | operators | Giving a key this function, such as `soulmcp.fn.players.list`. |
 | `soulmcp.functions` | operators | `/soulmcp functions` |
 | `soulmcp.functions.change` | operators | `/soulmcp allow-plugin` |
@@ -190,7 +203,9 @@ those they have themself.
 | `soulmcp.key.view` | operators | `/soulmcp key view` |
 | `soulmcp.reload` | operators | `/soulmcp reload` |
 | `soulmcp.see.private` | operators | Giving a key the right to see addresses of players. |
+| `soulmcp.start` | operators | `/soulmcp start` |
 | `soulmcp.status` | operators | `/soulmcp status` |
+| `soulmcp.stop` | operators | `/soulmcp stop` |
 | `soulmcp.version` | operators | `/soulmcp version` |
 | `soulmcp.world.<world>` | operators | Giving a key what belongs to this world. |
 

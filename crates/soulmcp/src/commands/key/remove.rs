@@ -20,6 +20,7 @@ pub const COMMAND: Command = Command::new(&["key remove"], "soulmcp.key.remove",
     Ok(Outcome::later(move |_| {
         let name = name(&state, &key);
         state.core.remove(&key).map_err(refused)?;
+        state.connection.update(&state);
         Ok(Message::new("key.removed").arg(name).into())
     }))
 })

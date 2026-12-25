@@ -52,6 +52,11 @@ impl View {
         all.get(*self.functions.get(at)?)
     }
 
+    /// A function by its full name, as [`find`](Self::find) has it.
+    pub fn function(&self, name: &str) -> Option<&Function> {
+        self.functions().find(|function| function.name == name)
+    }
+
     /// How the functions of a group work together, if the key has one of them.
     pub fn guide(&self, group: &str) -> Option<&str> {
         self.functions()

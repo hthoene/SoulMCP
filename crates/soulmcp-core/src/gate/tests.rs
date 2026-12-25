@@ -1,0 +1,466 @@
+use std::fs;
+use std::sync::mpsc;
+
+use soulkit::testing::folder;
+use soulkit_api::record;
+use soulkit_api::tools::Tool;
+
+use super::*;
+use crate::core::{By, Change};
+use crate::key::Hash;
+use crate::node::Entry;
+use crate::register::Source;
+
+const HERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+const AWAY: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(9, 9, 9, 9));
+
+record! {
+    /// What the functions of the tests take.
+    struct Input {
+        /// A number.
+        number: Option<u32>,
+    }
+}
+
+/// Answers what it was given, and keeps what it was asked and told.
+#[derive(Default)]
+struct Echo {
+    asked: Mutex<Vec<u64>>,
+    log: Mutex<Vec<String>>,
+}
+
+impl Runner for Echo {
+    fn run(&self, call: Call<'_>) -> Result<Done, Stop> {
+        match call.function.name.as_str() {
+            "sample.asks" if !call.is_confirmed => Err(Stop::Ask("The place is Anna's.".into())),
+            "sample.breaks" => panic!("on purpose"),
+            "sample.unclear" => Err(Stop::Unclear("Gone.".into())),
+            _ => Ok(Done {
+                data: data::from_data(call.input),
+                picture: None,
+            }),
+        }
+    }
+
+    fn asked(&self, job: &Job) {
+        self.asked.lock().unwrap().push(job.number);
+    }
+
+    fn log(&self, line: &str) {
+        self.log.lock().unwrap().push(line.to_owned());
+    }
+}
+
+/// A way that keeps what goes through it.
+struct Kept(mpsc::Sender<Value>);
+
+impl Way for Kept {
+    fn send(&mut self, message: &Value) -> io::Result<()> {
+        self.0.send(message.clone()).map_err(io::Error::other)
+    }
+
+    fn keep_alive(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn is_gone(&self) -> bool {
+        false
+    }
+}
+
+struct Server {
+    core: Core,
+    gate: Gate,
+    runner: Echo,
+    id: String,
+}
+
+const SECRET: &str = "s";
+
+fn secret() -> Hash {
+    hash(SECRET)
+}
+
+fn server(name: &str) -> Server {
+    let folder = folder(&format!("gate-{name}"));
+    let (core, problems) = Core::open(&folder);
+    assert_eq!(problems, []);
+    let tools = vec![
+        Tool::read("sample.reads", "It reads a number.").of::<Input, Input>(),
+        Tool::change("sample.changes", "It changes a number.").of::<Input, Input>(),
+        Tool::danger("sample.destroys", "It destroys a number.").of::<Input, Input>(),
+        Tool::read("sample.asks", "It asks.").of::<Input, Input>(),
+        Tool::read("sample.breaks", "It breaks.").of::<Input, Input>(),
+        Tool::change("sample.unclear", "It is unclear.").of::<Input, Input>(),
+        Tool::read("sample.chat", "What players say.")
+            .foreign()
+            .of::<Input, Input>(),
+        Tool::read("sample.addresses", "Addresses.")
+            .private()
+            .of::<Input, Input>(),
+        Tool::read("hidden.reads", "Nobody may see this.").of::<Input, Input>(),
+    ];
+    core.offer(vec![Source {
+        tools,
+        ..Source::default()
+    }]);
+    let id = core
+        .create("helper", "none", secret(), 0, By::Console)
+        .unwrap();
+    let server = Server {
+        gate: Gate::new(&folder, "0"),
+        core,
+        runner: Echo::default(),
+        id,
+    };
+    server.change(Change::Right(Entry::parse("sample.*").unwrap()));
+    server
+}
+
+impl Server {
+    fn change(&self, change: Change) {
+        self.core.change(&self.id, change, By::Console).unwrap();
+    }
+
+    fn admit(&self, headers: &[(&str, &str)], bearer: &str, from: IpAddr) -> Result<Visitor, u16> {
+        let head = |name: &str| {
+            let mut headers = headers.iter();
+            headers
+                .find(|(known, _)| *known == name)
+                .map(|(_, value)| *value)
+        };
+        let admitted = self.gate.admit(&self.core, head, Some(bearer), from);
+        admitted.map_err(|closed| closed.status)
+    }
+
+    fn bearer(&self) -> String {
+        crate::key::whole(&self.id, SECRET)
+    }
+
+    fn visitor(&self) -> Visitor {
+        let id = self.id.clone();
+        Visitor { id, from: HERE }
+    }
+
+    /// Sends a request of the older kind, which needs no headers.
+    fn ask(&self, method: &str, params: &Value) -> Value {
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let (kept, _) = mpsc::channel();
+        let answer = self.gate.answer(
+            &self.core,
+            &self.runner,
+            &self.visitor(),
+            |_| None,
+            body.to_string().as_bytes(),
+            &mut Kept(kept),
+        );
+        let (status, message) = answer.unwrap();
+        assert_eq!(status, 200);
+        message.unwrap()
+    }
+
+    fn call(&self, name: &str, input: &Value) -> Value {
+        self.ask("tools/call", &json!({ "name": name, "arguments": input }))
+    }
+
+    /// What the agent reads.
+    fn says(&self, name: &str, input: &Value) -> String {
+        let answer = self.call(name, input);
+        let text = answer["result"]["content"][0]["text"].as_str();
+        text.or(answer["error"]["message"].as_str())
+            .unwrap()
+            .to_owned()
+    }
+
+    fn journal(&self) -> Vec<(String, String)> {
+        let files = fs::read_dir(self.core.folder().join("log"))
+            .unwrap()
+            .flatten();
+        let text: String = files
+            .map(|file| fs::read_to_string(file.path()).unwrap())
+            .collect();
+        let lines = text
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap());
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        lines
+            .map(|line| (text(&line["what"]), text(&line["function"])))
+            .collect()
+    }
+
+    fn names(&self) -> Vec<String> {
+        let list = self.ask("tools/list", &json!({}));
+        let tools = list["result"]["tools"].as_array().unwrap();
+        tools
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+#[test]
+fn only_a_key_opens() {
+    let server = server("opens");
+    let (here, key) = (("host", "localhost:25590"), server.bearer());
+    assert_eq!(server.admit(&[here], &key, HERE), Ok(server.visitor()));
+    assert_eq!(server.admit(&[here], "", HERE), Err(401));
+    assert_eq!(server.admit(&[here], &format!("{key}x"), HERE), Err(401));
+    assert_eq!(server.admit(&[here], "soulmcp_nobody00_s", HERE), Err(401));
+    // Web pages: one that calls us, and one that has given itself our address.
+    let page = ("origin", "https://example.com");
+    assert_eq!(server.admit(&[here, page], &key, HERE), Err(403));
+    let own = ("origin", "http://localhost:3000");
+    assert!(server.admit(&[here, own], &key, HERE).is_ok());
+    assert_eq!(server.admit(&[here, own], &key, AWAY), Err(403));
+    assert_eq!(
+        server.admit(&[("host", "example.com")], &key, HERE),
+        Err(403)
+    );
+    for host in ["127.0.0.1:1", "[::1]:1", "LOCALHOST"] {
+        assert!(
+            server.admit(&[("host", host)], &key, HERE).is_ok(),
+            "{host}"
+        );
+    }
+    assert!(server.admit(&[("host", "example.com")], &key, AWAY).is_ok());
+
+    server.change(Change::Pause);
+    assert_eq!(server.admit(&[here], &key, HERE), Err(403));
+    server.change(Change::Resume);
+    server.gate.set_over(&server.core, true);
+    assert_eq!(server.admit(&[here], &key, HERE), Err(503));
+    server.gate.set_over(&server.core, false);
+    server.core.remove(&server.id).unwrap();
+    assert_eq!(server.admit(&[here], &key, HERE), Err(401));
+}
+
+#[test]
+fn an_address_with_many_wrong_keys_is_shut_out() {
+    let server = server("shut-out");
+    let host = ("host", "example.com");
+    let wrong = || server.admit(&[host], "soulmcp_a_b", AWAY);
+    assert!((0..10).all(|_| wrong() == Err(401)));
+    assert_eq!(wrong(), Err(429));
+    assert_eq!(server.admit(&[host], &server.bearer(), AWAY), Err(429));
+    assert!(
+        server
+            .admit(&[host], &server.bearer(), [8, 8, 8, 8].into())
+            .is_ok()
+    );
+}
+
+/// Whatever way an agent takes, a function it may not have is as unknown as one that is not there.
+#[test]
+fn what_a_key_may_not_have_does_not_exist_for_it() {
+    let server = server("hidden");
+    assert!(!server.names().contains(&"hidden_reads".to_owned()));
+    let input = json!({ "what": "reads number nobody", "group": "hidden" });
+    assert!(!server.says(FIND, &input).contains("hidden"));
+    let same = |name: &str| {
+        let direct = server.call(name, &json!({})).to_string();
+        let door = server
+            .call("read_function", &json!({ "name": name }))
+            .to_string();
+        (direct.replace(name, "?"), door.replace(name, "?"))
+    };
+    assert_eq!(same("hidden_reads"), same("hiddex_reads"));
+    assert_eq!(
+        server.call("hidden_reads", &json!({}))["error"]["code"],
+        code::PARAMS
+    );
+}
+
+#[test]
+fn calls_are_checked_run_and_written_down() {
+    let server = server("calls");
+    let answer = server.call("sample_reads", &json!({ "number": 5 }));
+    assert_eq!(
+        answer["result"]["structuredContent"],
+        json!({ "number": 5 })
+    );
+    assert_eq!(answer["result"]["isError"], false);
+    server.call("sample_changes", &json!({}));
+    assert!(
+        server
+            .says("sample_reads", &json!({ "numbr": 5 }))
+            .contains("Its fields are number.")
+    );
+    assert!(
+        server
+            .says("sample_breaks", &json!({}))
+            .contains("is broken")
+    );
+    assert!(
+        server
+            .says("sample_unclear", &json!({}))
+            .contains("may have happened or not")
+    );
+    assert!(
+        server
+            .says("sample_addresses", &json!({}))
+            .contains("soulmcp.see.private")
+    );
+    let through = json!({ "name": "sample.reads", "input": { "number": 6 } });
+    assert_eq!(server.says("read_function", &through), "{\"number\":6}");
+    let wrong = json!({ "name": "sample_changes" });
+    assert!(
+        server
+            .says("read_function", &wrong)
+            .contains("with change_function")
+    );
+    let written: Vec<_> = server.journal();
+    let written: Vec<_> = written
+        .iter()
+        .map(|(what, f)| format!("{what} {f}"))
+        .collect();
+    assert_eq!(
+        written,
+        [
+            "done sample.reads",
+            "begins sample.changes",
+            "done sample.changes",
+            "refused sample.reads",
+            "failed sample.breaks",
+            "begins sample.unclear",
+            "failed sample.unclear",
+            "refused sample.addresses",
+            "done sample.reads",
+        ]
+    );
+}
+
+#[test]
+fn nothing_changes_without_a_log() {
+    let server = server("no-log");
+    fs::write(server.core.folder().join("log"), "in the way").unwrap();
+    assert!(
+        server
+            .says("sample_changes", &json!({}))
+            .starts_with("Nothing has happened")
+    );
+    assert_eq!(server.says("sample_reads", &json!({})), "{}");
+}
+
+#[test]
+fn a_person_agrees_to_exactly_what_was_asked() {
+    let server = server("person");
+    let (gate, core, runner) = (&server.gate, &server.core, &server.runner);
+    let answer = server.call("sample_destroys", &json!({ "number": 5 }));
+    let fields = &answer["result"]["structuredContent"];
+    assert_eq!(
+        (&fields["job"], &fields["state"]),
+        (&json!(1), &json!("waiting for a person"))
+    );
+    server.call("sample_destroys", &json!({ "number": 5 }));
+    server.call("sample_destroys", &json!({ "number": 6 }));
+    assert_eq!(*runner.asked.lock().unwrap(), [1, 2]);
+
+    let job = gate.jobs.take(1, Instant::now()).unwrap();
+    gate.agreed(core, runner, &job, "Anna");
+    let ended = |number| Far::of(&gate.jobs.get(number).unwrap()).fields();
+    assert_eq!(ended(1)["answer"], json!({ "number": 5 }));
+    let job = gate.jobs.take(2, Instant::now()).unwrap();
+    gate.declined(core, runner, &job, "Anna", "not today");
+    assert!(ended(2)["why"].as_str().unwrap().ends_with("not today"));
+
+    // A function can ask by itself, and is asked again with the yes.
+    let answer = server.call("sample_asks", &json!({ "number": 7 }));
+    assert_eq!(answer["result"]["isError"], true);
+    let job = gate.jobs.take(3, Instant::now()).unwrap();
+    assert_eq!(job.asked.text, "The place is Anna's.");
+    gate.agreed(core, runner, &job, "Anna");
+    assert_eq!(ended(3)["answer"], json!({ "number": 7 }));
+
+    // The key has lost the function meanwhile.
+    server.call("sample_destroys", &json!({}));
+    server.change(Change::Right(Entry::parse("-sample.destroys").unwrap()));
+    let job = gate.jobs.take(4, Instant::now()).unwrap();
+    gate.agreed(core, runner, &job, "Anna");
+    assert!(
+        ended(4)["why"]
+            .as_str()
+            .unwrap()
+            .contains("may not do this any more")
+    );
+}
+
+#[test]
+fn a_key_decides_what_is_asked() {
+    let server = server("asks");
+    let state = |name: &str| {
+        let answer = server.call(name, &json!({}));
+        answer["result"]["structuredContent"]["state"] == "waiting for a person"
+    };
+    assert!(!state("sample_changes") && state("sample_destroys"));
+    server.change(Change::Confirm(Confirm::Never));
+    assert!(!state("sample_destroys"));
+    server.change(Change::Confirm(Confirm::All));
+    assert!(state("sample_changes") && !state("sample_reads"));
+    server.change(Change::Confirm(Confirm::AfterForeignText));
+    server
+        .usage()
+        .agree("sample.destroys", Instant::now() + KEEP_ALIVE);
+    assert!(!state("sample_unclear") && !state("sample_destroys"));
+    server.call("sample_chat", &json!({}));
+    assert!(state("sample_unclear"));
+}
+
+impl Server {
+    fn usage(&self) -> Arc<Usage> {
+        self.gate.usage(&self.id)
+    }
+}
+
+#[test]
+fn a_stream_tells_of_changes_and_ends_with_the_key() {
+    let server = server("stream");
+    let ask = Ask {
+        id: json!("listen-1"),
+        era: Era::Modern,
+        client: None,
+        wish: Wish::Listen(true),
+    };
+    let (kept, told) = mpsc::channel();
+    let next = || told.recv_timeout(Duration::from_secs(5)).unwrap();
+    thread::scope(|scope| {
+        let (server, ask) = (&server, &ask);
+        scope.spawn(move || {
+            let (core, visitor) = (&server.core, server.visitor());
+            server
+                .gate
+                .listen(core, &visitor, ask, true, None, &mut Kept(kept))
+                .unwrap();
+        });
+        assert_eq!(next()["method"], "notifications/subscriptions/acknowledged");
+        server.change(Change::Right(Entry::parse("-sample.reads").unwrap()));
+        let changed = next();
+        assert_eq!(changed["method"], "notifications/tools/list_changed");
+        let id = &changed["params"]["_meta"]["io.modelcontextprotocol/subscriptionId"];
+        assert_eq!(id, "listen-1");
+        server.change(Change::Pause);
+        assert_eq!(next()["result"]["resultType"], "complete");
+    });
+}
+
+#[test]
+fn many_functions_are_found_through_a_few() {
+    let server = server("few");
+    let tool = |number| Tool::read(format!("f{number}"), format!("Invented function {number}."));
+    let mut tools: Vec<_> = (0..40).map(tool).collect();
+    tools.push(Tool::change("price", "What an item costs."));
+    let source = Source {
+        plugin: Some("shop".to_owned()),
+        tools,
+        guide: Some("Ask first.".to_owned()),
+    };
+    server.core.offer(vec![source]);
+    server.change(Change::Level("full".to_owned()));
+    assert_eq!(server.names(), [FIND, DOORS[0].0, DOORS[1].0, DOORS[2].0]);
+    let found = server.call(FIND, &json!({ "what": "how much does an item cost" }));
+    let found = &found["result"]["structuredContent"];
+    assert_eq!(found["functions"][0]["name"], "shop_price");
+    assert_eq!(found["functions"][0]["call_with"], "change_function");
+    assert_eq!(found["guides"]["shop"], "Ask first.");
+    server.change(Change::Listing(crate::key::Listing::All));
+    assert_eq!(server.names().len(), 41);
+}

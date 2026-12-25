@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use soulkit_api::tools::{Class, Tool};
 
+use crate::doors::is_door;
 use crate::node::FUNCTION;
 
 /// The names of our groups. A plugin that is called like one of them gets another group.
@@ -128,7 +129,7 @@ impl Register {
                     left_out.push(LeftOut { name, why });
                     continue;
                 };
-                if found.contains_key(&called) {
+                if found.contains_key(&called) || is_door(&called) {
                     let why = Why::Twice;
                     left_out.push(LeftOut { name, why });
                     continue;

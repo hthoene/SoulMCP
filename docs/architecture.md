@@ -88,14 +88,15 @@ flowchart TD
 
 | Thread | Exists | Does |
 |---|---|---|
-| Listener | while an active key exists and `stop` is not in force | accepts, checks address and lockout, hands over |
-| Workers, up to 8 | when needed, ends after 30 s without work | reads a request, runs the core, writes the answer |
+| Listener | while an active key exists and `stop` is not in force | accepts, checks the number of connections, hands over |
+| One for each connection, up to 32 | from the first byte to the answer | reads a request, runs the core, writes the answer; waits if the call waits |
+| Watcher | together with the listener | once a second: the file `STOP`, keys whose time is over, questions nobody has answered |
+| Job | while a function runs that a person has agreed to | nobody may be connected for it any more |
 | Pictures | while one is made | section 9 |
-| Log | together with the listener | writes and flushes lines |
 
-Waiting calls (`jobs.wait`, `events.wait`, streams that listen) must not each hold a worker. They are parked: the connection goes to the listener's list, which wakes them when something happens or the time is up. 32 connections are the limit, so a list is enough and no async runtime is needed.
+A connection that waits (`jobs.wait`, a stream that listens) keeps its thread: with 32 connections at most a waiting thread costs less than a second way to hold a connection, about 20 kB each. The log is written by the thread that has something to say; for **change** and **danger** the line has to be on the disk before the work begins anyway.
 
-Stacks of 256 kB, buffers from a pool that is emptied after 30 s of rest. Without a key none of it exists (M1).
+Stacks of 256 kB, of which only what is used takes memory. Without a key none of it exists (M1).
 
 ### 3.2 HTTP
 
@@ -288,7 +289,8 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | `soulkit-api::tools` | descriptions with faults, too large, names twice; class and *restricted* always fit together; from native, WASM and Java |
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
 | `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, reload, shut out and let in |
-| `scripts/agent.py` | server in a container, example plugin `shop` in three builds, conformance suite, Inspector; reload, stop during work, crash during work |
+| `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person |
+| Conformance suite | by hand when the protocol part changes. It sends no key, so a proxy in front adds one. What asks for the suite's own example functions, prompts or resources does not apply |
 | `scripts/tasks.py` | P1 to P12 with a real model, by hand before a release: prepares the world, starts Claude Code without a surface, checks the state of the server, writes the table |
 | Cost | M1 to M6 on the build server; no load on the shared test server |
 

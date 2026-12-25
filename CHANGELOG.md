@@ -4,6 +4,10 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- Agents connect at `http://127.0.0.1:25590/mcp` as soon as a key exists, with MCP 2026-07-28 or the versions back to 2025-03-26. Whoever loses a right loses the function at once, without connecting anew.
+- What is dangerous waits for a person: `/soulmcp yes`, `no` and `details`, with buttons in the game.
+- `/soulmcp stop` cuts off all agents, also after a restart, until `/soulmcp start`; so does a file named `STOP` in the folder of the plugin.
+- Every call is a line in `plugins/soulmcp/log/`.
 - Keys for agents with levels, rights, worlds and limits, kept as hashes in `plugins/soulmcp/keys.toml`.
 - Other plugins offer functions to agents with the agreement `<plugin>:tools`; SoulMCP finds them whichever starts first and is loaded anew. `functions.new` and `/soulmcp allow-plugin` say whether they count. `examples/shop` is such a plugin, native, as WASM and in Java.
 - `/soulmcp`: keys, rights and why a key may use a function or not.

@@ -1,0 +1,40 @@
+use std::time::{Duration, Instant};
+
+use soulkit::arguments;
+use soulkit::command::kind::Choice;
+use soulkit::command::{Optional, Required};
+use soulkit::message::Message;
+use soulmcp_core::jobs::Job;
+
+use super::super::SOULMCP;
+use super::{CONFIRM, Question, person, take};
+use crate::connection::beside;
+use crate::{Command, SoulMcp};
+
+arguments! {
+    struct Input for SoulMcp {
+        number: Job = Required(Question),
+        always: Option<()> = Optional(Choice(&[(&["always"], ())])),
+    }
+}
+
+pub const COMMAND: Command = Command::new(&["yes"], CONFIRM, |given, call| {
+    let Input { number: job, always } = Input::read(given)?;
+    let (state, person) = (take(call, &job, true)?, person(call));
+    let mut line = Message::new("question.agreed").arg(job.asked.key.as_str());
+    if always.is_some() {
+        let minutes = state.core.settings.get().confirm.always_minutes;
+        let until = Instant::now() + Duration::from_secs(60 * u64::from(minutes));
+        state.gate.usage(&job.asked.id).agree(&job.asked.function, until);
+        line = Message::new("question.agreed-always").arg(job.asked.key.as_str());
+        line = line.arg(job.asked.function.as_str()).arg(minutes);
+    }
+    // It may take long, and may need the tick this runs in.
+    beside(&state, move |state| {
+        state.gate.agreed(&state.core, state.as_ref(), &job, &person);
+    });
+    Ok(line.into())
+})
+.within(&SOULMCP)
+.text("question.yes-command")
+.takes(Input::PARAMS);

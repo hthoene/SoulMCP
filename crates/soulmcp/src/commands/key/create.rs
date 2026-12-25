@@ -7,7 +7,9 @@ use soulkit::message::Message;
 
 use super::super::{LevelName, SOULMCP, as_sender, refused};
 use super::{hand_over, name};
-use crate::state::{Client, new_secret, now};
+use soulmcp_core::gate::now;
+
+use crate::state::{Client, new_secret};
 use crate::{Command, SoulMcp};
 
 pub(super) const CLIENTS: Choice<Client> = Choice(&[
@@ -33,6 +35,7 @@ pub const COMMAND: Command = Command::new(&["key create"], "soulmcp.key.create",
             state.core.create(&input.name, &input.level, hash, now(), by)
         });
         let id = id.map_err(refused)?;
+        state.connection.update(&state);
         let functions = state.core.view(&id).map_or(0, |view| view.functions().count());
         let line = Message::new("key.created");
         let line = line.arg(name(&state, &id)).arg(functions);

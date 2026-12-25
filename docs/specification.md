@@ -99,7 +99,7 @@ SoulMCP listens on its own port with one address, `/mcp`, and speaks MCP over HT
 - **An address that is not local, without TLS, is refused** at the start with a message that names the ways above. `allow-plain = true` overrides it.
 - In Docker the plugin has to listen on `0.0.0.0` inside the container; the example in the settings file maps it with `-p 127.0.0.1:25590:25590`.
 - SoulMCP opens no connection to the outside by itself. There is no cloud service of ours.
-- A request with an `Origin` that is not allowed is refused (403), as MCP demands, so that no web page in a browser reaches a local SoulMCP. `Host` is checked as well when the address is local.
+- A request with an `Origin` that is not allowed is refused (403), as MCP demands, so that no web page in a browser reaches a local SoulMCP. Pages of the very machine, such as a tool a developer runs on `localhost`, may ask from there; they need a key like everybody. `Host` is checked as well when the address is local.
 
 ### 4.3 Which programs work
 
@@ -182,7 +182,7 @@ Nobody wants to tick a hundred boxes. A key starts with a level and then gets mo
 | `build` | `look`, and SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
 | `operate` | `moderate` and `build`, and settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name | files, free commands, rights of players, installing plugins |
 | `full` | every function, also those that plugins add later | what is fixed in section 7.3; private data and free commands, until each is switched on |
-| `none` | nothing; the rights are given one by one | |
+| `none` | only what concerns the key itself (`me`, `jobs.wait`); the rights are given one by one | |
 
 Example in `keys.toml`:
 

@@ -13,9 +13,11 @@ crate-type = ["cdylib"]
 
 [dependencies]
 soulkit = { workspace = true, features = ["commands", "config"] }
+serde_json.workspace = true
 soulkit-api.workspace = true
 soulkit-server.workspace = true
 soulmcp-core.workspace = true
+soulmcp-http.workspace = true
 
 [dev-dependencies]
 soulkit = { workspace = true, features = ["testing"] }

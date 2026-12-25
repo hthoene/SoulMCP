@@ -17,15 +17,15 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import threading
-import time
 import zipfile
 
+from agents import Place, until
 from project import ROOT, TARGET
-from server import Server, build, fetch, report
+from server import build, fetch, trials
 
 KINDS = ["native", "wasm", "java"]
 SHOP = ROOT / "examples/shop"
+DIAMOND = "minecraft:diamond"
 # The Open Bukkit Layer that runs plugins in Java, the one Soulshale 0.1.0-beta.39 installs, and the
 # library by which such a plugin offers functions.
 LAYER = "0.1.54"
@@ -84,27 +84,20 @@ def java_plugin(layer):
     return jar
 
 
-class Trial(Server):
+class Trial(Place):
     """A server with SoulMCP and one build of the shop."""
 
     def __init__(self, kind):
-        self.kind, self.failed = kind, []
-        files = {"plugins": [ROOT / "dist/soulmcp.soul"]}
+        files = {}
         match kind:
             case "native":
-                files["plugins"].append(ROOT / "dist/shop.soul")
+                files["plugins"] = [ROOT / "dist/shop.soul"]
             case "wasm":
                 files["plugins/wasm"] = [ROOT / "dist/shop.wasm"]
             case "java":
                 layer = java_layer()
-                files["plugins"] += [layer, java_plugin(layer)]
-        self.start(f"extensions-{kind}", files)
-
-    def say(self, command):
-        start = len(self.lines)
-        self.process.stdin.write(command + "\n")
-        self.process.stdin.flush()
-        return start
+                files["plugins"] = [layer, java_plugin(layer)]
+        self.begin(f"extensions-{kind}", files)
 
     def turn(self, word):
         """Switches the shop `disable`d or `enable`d, and goes on when it is."""
@@ -112,36 +105,47 @@ class Trial(Server):
         # Of a plugin in Java the server says it the other way round.
         self.wait_for(rf"(?i)\bshop\b.* is {word}d|\b{word}d shop\b", 20, start)
 
-    def expect(self, what, command, pattern, seconds=20):
-        """Types a command until its answer fits: a plugin may still be starting. Goes on after a
-        miss, so that one run shows all of them."""
 
-        def find():
-            return next((l for l in self.lines[start:] if re.search(pattern, l)), None)
+def calls(server, agent):
+    """What an agent can do in the shop, and what a person has to agree to."""
+    check = server.check
 
-        end, first = time.monotonic() + seconds, len(self.lines)
-        while time.monotonic() < end:
-            start = self.say(command)
-            with self.news:
-                if line := self.news.wait_for(find, 1) and find():
-                    line = re.sub(r"^.*?(INFO|WARN|ERROR)\S*\s*", "", line)
-                    return report("ok ", f"{self.kind}: {what}:", line)
-        self.failed.append(what)
-        said = "\n     ".join(self.lines[first:][-8:])
-        report("FAILED", f"{self.kind}: {what}: no line like {pattern!r} in\n     {said}")
+    def price():
+        return agent.call("shop_price", item=DIAMOND)
+
+    check("offered", {"shop_price", "shop_set_price"} <= set(agent.functions()), agent.functions())
+    check("the price", price() == (True, {"coins": 12.5}), price())
+    well, told = agent.call("shop_price", thing=DIAMOND)
+    check("a wrong field", not well and "thing" in str(told), told)
+    well, told = agent.call("shop_set_price", item=DIAMOND, coins=20, preview=True)
+    check("only looked at", well and price()[1] == {"coins": 12.5}, told)
+    well, told = agent.call("shop_set_price", item=DIAMOND, coins=20)
+    check("a new price", well and price()[1] == {"coins": 20}, told)
+
+    start = len(server.lines)
+    asked = agent.call("shop_set_price", item=DIAMOND, coins=5000)
+    check("waits for a person", "waiting" in str(asked[1]) and price()[1] == {"coins": 20}, asked)
+    line = server.wait_for(r"helper waits for you", 5, start)
+    server.expect(f"asks: {line}", "soulmcp status", "1 ")
+    server.expect("a yes", "soulmcp yes 1", "may go on")
+    check("runs after it", until(5, lambda: price()[1] == {"coins": 5000}), price())
+    well, told = agent.call("jobs_wait", job=1)
+    check("the agent hears of it", well and told["state"] == "done", told)
 
 
 def test(server):
-    expect = server.expect
+    expect, check = server.expect, server.check
     expect("found", "soulmcp functions shop", r"shop\.price . read")
     expect("what changes something", "soulmcp functions shop", r"shop\.set-price . change")
-    expect("a key", "soulmcp key create helper none", "helper is made")
+    helper = server.agent("helper", "none")
     expect("without a right", "soulmcp test helper shop.price", "helper and shop.price: no")
     expect("a right", "soulmcp key allow helper shop.*", r"may use shop\.\* now")
     expect("with it", "soulmcp test helper shop.price", "helper and shop.price: yes")
+    calls(server, helper)
 
     server.turn("disable")
     expect("gone with the plugin", "soulmcp test helper shop.price", "no function shop.price")
+    check("not offered any more", "shop_price" not in helper.functions(), helper.functions())
     server.turn("enable")
     expect("back with it, and the right still holds", "soulmcp test helper shop.price", "shop.price: yes")
 
@@ -149,7 +153,7 @@ def test(server):
     expect("shut out, no function", "soulmcp test helper shop.price", "no function shop.price")
     server.turn("disable")
     server.turn("enable")
-    expect("still shut out when it is back", "soulmcp functions", "agents: 0")
+    expect("still shut out when it is back", "soulmcp functions", "agents: 2")
     expect("let in", "soulmcp allow-plugin shop", "The functions of shop count now")
     expect("let in, the function", "soulmcp test helper shop.price", "shop.price: yes")
 
@@ -173,24 +177,13 @@ def main():
     build(".", "native")
     if wanted := [kind for kind in kinds if kind != "java"]:
         build("examples/shop", *wanted)
-    failed = []
 
     def one(kind):
-        try:
-            server = Trial(kind)
-            test(server)
-            failed.extend(f"{kind}: {what}" for what in server.failed)
-        except (SystemExit, Exception) as end:
-            failed.append(f"{kind}: {end}")
+        server = Trial(kind)
+        test(server)
+        return server
 
-    threads = [threading.Thread(target=one, args=(kind,)) for kind in kinds]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    if failed:
-        sys.exit("FAILED\n" + "\n".join(failed))
-    print("all well:", *kinds)
+    trials(one, kinds)
 
 
 if __name__ == "__main__":

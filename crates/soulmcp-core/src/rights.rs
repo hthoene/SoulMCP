@@ -85,6 +85,11 @@ impl Rights {
         self.rules.iter()
     }
 
+    /// Whether it has a right beside the functions.
+    pub fn allow(&self, node: &str) -> bool {
+        self.rules.allow(node)
+    }
+
     /// Whether it may see private data of players.
     pub fn sees_private(&self) -> bool {
         self.rules.allow(PRIVATE)
