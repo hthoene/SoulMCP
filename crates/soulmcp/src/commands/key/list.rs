@@ -35,11 +35,11 @@ pub const COMMAND: Command = Command::new(&["key list"], "soulmcp.key.list", |gi
             let (at, from) = (time::text(seen.at), seen.from.to_string());
             let line = Message::new("key.line-seen").arg(name);
             let line = line.arg(key.level.as_str()).arg(at).arg(from);
-            return line.tone(Tone::Neutral);
+            return line;
         } else {
             Message::new("key.line")
         };
-        line.arg(name).arg(key.level.as_str()).tone(Tone::Neutral)
+        line.arg(name).arg(key.level.as_str())
     })?;
     Ok(lines.into())
 })

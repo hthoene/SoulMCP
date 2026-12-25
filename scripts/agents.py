@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """SoulMCP as agents see it, on a real server: both forms of the protocol, rights that change, the
-lockout and the emergency stop.
+lockout, the emergency stop, and what the functions say of a small world.
 
 usage: agents.py
 
@@ -8,6 +8,7 @@ Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the se
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
 """
 
+import base64
 import http.client
 import json
 import re
@@ -68,6 +69,7 @@ class Agent:
         if "error" in message:
             return False, message["error"]["message"]
         result = message["result"]
+        self.pictures = [part["data"] for part in result["content"] if part["type"] == "image"]
         text = "\n".join(part.get("text", "") for part in result["content"])
         return not result.get("isError", False), result.get("structuredContent", text)
 
@@ -107,6 +109,64 @@ def until(seconds, is_so):
     return result
 
 
+def looks(name):
+    """What the functions say of a world we know."""
+    server = Place()
+    server.begin(name)
+    check = server.check
+    agent = server.agent("eye", "look")
+    server.expect("loaded", "forceload add 0 0 47 47", "force loaded")
+    server.expect("a lake", "fill 20 -61 20 40 -61 34 water", "filled")
+    server.expect("its depth", "fill 24 -63 24 36 -62 30 water", "filled")
+    server.expect("a tower", "fill 4 -60 4 7 -50 7 red_wool", "filled")
+    server.expect("a chest", "setblock 33 -60 5 chest", "Changed the block")
+    for _ in range(3):
+        server.expect("a cow", "summon cow 40.5 -60 6.5 {NoAI:1b}", "Summoned")
+
+    def tells(what, function, is_right, **given):
+        start = time.monotonic()
+        well, told = agent.call(function, **given)
+        ms = (time.monotonic() - start) * 1000
+        check(f"{what} ({ms:.0f} ms)", well and is_right(told), str(told)[:1500])
+        return told
+
+    tells("server.status", "server_status", lambda told: told["worlds"][0] == "world" and told["players"] == 0)
+    tells("worlds.list", "worlds_list", lambda told: [w["name"] for w in told["worlds"]][0] == "world"
+          and told["worlds"][0]["loaded-chunks"] >= 9)  # fmt: skip
+    tells("worlds.get", "worlds_get", lambda told: told["lowest-y"] == -64 and told["rules"]["keep_inventory"] == "false")
+    well, told = agent.call("worlds_get", world="nowhere")
+    check("says which worlds there are", not well and "world_nether" in told, told)
+    tells("players.list", "players_list", lambda told: told["total"] == 0 and told["players"] == [])
+    crowd = tells("server.crowded", "server_crowded", lambda told: told["entities"] >= 3 and told["block-entities"] == 1)
+    first = crowd["chunks"][0]
+    check("the crowded chunk", (first["x"], first["z"], first["kinds"]) == (40, 8, {"chest": 1, "cow": 3}), first)
+    tells("world.map", "world_map", lambda told: told["missing-chunks"] == 0, x=24, z=24, size=48)
+    (server.folder / "map.png").write_bytes(base64.b64decode(agent.pictures[0]))
+    tells("a large one", "world_map", lambda told: told["pixels-a-block"] == 2, x=0, z=0, size=512)
+    well, told = agent.call("world_map", size=9999)
+    check("too large", not well and "512" in told, told)
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
+def paused(name):
+    """An empty server pauses and ticks no world. A look wakes it, but only for as long as it takes."""
+    server = Place()
+    server.begin(name)
+    agent = server.agent("night", "look")
+    server.stop()
+    settings = server.folder / "server.properties"
+    settings.write_text(settings.read_text().replace("empty-seconds=-1", "empty-seconds=1"))
+    server.run()
+    server.check("it pauses", server.wait_for("seconds, pausing", 20), "it does not")
+    for function in ("worlds_get", "server_crowded", "world_map"):
+        well, told = agent.call(function)
+        server.check(f"{function} while it is paused", well, told)
+    server.stop()
+    return server
+
+
 def test(name):
     server = Place()
     server.begin(name)
@@ -142,6 +202,7 @@ def test(name):
 
     expect("the emergency stop", "soulmcp stop", "Stopped")
     check("closes the port", until(5, lambda: not server.is_open()), "still open")
+    server.expect("the log", "soulmcp log old", r"old . me . done")
     server.stop()
     server.run()
     check("a restart does not end it", not server.is_open(), "the port is open")
@@ -163,6 +224,9 @@ def test(name):
     return server
 
 
+TRIALS = {"connection": test, "looks": looks, "paused": paused}
+
+
 if __name__ == "__main__":
     build(".", "native")
-    trials(test, ["agents"])
+    trials(lambda name: TRIALS[name](name), TRIALS)

@@ -6,7 +6,7 @@ use soulkit_server::sdk::calls::Data;
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
-use super::super::Own;
+use super::super::{Own, Reply};
 
 record! {
     /// Which job.
@@ -46,17 +46,18 @@ impl Own for Wait {
         Tool::read("jobs.wait", text).title("Wait for a job").long()
     }
 
-    fn run(call: &Call<'_>, input: Input) -> Result<Answer, Stop> {
+    fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
         let time = Duration::from_secs(input.seconds.min(50).into());
         let far = call.wait_job(input.job, time);
         let far = far
             .ok_or_else(|| Stop::refused("You have no such job. Results are kept for an hour."))?;
-        Ok(Answer {
+        let answer = Answer {
             job: far.job,
             state: far.state.to_owned(),
             result: far.answer.and_then(|answer| json::to_data(answer).ok()),
             why: far.why,
             hint: far.hint.map(str::to_owned),
-        })
+        };
+        Ok(answer.into())
     }
 }

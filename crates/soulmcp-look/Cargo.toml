@@ -1,0 +1,16 @@
+[package]
+name = "soulmcp-look"
+description = "The pictures of SoulMCP: the ground of a world, seen from above."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+png.workspace = true
+soulkit.workspace = true
+
+[lints]
+workspace = true

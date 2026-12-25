@@ -18,6 +18,7 @@ soulkit-api.workspace = true
 soulkit-server.workspace = true
 soulmcp-core.workspace = true
 soulmcp-http.workspace = true
+soulmcp-look.workspace = true
 
 [dev-dependencies]
 soulkit = { workspace = true, features = ["testing"] }

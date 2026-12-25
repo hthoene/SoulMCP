@@ -8,6 +8,9 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - What is dangerous waits for a person: `/soulmcp yes`, `no` and `details`, with buttons in the game.
 - `/soulmcp stop` cuts off all agents, also after a restart, until `/soulmcp start`; so does a file named `STOP` in the folder of the plugin.
 - Every call is a line in `plugins/soulmcp/log/`.
+- Functions that look at the server: `server.status`, `server.crowded`, `players.list`, `worlds.list`, `worlds.get`, and `world.map`, a picture of the world from above. They take at most 2 ms of a tick on average, and answer while an empty server pauses, too.
+- `/soulmcp log [key]` shows the last calls.
+- Messages follow the common design of our plugins; `[messages]` and `[colors]` in the settings change it.
 - Keys for agents with levels, rights, worlds and limits, kept as hashes in `plugins/soulmcp/keys.toml`.
 - Other plugins offer functions to agents with the agreement `<plugin>:tools`; SoulMCP finds them whichever starts first and is loaded anew. `functions.new` and `/soulmcp allow-plugin` say whether they count. `examples/shop` is such a plugin, native, as WASM and in Java.
 - `/soulmcp`: keys, rights and why a key may use a function or not.

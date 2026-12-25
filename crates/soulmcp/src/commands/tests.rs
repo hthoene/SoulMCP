@@ -64,7 +64,7 @@ fn a_key_of_the_console_goes_through_all_that_can_happen_to_it() {
         ("/soulmcp key confirm helper never", "never asks"),
         ("/soulmcp key pause helper", "rests"),
         ("/soulmcp", "1 keys, 0 of them not paused. 2 functions."),
-        ("/soulmcp key list", "helper – look, paused"),
+        ("/soulmcp key list", "helper · look · paused"),
         ("/soulmcp key resume helper", "goes on"),
         ("/soulmcp key level helper full", "level full"),
         ("/soulmcp key limit helper calls-a-minute 5", "changed"),
@@ -102,7 +102,7 @@ fn a_whole_key_is_never_shown_and_only_the_owner_can_read_its_file() {
     let player = Somebody::player(state);
     let said = says(&player, "/soulmcp key create mine look");
     assert!(
-        said.contains("[Copy the key]") && !said.contains("Bearer"),
+        said.contains("Copy the key") && !said.contains("Bearer"),
         "{said}"
     );
 }
@@ -175,7 +175,7 @@ fn people_answer_the_questions_of_agents() {
         "{said}"
     );
     assert!(
-        said.contains("\"why\": \"one\"") && said.contains("[Yes, 1]"),
+        said.contains("\"why\": \"one\"") && said.contains("yes, 1 · no · details"),
         "{said}"
     );
     assert!(says(&console, "/soulmcp no 1 not today").contains("is told no"));

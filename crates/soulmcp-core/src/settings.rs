@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use soulkit::config::{Choice, List, Named, Rule, Switch, Table, Text, Value, Whole};
 use soulkit::message::Message;
-use soulkit::settings;
+use soulkit::{color_settings, message_settings, settings};
 use soulkit_api::tools::Class;
 
 use crate::key::Confirm;
@@ -156,6 +156,15 @@ settings! {
     }
 }
 
+message_settings! {
+    pub struct Messages for "SoulMCP" {}
+}
+
+color_settings! {
+    /// The colours of messages.
+    pub struct Colors {}
+}
+
 settings! {
     /// Settings of SoulMCP. /soulmcp reload reads them again.
     ///
@@ -171,6 +180,8 @@ settings! {
         limits: Limits,
         answers: Answers,
         log: Log,
+        messages: Messages,
+        colors: Colors,
     }
 }
 

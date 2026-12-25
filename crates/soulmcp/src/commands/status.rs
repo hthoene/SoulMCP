@@ -35,7 +35,7 @@ pub const COMMAND: Command = Command::new(&["status"], "soulmcp.status", |_, cal
             let line = line.arg(Message::text(&key.name).tone(Tone::Accent));
             let client = usage.client().unwrap_or_else(|| "–".to_owned());
             let line = line.arg(client).arg(seen.from.to_string());
-            lines.push(line.arg((now - seen.at) / 60).tone(Tone::Neutral));
+            lines.push(line.arg((now - seen.at) / 60));
         }
     }
     for job in state.gate.jobs.questions() {

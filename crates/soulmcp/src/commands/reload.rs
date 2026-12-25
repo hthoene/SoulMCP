@@ -10,6 +10,7 @@ pub const COMMAND: Command = Command::new(&["reload"], "soulmcp.reload", |_, cal
     let state = Arc::clone(call.own());
     Ok(Outcome::later(move |caller| {
         let problems = state.core.reload();
+        state.use_look();
         state.connection.update(&state);
         Ok(config::reloaded(&problems, &caller.reload_texts()).into())
     }))

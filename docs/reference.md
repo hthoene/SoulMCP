@@ -25,6 +25,14 @@ Lists the functions agents can have, ours and those of other plugins, with what 
 - `-p` – Another page (a whole number from 1 to 100000)
 - Permission: `soulmcp.functions`
 
+### `/soulmcp log [key] [-p <page>]`
+
+Shows what agents have done, the newest first. The files in plugins/soulmcp/log tell more.
+
+- `key` – the name of a key
+- `-p` – Another page (a whole number from 1 to 100000)
+- Permission: `soulmcp.log`
+
 ### `/soulmcp reload`
 
 Reads settings, keys and texts again.
@@ -175,6 +183,22 @@ Chooses whether an agent gets the whole list of its functions or searches in it.
 - `list` – one of: auto, short, all
 - Permission: `soulmcp.key.view`
 
+## Functions for agents
+
+What agents can call, and the levels a key can begin with. `soulmcp key allow` and `deny` change it
+for a single key. Functions of other plugins are not here: `/soulmcp functions` lists them.
+
+| Function | Class | What it does | none | look | moderate | build | operate | full |
+|---|---|---|---|---|---|---|---|---|
+| `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it. Call it again while the job still waits or runs. | yes | yes | yes | yes | yes | yes |
+| `me` | read | What your key may do here, and what a person has to agree to first. | yes | yes | yes | yes | yes | yes |
+| `players.list` | read | Who is in the game: world, position, mode, health and how fast their connection is. |  | yes | yes | yes | yes | yes |
+| `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. Farms and heaps of items that slow a server down show up here. |  | yes | yes | yes | yes | yes |
+| `server.status` | read | How the server is doing: whether it keeps up, memory, processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
+| `world.map` | read | A picture of the ground from above, north at the top, with coordinates and players. Look here before you choose a place, and again after you have built. Darker water is deeper; brighter ground rises to the south. |  | yes | yes | yes | yes | yes |
+| `worlds.get` | read | Everything about one world: size, spawn, border, time, weather, difficulty and game rules. |  | yes | yes | yes | yes | yes |
+| `worlds.list` | read | The worlds that are loaded, with players and chunks. worlds.get tells more of one. |  | yes | yes | yes | yes | yes |
+
 ## Permissions
 
 Operators have all of them, nobody else has any. What a key may do is no permission of a player, but
@@ -201,6 +225,7 @@ those they have themself.
 | `soulmcp.key.resume` | operators | `/soulmcp key resume` |
 | `soulmcp.key.rights` | operators | `/soulmcp test`, `/soulmcp key rights` |
 | `soulmcp.key.view` | operators | `/soulmcp key view` |
+| `soulmcp.log` | operators | `/soulmcp log` |
 | `soulmcp.reload` | operators | `/soulmcp reload` |
 | `soulmcp.see.private` | operators | Giving a key the right to see addresses of players. |
 | `soulmcp.start` | operators | `/soulmcp start` |
@@ -277,6 +302,27 @@ What agents do is written into log/\<day>.jsonl, refused calls too.
 | `days` | `90` | Days it is kept. |
 | `size-mb` | `1000` | Megabytes all of it takes at most. The oldest day goes first. |
 | `also-console` | `false` | Whether the console shows it as well, for servers that collect their log elsewhere. |
+
+### `[messages]`
+
+| Setting | Default | What it does |
+|---|---|---|
+| `prefix` | `"SoulMCP"` | The name in front of messages to players; its colours are in the section "colors". Or a whole beginning with colours of its own, such as "\<gold>Name\</gold> \<gray>:". "": none. |
+
+### `[colors]`
+
+The colours of messages. Each is black, dark_blue, dark_green, dark_aqua, dark_red, dark_purple, gold, gray, dark_gray, blue, green, aqua, red, light_purple, yellow, white, any other as "#ffaa00", or "none" for the colour of the text around it. With " bold" behind it the text is bold.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `text` | `"gray"` | Texts. |
+| `hint` | `"gray"` | Hints, and the way out behind a refusal. |
+| `value` | `"white"` | Values in texts: numbers, names, places. |
+| `heading` | `"white"` | Titles of lists. |
+| `name` | `"#e6b04a"` | The name in front of messages, and entries of lists that can be clicked. |
+| `command` | `"#e6b04a"` | Commands and words to type or click. |
+| `separator` | `"dark_gray"` | What separates parts: the sign behind the name, dots, arrows beside pages. |
+| `error` | `"red"` | Refusals and mistakes. The faulty word is underlined as well. |
 
 ---
 
