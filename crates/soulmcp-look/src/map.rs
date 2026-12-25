@@ -5,18 +5,15 @@ use std::io;
 use soulkit::map_color::{self, WATER};
 
 use crate::digits;
+use crate::paper::{INK, LETTER, PAPER, Paper, encode};
 
 /// Pixels for the numbers beside and above the picture.
 const LEFT: usize = 76;
 const TOP: usize = 26;
 /// Pixels of the picture itself at most.
 const MOST: usize = 1024;
-/// How large the numbers are drawn.
-const LETTER: usize = 2;
 /// Where there is nothing: not generated, or nothing below the height that was asked for.
 const NOTHING: [u8; 3] = [24, 24, 28];
-const PAPER: [u8; 3] = [245, 245, 240];
-const INK: [u8; 3] = [20, 20, 20];
 const MARK: [u8; 3] = [230, 20, 60];
 
 /// What one sees of a column of blocks from above.
@@ -45,39 +42,6 @@ pub struct Map {
     corner: (i32, i32),
     size: usize,
     columns: Vec<Column>,
-}
-
-struct Paper {
-    width: usize,
-    pixels: Vec<u8>,
-}
-
-impl Paper {
-    fn put(&mut self, x: usize, y: usize, [r, g, b]: [u8; 3]) {
-        if x >= self.width {
-            return;
-        }
-        let at = (y * self.width + x) * 3;
-        if let Some(pixel) = self.pixels.get_mut(at..at + 3) {
-            pixel.copy_from_slice(&[r, g, b]);
-        }
-    }
-
-    fn darken(&mut self, x: usize, y: usize) {
-        let at = (y * self.width + x) * 3;
-        for part in self.pixels.get_mut(at..at + 3).into_iter().flatten() {
-            *part /= 2;
-        }
-    }
-
-    fn write(&mut self, (left, top): (usize, usize), text: &str, color: [u8; 3]) {
-        for (x, y) in digits::pixels(text) {
-            for part in 0..LETTER * LETTER {
-                let (right, down) = (part % LETTER, part / LETTER);
-                self.put(left + x * LETTER + right, top + y * LETTER + down, color);
-            }
-        }
-    }
 }
 
 impl Map {
@@ -261,20 +225,6 @@ impl Map {
         }
         paper.write(at, &text, [255; 3]);
     }
-}
-
-fn encode(paper: &Paper, width: usize, height: usize) -> io::Result<Vec<u8>> {
-    let mut file = Vec::new();
-    let side = |side: usize| u32::try_from(side).map_err(io::Error::other);
-    let mut encoder = png::Encoder::new(&mut file, side(width)?, side(height)?);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().map_err(io::Error::other)?;
-    writer
-        .write_image_data(&paper.pixels)
-        .map_err(io::Error::other)?;
-    writer.finish().map_err(io::Error::other)?;
-    Ok(file)
 }
 
 #[cfg(test)]

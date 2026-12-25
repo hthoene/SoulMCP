@@ -7,6 +7,7 @@ use soulkit_server::sdk::{BlockPos, ErrorCode, World};
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
+use super::super::places::heights;
 use super::super::tick::failed;
 
 /// As far as worlds go.
@@ -70,12 +71,7 @@ impl Area {
 
     /// Refuses what leaves the world.
     pub fn is_in(&self, world: World) -> Result<(), Stop> {
-        let mut heights = (0, 0);
-        let info = world.info(|info| {
-            let height = i32::try_from(info.height).unwrap_or_default();
-            heights = (info.min_y, info.min_y + height - 1);
-        });
-        info.map_err(failed)?;
+        let heights = heights(world)?;
         let ([west, low, north], [east, high, south]) = (self.from, self.to);
         if low < heights.0 || high > heights.1 {
             let (low, high) = heights;
@@ -98,6 +94,24 @@ impl Area {
         world: World,
         mut see: impl FnMut(&Part, &ChunkSection),
     ) -> Result<u32, Stop> {
+        self.read_chunks(call, world, ChunkRead::new(), |[x, z], chunk| {
+            for section in chunk {
+                let corner = [x * 16, section.y() * 16, z * 16];
+                see(&self.part(corner), section);
+            }
+            Ok(())
+        })
+    }
+
+    /// The same chunk by chunk, with what else is to be read. Block entities are those of the
+    /// whole chunk, also outside of the box.
+    pub fn read_chunks(
+        &self,
+        call: &Call<'_>,
+        world: World,
+        what: ChunkRead,
+        mut see: impl FnMut([i32; 2], &ChunkSections) -> Result<(), Stop>,
+    ) -> Result<u32, Stop> {
         let ([west, low, north], [east, high, south]) = (self.from, self.to);
         let (mut missing, mut buffer) = (0, ChunkSections::new());
         for z in (north >> 4)..=(south >> 4) {
@@ -105,24 +119,25 @@ impl Area {
             let row: Vec<_> = ((west >> 4)..=(east >> 4)).map(|x| (x, z)).collect();
             let copies = world.capture_chunks(&row).map_err(failed)?;
             for ((x, z), copy) in row.into_iter().zip(copies) {
-                match copy.read((low >> 4)..=(high >> 4), ChunkRead::new(), &mut buffer) {
-                    Ok(()) => {}
-                    Err(error) if error.code() == ErrorCode::NotFound => {
-                        missing += 1;
-                        continue;
-                    }
+                match copy.read((low >> 4)..=(high >> 4), what, &mut buffer) {
+                    Ok(()) => see([x, z], &buffer)?,
+                    Err(error) if error.code() == ErrorCode::NotFound => missing += 1,
                     Err(error) => return Err(failed(error)),
-                }
-                for section in &buffer {
-                    let corner = [x * 16, section.y() * 16, z * 16];
-                    see(&self.part(corner), section);
                 }
             }
         }
         Ok(missing)
     }
 
-    fn part(&self, corner: [i32; 3]) -> Part {
+    /// Whether a block is in it.
+    pub fn has(&self, at: BlockPos) -> bool {
+        let axes = [at.x, at.y, at.z].into_iter().zip(self.from).zip(self.to);
+        axes.into_iter()
+            .all(|((at, from), to)| (from..=to).contains(&at))
+    }
+
+    /// The part of a section, by the lowest block of that.
+    pub fn part(&self, corner: [i32; 3]) -> Part {
         let along = |axis: usize| {
             let [corner, from, to] = [corner, self.from, self.to]
                 .map(|place| place.get(axis).copied().unwrap_or_default());

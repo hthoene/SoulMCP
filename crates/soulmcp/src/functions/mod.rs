@@ -3,9 +3,12 @@
 //!
 //! A new function is a file with an [`Own`], and its name in the group.
 
+mod advancements;
 mod backups;
+mod bossbars;
 pub mod chat;
 mod config;
+mod datapacks;
 mod entities;
 mod files;
 #[cfg(test)]
@@ -16,10 +19,12 @@ pub mod invented;
 mod jobs;
 mod log;
 mod me;
+mod names;
 pub mod operator;
 pub mod places;
 mod players;
 pub mod plugins;
+mod scoreboard;
 pub mod server;
 mod strangers;
 mod tick;
@@ -27,6 +32,7 @@ mod undo;
 pub mod voice;
 mod world;
 mod worlds;
+mod writing;
 
 use std::sync::{Arc, LazyLock};
 
@@ -114,8 +120,11 @@ impl Entry {
 
 const ALL: &[&[Entry]] = &[
     me::GROUP,
+    advancements::GROUP,
     backups::GROUP,
+    bossbars::GROUP,
     config::GROUP,
+    datapacks::GROUP,
     entities::GROUP,
     files::GROUP,
     game::GROUP,
@@ -124,6 +133,7 @@ const ALL: &[&[Entry]] = &[
     log::GROUP,
     players::GROUP,
     plugins::GROUP,
+    scoreboard::GROUP,
     server::GROUP,
     undo::GROUP,
     world::GROUP,

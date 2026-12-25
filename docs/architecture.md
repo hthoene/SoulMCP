@@ -277,11 +277,17 @@ Soulshale draws no pictures and does not want to; it gives the colours and the b
 
 **From above** (built: `soulmcp-look`, `world.map`). For each column the uppermost visible block, its `map_color` [R], light or dark by the height of its northern neighbour, water by depth. In the nether the picture begins below the roof, elsewhere `below` can say so. Chunk after chunk: a 512 × 512 area needs 1,024 chunks, but only one row of chunks at a time (32 × about 100 kB [A]) and the picture (1 MB). PNG with the `png` crate, which SoulEdit has.
 
-**At an angle, or from a point (S4).** A ray for each pixel through a packed copy of the area (up to 128 × 128 × 384, 2 bytes a block = 12.6 MB), shapes from `state_outline`, light by the side of a face, shadow of the sun as an option. 1024 × 768 rays with 100 to 300 steps are below a second on one thread [A].
+**At an angle, or from a point** (built: `soulmcp-look/src/view.rs`, `world.view`). A ray for each pixel through a packed copy of the area (at most 128 × 160 × 128, 2 bytes a block = 5 MB), shapes from `state_outline`, light by the side of a face. Where the area ends in the ground the cut is dark. It takes nothing of a tick: 0.2 s for 48 blocks, 1 s for 128, up to 4 s from a point, on a machine with five times as much to do as it has cores.
+
+**Searching** (`functions/world/search.rs`) reads row by row like `world.blocks` and keeps only the nearest it will tell, in a heap; the others are counted. 256 blocks around a place took 0.3 s, nothing of it in a tick. Texts are read from the NBT of a block entity in `functions/writing.rs`, also in boxes in chests.
+
+**Finding biomes and structures** (`functions/worlds/find.rs`) runs in the ticks of the world, since Soulshale offers it only there. Biomes are searched in tiles of 416 blocks, some in each tick as `limits.tick-ms` allows, so the longest hold is that of one tile (2 to 7 ms on the same full machine). Structures cannot be divided that way (G22): each step goes twice as far, and one of more than 20 ms is the last. The first steps for a village cost 25 to 110 ms there.
 
 **As text** (`functions/world/area.rs`). `world.blocks` and `world.heights` copy a box row by row of chunks beside the ticks, never load or generate one, and say how many are missing. Each section is counted by the numbers of its palette, so a name is looked up once and not for each block. An answer stays within `answers.size-kb`.
 
 **The game** (`functions/game/`). `game.lookup` reads registries, tags and recipes, from any thread and without a world. Nothing is kept: a recipe costs a walk over all of them, about 10 ms beside the ticks. The SDK can make recipes but not read them, so `recipes.rs` copies the record of the ABI with unsafe code (G18).
+
+**Displays** (`functions/scoreboard/`, `bossbars/`, `advancements/`). The scoreboard, the bars and the list of advancements can be read and changed from any thread. Before a change `scoreboard/kept.rs` copies exactly the parts it touches into `undo/`, with the scores or members only if the objective or team goes; taking back does the same in the other direction. 2,000 scores were read in 2 ms, removed in 6 ms and put back in 7 ms, all beside the ticks. What belongs to a player or an entity is read and changed in the tick of its world: `advancements.*`, `entities.get` and `entities.change` took at most 0.3 ms there, with a load of 62 on 16 threads.
 
 Grid, numbers and the frame are drawn with a small font of our own. One picture at a time; everything is freed afterwards.
 
@@ -298,6 +304,8 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
 - **One way to change files** (`files/put.rs`, `functions/files/change.rs`): something goes into the folder of an undo entry, something comes, or both, and nothing else is there. What comes is first whole in `plugins/soulmcp/incoming/`, then beside its place, then renamed. Writing, deleting, installing and taking back all go through it, one at a time. `scripts/agents.py files` kills the server meanwhile.
 - **Hidden values** (`files/mask.rs`): the text is hidden line by line from the beginning of the file, since a section or a name above decides. Written back, a line with a mark has to be one of the old lines as it was shown, and is checked again in its new place.
 - **Crash:** at the start jobs that began and did not end are found in the log and reported to the key as interrupted (section 7).
+
+- **Blocks and entities** (`functions/undo/block.rs`, `undo/entities.rs`): what a chest or an animal carries must never be there twice or be lost. A block is changed only if what stands there is still what was looked at, in the same tick. Entities go in batches of 100, each written into the entry before the next; coming back, the file goes first and then they spawn, with their old ids, so that one that is there is not made again.
 
 ## 11. What comes from SoulKit
 
@@ -370,7 +378,7 @@ flowchart LR
 | **MC12** Events, resources, prompts | warnings and errors of the log with (b) | MC9; (b) for one kind | S3 |
 | **MC13** Pictures at an angle, search, entities | | MC9 | S4 |
 | **MC14** SoulGuard, SoulPlots | one package in each repository | MC11 as a model | S5 |
-| **MC15** Displays, game data, spawn points | 12.8 | MC9 | S5 |
+| **MC15** Displays, game data, single entities; spawn points with G24, deleting messages with G25 | 12.8 | MC9 | S5 |
 | **MC16** Installing, data packs, foreign interfaces, OAuth, Tasks, Events | | MC10, MC17 | S6, S7 |
 
 ### The decision for the broad build
@@ -442,10 +450,14 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 | **G15** | how far a backup is and why it has failed, and an answer when none begins | `backups.create` as a job | low | not asked yet |
 | **G16** | the statistics of a player who is away | `players.get`; until then it reads the file of the game | low | not asked yet |
 | **G17** | calls without `unsafe` for banned addresses, for the switch of the whitelist and with the name of a player who has never been here; the names on the whitelist | `players.ban`, `players.whitelist` without `unsafe` | middle | not asked yet |
-| **G18** | reading a recipe in the SDK, which can only make one | `game.lookup` | low; one file reads the record of the ABI with `unsafe` | reported |
-| **G19** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup` finds things by their ids only | low | reported |
+| **G18** | reading a recipe in the SDK, which can only make one; the same for an advancement | `game.lookup`, `advancements.list` | low; one file each reads the record of the ABI with `unsafe` | reported |
+| **G19** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup` finds things by their ids only, `advancements.list` tells no titles | low | reported |
 | **G20** | whether a line of the console was typed there (`attended`, which Soulshale has inside), for commands and `ServerCommand` | lifting locks and other things only the console may do: scheduled tasks and other plugins look like somebody who types. RCON and the control socket are told apart today, by `ServerCommand` | high | asked through the manager |
 | **G21** | `Invocation` of the SDK does not hand on `Sender::answer` of the ABI, with which a plugin knows a remote line in the command itself and answers it later | answers of our commands reach an RCON client; the event is not needed to refuse a remote line | middle | text ready |
+| **G22** | searching structures and biomes from any thread, or in parts | `worlds.find` without holding up a tick | middle | text ready |
+| **G23** | why `set_block_with_data` answers `false`: it also does for data with `id`, `x`, `y` or `z`, which reading the same block gives, and for data that are not whole | `world.put-block` and its undo | low; known now, only the text is missing | text ready |
+| **G24** | reading and setting where a player comes back to life | `players.spawn-point` | middle | text ready |
+| **G25** | the signature of a chat message in its event, which `Players.delete_chat` needs | `chat.delete` | low | text ready |
 
 Events to agents (MC12) need nothing new: an answer written bit by bit works on today's port, with a line at least every 30 seconds.
 
