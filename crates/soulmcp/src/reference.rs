@@ -32,6 +32,10 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 /// The permissions that belong to no command.
 const EXTRA: &[(&str, &str)] = &[
     (
+        "soulmcp.files.<name>",
+        "Giving a key this folder of `files.roots` in the settings.",
+    ),
+    (
         "soulmcp.fn.<function>",
         "Giving a key this function, such as `soulmcp.fn.players.list`.",
     ),

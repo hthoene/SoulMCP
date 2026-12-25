@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """SoulMCP as agents see it, on a real server: both forms of the protocol, rights that change, the
-lockout, the emergency stop, what the functions say of a small world, what they do to the server,
+lockout, the emergency stop, what the functions say of a small world, what they do to the server
+and to its files, settings and plugins, also if it is killed meanwhile,
 a world that is deleted and brought back, also by a server that is killed meanwhile, what they do
 with players and hear in the chat, and an encrypted connection whose certificate is renewed. That the
 console from afar opens no lock, that somebody can agree in the program of the agent, and that a run
@@ -8,7 +9,7 @@ that is broken off does not disturb the next one.
 
 usage: agents.py [trial]...
 
-Without a word all of them, side by side: connection, looks, paused, operates, backs_up, deletes,
+Without a word all of them, side by side: connection, looks, paused, operates, files, backs_up, deletes,
 room, killed, sets, players, chat, encrypted (needs openssl), remote, in_program, leftover.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 
 import tester
 from project import ROOT, TARGET
@@ -1235,8 +1237,140 @@ def encrypted(name):
     return server
 
 
+def files(name):
+    """An agent reads and changes files, settings and plugins, and takes it back. Nothing gets out of the
+    folder, no secret is told, and a server that is killed meanwhile leaves whole files."""
+    server = Place()
+    own = TARGET / "server" / f"{name}-files"
+    own.mkdir(parents=True, exist_ok=True)
+    (own / "config.yml").write_text("name: Shop\npassword: correct horse\nprice: 5\n")
+    (own / "outside.txt").write_text("not for agents")
+    server.begin(name, {"plugins/Shop": [own / "config.yml"]}, "[limits]\ncalls-a-minute = 0\n")
+    agent, check = server.agent("clerk", "full"), server.check
+    config = server.folder / "plugins/Shop/config.yml"
+    (server.folder / "plugins/Shop/away").symlink_to(own)
+    whole = config.read_text()
+
+    def call(what, function, is_right=lambda told: True, **given):
+        well, told = agent.call(function, **given)
+        check(what, well and is_right(told), str(told)[:1500])
+        return told if well else {}
+
+    def refused(what, function, why, **given):
+        well, told = agent.call(function, **given)
+        check(what, not well and why in str(told), str(told)[:1500])
+
+    call("the folder of the server", "files_list", lambda told: {"plugins", "world"} <= {e["name"] for e in told["entries"]})
+    call("not our own", "files_list", lambda told: [e["name"] for e in told["entries"]] == [".cache", "Shop", "soulmcp.soul"], path="plugins")
+    read = call("no secret", "files_read", lambda told: "password: <hidden>" in told["text"], path="plugins/Shop/config.yml")
+    call("finds", "files_search", lambda told: told["found"][0]["line"] == 3, text="PRICE: 5", path="plugins")
+    call("finds no secret", "files_search", lambda told: told["found"] == [], text="correct horse")
+    for path in ("../x", "/etc/passwd", "plugins/Shop/away/outside.txt", "plugins/soulmcp/keys.toml", "logs/latest.log"):
+        well, told = agent.call("files_read", path=path)
+        check(f"does not read {path}", not well and "agents" not in told and "root:" not in told, told)
+    asked = call("asks", "files_write", lambda told: "1 lines go, 1 come" in told["what"],
+                 path="plugins/Shop/config.yml", old="price: 5", new="price: 7")  # fmt: skip
+    check("nothing has happened", config.read_text() == whole, config.read_text())
+    server.expect("the yes", f"soulmcp yes {asked['job']}", "")
+    check("it is written, with its secret", until(20, lambda: config.read_text() == whole.replace("5", "7")), config.read_text())
+    call("undo.run", "undo_run", number=1)
+    check("as it was", config.read_text() == whole, config.read_text())
+    call("forth again", "undo_run", number=2)
+    check("changed again", config.read_text() == whole.replace("5", "7"), config.read_text())
+    call("asks", "files_delete", lambda told: "job" in told, path="plugins/Shop/config.yml")
+    server.expect("agrees for ever", "soulmcp key confirm clerk never", "never asks")
+    refused("not without its version", "files_write", "version", path="plugins/Shop/config.yml", text="a: 1")
+    refused("not what was changed since", "files_write", "Read it again", path="plugins/Shop/config.yml", text="a: 1",
+            version=read["version"])  # fmt: skip
+    refused("no program", "files_write", "plugins.install", path="plugins/x.jar", text="a")
+    refused("no file of a loaded world", "files_write", "loaded", path="world/notes.txt", text="a")
+    refused("no folder of a world", "files_delete", "world", path="world")
+    refused("not out by a link", "files_write", "leads out", path="plugins/Shop/away/new.txt", text="a")
+    check("nothing is there", not (own / "new.txt").exists(), "it is")
+    call("a data pack", "files_write", lambda told: told.get("is-new"), path="world/datapacks/a/pack.mcmeta", text='{"pack": {}}')
+    refused("no broken JSON", "files_write", "no JSON", path="world/datapacks/a/b.json", text='{"pack": {}')
+    moved = call("moves", "files_move", **{"from": "plugins/Shop"}, to="old/Shop")
+    check("it is there", (server.folder / "old/Shop/config.yml").exists() and not config.exists(), "it is not")
+    call("and back", "undo_run", number=moved["undo"])
+    gone = call("deletes a folder", "files_delete", path="plugins/Shop")
+    check("it is gone", not config.parent.exists(), "it is there")
+    call("and back", "undo_run", number=gone["undo"])
+    check("whole", config.exists() and (config.parent / "away").is_symlink() and (own / "outside.txt").exists(), "it is not")
+
+    told = call("a setting", "config_read", lambda told: told["settings"][0]["is-default"], text="view-distance")
+    setting = next(one for one in told["settings"] if one["file"] == "server.properties")
+    call("changes it", "config_set", lambda told: "next start" in told["note"], name=setting["name"], value="7")
+    check("in the file", "view-distance=7" in (server.folder / "server.properties").read_text(), "it is not")
+    refused("no way to the console", "config_set", "server-settings", name="enable-rcon", value="true")
+    refused("no pins", "config_set", "server-settings", name="plugins.pins", value="a=b")
+    settings = server.folder / "soulshale.toml"
+    refused("nor in the file", "files_write", "server-settings", path="soulshale.toml", old="[plugins]\n",
+            new="[plugins]\npins = 'a=b'\n")
+    server.expect("lifts it", "soulmcp key unlock clerk server-settings", "server-settings")
+    call("then it can", "config_set", name="plugins.required", value="[]")
+    server.expect("and puts it back", "soulmcp key lock clerk server-settings", "server-settings")
+
+    triple = f"{os.uname().machine}-unknown-linux-gnu"
+    for version in ("1.0.0", "1.1.0"):
+        with zipfile.ZipFile(server.folder / f"Broken-{version}.soul", "w") as package:
+            package.writestr("plugin.toml", f'id = "broken"\nname = "Broken"\nversion = "{version}"\nneeds = []\n')
+            package.writestr(f"native/{triple}/libbroken.so", "no library")
+    refused("not from anywhere", "plugins_install", "may only come from", address="https://example.com/a.soul")
+    refused("no plugin", "plugins_install", "no plugin", file="server.properties")
+    call("installs", "plugins_install", lambda told: told["needs-restart"] and "replaces" not in told, file="Broken-1.0.0.soul")
+    call("a new version", "plugins_install", lambda told: told["replaces"] == "1.0.0", file="Broken-1.1.0.soul")
+    jars = sorted(file.name for file in (server.folder / "plugins").glob("*.soul"))
+    check("only the new one", jars == ["Broken-1.1.0.soul", "soulmcp.soul"], jars)
+
+    def state(told, plugin):
+        return next(one for one in told["plugins"] if one["id"] == plugin)
+
+    call("from the restart on", "plugins_list", lambda told: state(told, "broken")["state"] == "after-restart"
+         and state(told, "soulmcp")["state"] == "running")  # fmt: skip
+    server.stop()
+    server.go_on()
+    call("what is wrong with it", "plugins_list", lambda told: state(told, "broken")["state"] == "failed"
+         and "error" in state(told, "broken"))  # fmt: skip
+
+    # Killed while it writes, the file is the old or the new one, and what is kept can be put back.
+    texts = {"a": "a" * 700_000, "b": "b" * 700_000}
+    large = server.folder / "large.txt"
+    seen = set()
+    call("a large file", "files_write", path="large.txt", text=texts["a"])
+    for part in (0.02, 0.05, 0.1, 0.2):
+
+        def writes():
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                for turn in range(1000):
+                    version = agent.call("files_read", path="large.txt", lines=1)[1]["version"]
+                    agent.call("files_write", path="large.txt", text=texts["ab"[turn % 2]], version=version)
+
+        caller = threading.Thread(target=writes)
+        caller.start()
+        time.sleep(1 + part)
+        server.process.kill()
+        server.process.wait()
+        caller.join()
+        is_whole = large.read_text() in texts.values()
+        seen.add(is_whole)
+        check(f"killed at {part}: whole", is_whole, len(large.read_text()))
+        server.go_on()
+        undo = agent.call("undo_list")[1]["undos"][0]
+        call(f"killed at {part}: takes back", "undo_run", number=undo["number"])
+        check(f"killed at {part}: whole again", large.read_text() in texts.values(), "it is not")
+        call("goes on", "files_write", path="large.txt", text="c", version=agent.call("files_read", path="large.txt")[1]["version"])
+        large.write_text(texts["a"])
+        left = [file.name for file in server.folder.glob("**/.soulmcp.part")]
+        check("nothing half is left", left == [], left)
+    server.stop()
+    # The broken plugin has its line there.
+    wrong = [l for l in server.lines if re.search("panicked|leaked|ERROR", l) and "broken" not in l.lower()]
+    check("a clean log", not wrong, wrong)
+    return server
+
+
 TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates,
-          "backs_up": backs_up, "deletes": deletes, "room": room,
+          "files": files, "backs_up": backs_up, "deletes": deletes, "room": room,
           "killed": killed, "sets": sets, "players": players, "chat": chat, "encrypted": encrypted, "remote": remote,
           "in_program": in_program,
           "leftover": leftover}

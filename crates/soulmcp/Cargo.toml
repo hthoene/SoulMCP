@@ -20,6 +20,7 @@ soulkit = { workspace = true, features = ["commands", "config"] }
 serde_json.workspace = true
 soulkit-api.workspace = true
 soulkit-server.workspace = true
+soulkit-web.workspace = true
 soulmcp-core.workspace = true
 soulmcp-http.workspace = true
 soulmcp-look.workspace = true

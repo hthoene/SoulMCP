@@ -32,6 +32,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "players.find",
             "players.get",
             "players.list",
+            "plugins.list",
             "server.crowded",
             "server.status",
             "world.blocks",
@@ -67,6 +68,8 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
         Some("moderate"),
         &[
             "backups.create",
+            "config.read",
+            "config.set",
             "server.restart",
             "server.set",
             "worlds.delete",
@@ -74,7 +77,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "worlds.set",
         ],
     ),
-    ("full", None, &["*", "soulmcp.world.*"]),
+    ("full", None, &["*", "soulmcp.files.*", "soulmcp.world.*"]),
 ];
 
 /// The level that may do everything, for which only the console makes keys.

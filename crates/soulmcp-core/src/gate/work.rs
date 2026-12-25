@@ -9,9 +9,7 @@ use serde_json::{Value, json};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::tools::Class;
 
-use super::{
-    Call, Gate, Run, Runner, Visitor, counts, in_words, lacks, line, now, safely, too_much,
-};
+use super::{Call, Gate, Run, Runner, Visitor, counts, in_words, lacks, line, now, safely};
 use crate::core::Core;
 use crate::doors;
 use crate::jobs::{Asked, Job, State};
@@ -147,7 +145,10 @@ impl Gate {
             shown: run.shown.clone(),
             question,
         };
-        let (job, is_new) = self.jobs.start(asked, most).map_err(too_much)?;
+        let (job, is_new) = self
+            .jobs
+            .start(asked, most)
+            .map_err(crate::usage::Full::why)?;
         if is_new {
             self.journal.numbered(job.number);
         }

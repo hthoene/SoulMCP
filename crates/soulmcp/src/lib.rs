@@ -51,6 +51,7 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         let foreign = Foreign::new(move || own.plugins_changed());
         foreign.listen(load)?;
         heard::listen(load)?;
+        functions::plugins::begin();
         functions::operator::listen(load)?;
         functions::chat::listen(load)?;
         state.connect(foreign.clone(), Arc::clone(kit.texts()));

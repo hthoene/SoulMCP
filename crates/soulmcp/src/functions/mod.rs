@@ -5,7 +5,9 @@
 
 mod backups;
 pub mod chat;
+mod config;
 mod entities;
+mod files;
 #[cfg(test)]
 mod finding;
 mod game;
@@ -17,6 +19,7 @@ mod me;
 pub mod operator;
 mod places;
 mod players;
+pub mod plugins;
 pub mod server;
 mod strangers;
 mod tick;
@@ -112,12 +115,15 @@ impl Entry {
 const ALL: &[&[Entry]] = &[
     me::GROUP,
     backups::GROUP,
+    config::GROUP,
     entities::GROUP,
+    files::GROUP,
     game::GROUP,
     chat::GROUP,
     jobs::GROUP,
     log::GROUP,
     players::GROUP,
+    plugins::GROUP,
     server::GROUP,
     undo::GROUP,
     world::GROUP,

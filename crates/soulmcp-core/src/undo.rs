@@ -396,7 +396,7 @@ fn is_empty(folder: &Path) -> bool {
 }
 
 /// Makes a folder only the user of the server can look into.
-fn make_private(folder: &Path) -> io::Result<()> {
+pub fn make_private(folder: &Path) -> io::Result<()> {
     let mut maker = DirBuilder::new();
     maker.recursive(true);
     #[cfg(unix)]

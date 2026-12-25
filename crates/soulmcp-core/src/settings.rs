@@ -189,6 +189,8 @@ settings! {
         /// Minutes between two backups an agent makes. The server keeps only some of them
         /// (backup.keep in soulshale.toml), and a new one pushes the oldest out.
         backup_minutes: u32 = 10 => Whole(0, 1440),
+        /// Megabytes of files a key writes in a day, plugins it installs included.
+        files_mb_a_day: u32 = 100 => Whole(0, 1_000_000),
         /// Wrong keys from an address within a minute until it is shut out for 10 minutes. A right
         /// key opens all the same. Addresses of this machine are never shut out; they only get a 429.
         wrong_keys: u32 = 10 => Whole(1, 1000),
@@ -246,6 +248,31 @@ settings! {
 }
 
 settings! {
+    /// Files of the server, for keys that may use files.*. Whoever may write files or install plugins
+    /// can in the end do everything on this server, since a plugin is a program that runs in it.
+    pub struct Files {
+        /// Folders outside that of the server which such a key may enter, too, by a name of yours:
+        /// { maps = "/srv/maps" }. A key needs the right soulmcp.files.<name>; the level full has all
+        /// of them. An agent writes the full path: /srv/maps/list.txt.
+        roots: BTreeMap<String, String> = BTreeMap::new() => Table(Text, 100),
+    }
+}
+
+settings! {
+    /// Installing plugins, for keys that may use plugins.install.
+    pub struct Installing {
+        /// Where plugins may be fetched from: the name of a site, or with the beginning of a path behind
+        /// it. Always with https. Such a site may send on to another one, as GitHub does for its
+        /// files. Empty: from nowhere, only files that are on the server already.
+        sites: Vec<String> = [
+            "cdn.modrinth.com", "hangarcdn.papermc.io", "github.com/hthoene",
+        ].map(str::to_owned).to_vec() => List(Text, 1000),
+        /// Megabytes a plugin has at most.
+        size_mb: u64 = 100 => Whole(1, 1000),
+    }
+}
+
+settings! {
     /// What players say and do. You answer for what leaves the server through an agent.
     pub struct Private {
         /// Lines of the chat that are kept for chat.read, in memory only, and only while there is a
@@ -287,6 +314,8 @@ settings! {
         log: Log,
         private: Private,
         undo: Undoing,
+        files: Files,
+        plugins: Installing,
         messages: Messages,
         colors: Colors,
     }

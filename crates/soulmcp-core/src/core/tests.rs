@@ -371,9 +371,9 @@ fn only_the_console_lifts_locks_and_all_can_be_put_back() {
     core.change(&strong, Change::Lift(all), By::Console)
         .unwrap();
     for (change, left) in [
-        (Change::Confirm(Confirm::All), 3),
-        (right("-soulmcp.see.private"), 2),
-        (Change::Limits(key::OwnLimits::default()), 1),
+        (Change::Confirm(Confirm::All), LOCKS.len() - 1),
+        (right("-soulmcp.see.private"), LOCKS.len() - 2),
+        (Change::Limits(key::OwnLimits::default()), LOCKS.len() - 3),
     ] {
         core.change(&strong, change, ann).unwrap();
         assert_eq!(lifted(&strong).len(), left);

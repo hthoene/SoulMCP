@@ -40,8 +40,9 @@ const ABOUT: &str = "\
 #   addresses the only addresses it may come from: [\"10.0.0.5\", \"192.168.0.0/16\"]
 #   paused    true lets it rest
 #   limits    calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions,
-#             questions-a-minute, log-mb-a-day
-#   lifted    the locks the owner has lifted: questions, secrets, private, limits
+#             questions-a-minute, log-mb-a-day, files-mb-a-day
+#   lifted    the locks the owner has lifted: questions, secrets, private, limits, own-folder,
+#             outside, loaded-worlds, server-settings
 #   held      what the console has set, which only it loosens: pause, confirm, limits, rights
 ";
 
@@ -136,6 +137,8 @@ struct WrittenLimits {
     questions_a_minute: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     log_mb_a_day: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    files_mb_a_day: Option<u32>,
 }
 
 impl WrittenLimits {
@@ -195,6 +198,7 @@ impl Written {
                 questions: limits.questions,
                 questions_a_minute: limits.questions_a_minute,
                 log_mb_a_day: limits.log_mb_a_day,
+                files_mb_a_day: limits.files_mb_a_day,
             },
         }
     }
@@ -266,6 +270,7 @@ impl Written {
                 questions: self.limits.questions,
                 questions_a_minute: self.limits.questions_a_minute,
                 log_mb_a_day: self.limits.log_mb_a_day,
+                files_mb_a_day: self.limits.files_mb_a_day,
             },
             made: made.transpose()?.unwrap_or(0),
         })

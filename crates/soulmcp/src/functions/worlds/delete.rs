@@ -1,13 +1,15 @@
 use soulkit_api::record;
 use soulkit_api::tools::Tool;
-use soulmcp_core::gate::{Call, now};
-use soulmcp_core::time;
+use soulmcp_core::gate::Call;
 use soulmcp_core::told::{Question, Stop};
-use soulmcp_core::undo::{New, NoRoom, Undo};
+use soulmcp_core::undo::New;
 use soulmcp_core::worlds::{can_move, size};
 
 use super::super::players::{Known, ids, listed, names};
-use super::super::undo;
+use super::super::undo::{
+    self,
+    room::{Room, day, megabytes, until},
+};
 use super::super::{Own, Reply};
 use super::extra::{self, Extra, alone};
 use crate::heard;
@@ -45,7 +47,7 @@ struct Plan {
     extra: Extra,
     bytes: u64,
     players: Vec<Known>,
-    going: Vec<Undo>,
+    room: Room,
 }
 
 impl Plan {
@@ -59,30 +61,15 @@ impl Plan {
                 format!("players in it, who go to the main world: {names}")
             }
         };
-        let until = until(call);
-        let day = until.split('T').next().unwrap_or_default();
-        let mut text = format!(
+        let day = day(call);
+        let text = format!(
             "Delete the world {}: {} MB, {inside}. It is kept until {day}, and can be brought \
              back until then.",
             self.extra.name,
             megabytes(self.bytes),
         );
-        if !self.going.is_empty() {
-            let going: Vec<_> = self
-                .going
-                .iter()
-                .map(|undo| undo.new.about.as_str())
-                .collect();
-            text += " For its room something older goes for good: ";
-            text += &going.join(" ");
-        }
-        let going = self
-            .going
-            .iter()
-            .map(|undo| format!("undo {}", undo.number));
-        Question::from(text)
-            .with_facts(ids(&self.players))
-            .with_facts(going)
+        let question = Question::from(text).with_facts(ids(&self.players));
+        self.room.ask(question)
     }
 }
 
@@ -110,14 +97,12 @@ impl Own for Delete {
         let plan = plan(call, &input.world)?;
         // Whoever was deleted a moment before this one has changed what goes.
         call.still_fits(&plan.question(call))?;
-        let named: Vec<_> = plan.going.iter().map(|undo| undo.number).collect();
-        let going = plan.going.into_iter().map(|undo| undo.new.about);
         let mut answer = Answer {
             name: plan.extra.name.clone(),
             size_mb: megabytes(plan.bytes),
             moved_players: names(&plan.players),
             kept_until: until(call),
-            gone_for_good: going.collect(),
+            gone_for_good: plan.room.names(),
             undo: None,
         };
         if call.is_preview {
@@ -126,7 +111,7 @@ impl Own for Delete {
         if let Some(world) = plan.extra.world {
             answer.moved_players = extra::unload(call, &plan.extra, world)?;
         }
-        match keep(call, &plan.extra, plan.bytes, &named) {
+        match keep(call, &plan.extra, plan.bytes, &plan.room.numbers()) {
             Ok(number) => answer.undo = Some(number),
             Err(why) => {
                 // It is as whole as before, and should be as loaded.
@@ -186,34 +171,12 @@ fn plan(call: &Call<'_>, name: &str) -> Result<Plan, Stop> {
         return Err(Stop::Refused(why));
     }
     let bytes = size(&folder).map_err(failed)?;
-    let settings = call.settings();
-    let going = undos.makes_room(bytes, &settings.undo);
-    let going = going.map_err(|why| match why {
-        NoRoom::TooLarge => Stop::Refused(format!(
-            "{} has {} MB, and SoulMCP keeps at most {} MB (undo.size-mb in its settings). Without \
-             a way back it deletes nothing.",
-            extra.name,
-            megabytes(bytes),
-            settings.undo.size_mb
-        )),
-        NoRoom::Unnamed => Stop::refused("There is no room for it."),
-        NoRoom::Failed(error) => failed(error),
-    })?;
+    let room = Room::new(call, &extra.name, bytes)?;
     let players = extra.world.map(extra::players).unwrap_or_default();
     Ok(Plan {
         extra,
         bytes,
         players,
-        going,
+        room,
     })
-}
-
-const fn megabytes(bytes: u64) -> u64 {
-    bytes.div_ceil(1_000_000)
-}
-
-/// Until when something is kept that is deleted now.
-fn until(call: &Call<'_>) -> String {
-    let days = u64::from(call.settings().undo.days);
-    time::text(now() + days * 24 * 3600)
 }

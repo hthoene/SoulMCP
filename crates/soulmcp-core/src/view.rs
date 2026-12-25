@@ -81,7 +81,7 @@ impl View {
         match lock {
             Lock::Questions => self.key.asks() == Confirm::Never,
             Lock::Private => self.rights.sees_private(),
-            Lock::Secrets | Lock::Limits => self.key.lifted.contains(&lock),
+            _ => self.key.lifted.contains(&lock),
         }
     }
 

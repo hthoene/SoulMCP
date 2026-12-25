@@ -2,7 +2,7 @@
 
 How to give an agent access to your server, decide what it may do, and keep an eye on it. Every command and setting is in the [reference](reference.md).
 
-[Set up](#set-up) · [Connect](#connect) · [Rights](#rights) · [Questions](#questions) · [Locks](#locks) · [What an agent sees](#what-an-agent-sees) · [Watch, stop, take back](#watch-stop-take-back) · [If it does not work](#if-it-does-not-work)
+[Set up](#set-up) · [Connect](#connect) · [Rights](#rights) · [Questions](#questions) · [Locks](#locks) · [Files and plugins](#files-and-plugins) · [What an agent sees](#what-an-agent-sees) · [Watch, stop, take back](#watch-stop-take-back) · [If it does not work](#if-it-does-not-work)
 
 Commands are written here as in the game, with `/`. On the console leave it out.
 
@@ -171,13 +171,29 @@ Some things are kept from every agent, also from one with the level `full`. You 
 | `questions` | a person is asked before danger | nobody is asked |
 | `secrets` | passwords, tokens and keys are hidden | they are shown, and go to the provider of the model |
 | `private` | addresses, private messages and exact times of players are hidden | they are shown, and you answer for it |
-| `limits` | calls, jobs, pictures, backups and questions are counted | nothing is counted. An agent can keep the server busy |
+| `limits` | calls, jobs, pictures, backups, questions and written files are counted | nothing is counted. An agent can keep the server busy and fill the disk |
+| `own-folder` | the folder of SoulMCP does not exist for the agent | it can change its own rights and the log |
+| `outside` | files outside the folder of the server are out of reach | it reaches every file the user of the server can |
+| `loaded-worlds` | files of loaded worlds are only read | it can write them. The server may write over that, and the world can break |
+| `server-settings` | settings stay that lock out plugins and commands or open the console from afar, and so do secrets | it can change them |
 
-- `soulmcp key unlock helper secrets` lifts one, `all` lifts all four. The console says what each means.
+- `soulmcp key unlock helper secrets` lifts one, `all` lifts all of them. The console says what each means.
 - `soulmcp key create helper full claude unlocked` makes a key with all of them lifted. The level still decides which functions it has: `look … unlocked` still changes nothing.
 - `/soulmcp key lock helper all` puts them back. `/soulmcp key rights helper` shows what is lifted.
 - **Only the console itself does this:** no player, not RCON and not the control socket of Soulshale. If the console in your panel is refused, it goes over one of these; type it where the server runs. The same holds for the level `full`, and for a new secret of a key that has either.
 - **Scheduled tasks and other plugins** can run lines as the console, and Soulshale does not tell SoulMCP which lines those are. Whoever may add tasks or plugins can lift locks.
+
+## Files and plugins
+
+> **Whoever may write files or install plugins can in effect do everything on your server.** A plugin is a program that runs in it. The locks and questions stop mistakes, not somebody who means harm. Only the level `full` has these functions.
+
+**What you can ask for:** find out why a plugin does not work, correct its settings, tidy up, put in a plugin or a new version, change a setting of the server. Each change asks a person, who sees the lines that change, and the old version is kept: `/soulmcp undo`.
+
+- **Files** are those in the folder of the server. Passwords stand there as `<hidden>` and stay as they are when the agent changes something beside them. For another folder: `roots` in `[files]` of the settings. A key without `full` then also needs `/soulmcp key allow <key> soulmcp.files.<name>`.
+- **Settings of the server** count from the next start on. The level `operate` can read and change them, too, without the right to files.
+- **Plugins** come from the sites in `plugins.sites`, or from a file you have put on the server. Look at the question: it says from which site, and what the plugin says of itself. If your settings pin plugins (`plugins.pins`), enter the hash of a new one first; the agent is told which.
+- **A plugin counts from the next restart on.** Switching one on or off and loading it without a restart waits for Soulshale; until then use `/plugins`.
+- **No agent shall do that,** whatever its level: `off = ["files.*", "plugins.install"]` in `[functions]`. One that shall only look: `/soulmcp key deny helper files.write`, and the same for `files.move`, `files.delete` and `plugins.install`.
 
 ## What an agent sees
 
@@ -199,7 +215,7 @@ Some things are kept from every agent, also from one with the level `full`. You 
 | `/soulmcp key pause helper` | cuts off one agent, until `resume` |
 | `/soulmcp undo` | what can be taken back, with numbers. `/soulmcp undo 3` does it |
 
-A deleted world is kept for 30 days, as long as there is room (`[undo]` in the settings). Messages, kicks and restarts cannot be taken back, and functions of other plugins only if the plugin offers it. Make backups all the same.
+A deleted world is kept for 30 days, and so is the old version of a file or plugin, as long as there is room (`[undo]` in the settings). Messages, kicks and restarts cannot be taken back, and functions of other plugins only if the plugin offers it. Make backups all the same.
 
 ## If it does not work
 
