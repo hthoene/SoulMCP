@@ -24,8 +24,9 @@
 
 <p align="center">
   <a href="#what-it-does">What it does</a> ·
+  <a href="#start-here">Start here</a> ·
+  <a href="#two-kinds-of-questions">Questions</a> ·
   <a href="#what-is-there">What is there</a> ·
-  <a href="#try-it">Try it</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="#help">Help</a>
 </p>
@@ -53,52 +54,90 @@ SoulMCP » The agent helper waits for you:
 - **Everything is written down,** and `/soulmcp stop` cuts off all agents at once.
 - **Other plugins add functions** without knowing SoulMCP: [the agreement](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md).
 
+## Start here
+
+You need a test server with [Soulshale 0.1.0-beta.39](https://github.com/hthoene/soulshale/releases) or newer, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
+
+**1. Install the plugin.** There is no download yet, so build it: `scripts/package.sh` makes `dist/soulmcp.soul`. That needs [Rust](https://rustup.rs), git, bash and Python 3.11 or newer. Copy the file into `plugins/` and restart the server.
+
+**2. Choose what your agent may do,** and type one line on the console of the server. `helper` is the name of the agent, choose any.
+
+| Your agent | For Claude Code | For Codex |
+|---|---|---|
+| **may do everything and never asks.** For a test server | `soulmcp key create helper full claude unlocked` | `soulmcp key create helper full codex unlocked` |
+| **may do everything, but asks you before something dangerous.** For most servers | `soulmcp key create helper full claude` | `soulmcp key create helper full codex` |
+| **only looks and changes nothing.** To get to know it | `soulmcp key create helper look claude` | `soulmcp key create helper look codex` |
+
+In the game it is the same with `/` in front, but there is no `unlocked` and no `full`: only the console gives those.
+
+**3. Connect your agent.** What it needs is now in the file `plugins/soulmcp/new-key.txt`, for 10 minutes. In the game you copy it with a click.
+
+- **Claude Code:** the file has one command, `claude mcp add …`. Run it in a terminal, in the folder in which you will start `claude`. With `--scope user` behind `add` it counts in every folder.
+- **Codex:** the file has three lines. Put them at the end of `~/.codex/config.toml`.
+
+**4. Ask.** Start `claude` or `codex` and write, for example: *How is my Minecraft server doing?*
+
+**5. If it shall never ask,** tell the program, too. Claude Code and Codex have [a question of their own](#two-kinds-of-questions), which SoulMCP cannot switch off.
+
+You can change your mind at any time, without connecting again: [the guide](docs/guide.md#rights) says how.
+
+## Two kinds of questions
+
+**SoulMCP asks** before something dangerous: deleting a world, restarting the server, banning many players. Everybody in the game with the right `soulmcp.confirm` (operators have it) sees the question with buttons, and so does the console. The agent waits.
+
+| Type this | It means |
+|---|---|
+| `/soulmcp yes 12` | yes, do exactly this. 12 is the number in the question |
+| `/soulmcp yes 12 always` | yes, and this agent may use this function for an hour without asking |
+| `/soulmcp no 12 not today` | no. The agent reads your reason |
+| nothing | after 10 minutes it is a no |
+| `soulmcp key unlock helper questions`, on the console | this agent never asks again |
+| `/soulmcp key lock helper questions` | it asks again |
+
+**To be honest:** without questions nobody stops a mistake. The agent deletes a world or bans everybody if it thinks that you want it, or if it falls for something a player has written. A deleted world can be brought back for 30 days; a sent message or a kick cannot.
+
+**Claude Code and Codex ask, too,** in their own window: may the agent use this tool at all? That comes from the program, whatever SoulMCP allows. To allow all functions of SoulMCP there for good:
+
+- **Claude Code:** in `~/.claude/settings.json`. If the file has a `permissions` already, add the entry there.
+
+  ```json
+  { "permissions": { "allow": ["mcp__soulmcp__*"] } }
+  ```
+
+- **Codex:** in `~/.codex/config.toml`, right below the lines of SoulMCP.
+
+  ```toml
+  default_tools_approval_mode = "approve"
+  ```
+
+This does not switch off the questions of SoulMCP, and `unlocked` does not switch off those of the program. [More about both](docs/guide.md#questions).
+
 ## What is there
 
-| Area | State |
+| You can ask your agent to | |
 |---|---|
-| Keys, levels, rights, limits, log, emergency stop | there |
-| Questions to a person, long work as jobs, taking things back | there |
-| The server: how it is doing, where it is crowded | there |
-| Worlds: list, map from above, load, change, delete | there |
-| Functions of other plugins | there |
-| Looking at single blocks and entities | being built |
-| Players and chat | being built; the list of players is there |
-| Log file, backups, restart, settings of the server | being built |
-| Commands under the agent's own name | waits for Soulshale |
-| [Agents on other machines](docs/remote.md): SSH tunnel, private network, proxy or a certificate of yours | there |
+| say why the server is slow, and what crowds it | there |
+| read the log and explain errors | there |
+| show a world from above, count blocks, find a place to build | there |
+| load, change, delete and bring back worlds | there |
+| look after players: message, kick, ban, whitelist, teleport | there |
+| read the chat and answer in it | there |
+| make a backup, restart the server, change its settings until the next restart | there |
+| look up recipes, enchantments, blocks and items | there |
+| use functions of other plugins | there, for plugins that [offer some](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md) |
+| take back what it has done | there, for most of what it changes |
+| run any command | waits for Soulshale |
+| build, change files, install plugins, plan tasks | planned |
 
-[All functions](docs/reference.md#functions-for-agents), with the level that has them.
+[All functions](docs/reference.md#functions-for-agents), with the level that has them. Keys, rights, limits, the log and the emergency stop are there, too, and agents [on other machines](docs/remote.md).
 
-## Try it
-
-You need a test server with [Soulshale 0.1.0-beta.39](https://github.com/hthoene/soulshale/releases) or newer.
-
-1. **Build it:** `scripts/package.sh` makes `dist/soulmcp.soul`. That needs [Rust](https://rustup.rs) (the toolchain of `rust-toolchain.toml` installs itself), git, bash and Python 3.11 or newer.
-2. **Install it:** copy the file into `plugins/` and restart the server.
-3. **Make a key:** `/soulmcp key create helper look claude` prints the finished line for Claude Code; `codex` and `other` work, too.
-4. **Ask your agent** how the server is doing.
-5. **Allow more** if you like: `/soulmcp key level helper operate`. `/soulmcp key rights helper` shows what the key may do now.
-
-| Level | For |
-|---|---|
-| `look` | Looking: state, players, worlds, map |
-| `moderate` | `look`, and players and chat |
-| `build` | `look`, and building, time and weather |
-| `operate` | Both, and worlds, backups and settings |
-| `full` | Every function, also those that plugins add later. Private data and passwords stay hidden, and danger asks a person, until you lift that lock |
-| `none` | Nothing but what you allow one by one |
-
-**Everything, if you want it:** `/soulmcp key unlock helper all` on the console lifts all locks of a key: it asks nobody any more, sees passwords and private data, and has no limits. The console says what each means, one can be lifted alone (`questions`, `secrets`, `private`, `limits`), and `/soulmcp key lock helper all` puts them back.
-
-Levels already have their place for functions that are still being built.
-
-**Settings** are in `plugins/soulmcp/config.toml`; `/soulmcp reload` reads them again.
+**If something goes wrong:** `/soulmcp stop` cuts off all agents at once, until `/soulmcp start`. `/soulmcp log` shows what they have done, and `/soulmcp undo` takes it back.
 
 ## Documentation
 
 | Page | What is in it |
 |---|---|
+| [Guide](docs/guide.md) | Setting up, connecting, rights, questions, locks, what an agent sees |
 | [Reference](docs/reference.md) | All commands, functions, permissions and settings |
 | [Connecting from another machine](docs/remote.md) | The four ways, and certificates |
 | [Specification](docs/specification.md) | How everything behaves, and what is planned |

@@ -2,13 +2,13 @@
 """SoulMCP as agents see it, on a real server: both forms of the protocol, rights that change, the
 lockout, the emergency stop, what the functions say of a small world, what they do to the server,
 a world that is deleted and brought back, also by a server that is killed meanwhile, what they do
-with players and hear in the chat, and an encrypted connection whose certificate is renewed. And that
-a run that is broken off does not disturb the next one.
+with players and hear in the chat, and an encrypted connection whose certificate is renewed. That the
+console from afar opens no lock. And that a run that is broken off does not disturb the next one.
 
 usage: agents.py [trial]...
 
 Without a word all of them, side by side: connection, looks, paused, operates, backs_up, deletes,
-room, killed, sets, players, chat, encrypted (needs openssl), leftover.
+room, killed, sets, players, chat, encrypted (needs openssl), remote, leftover.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
@@ -23,6 +23,7 @@ import re
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import threading
@@ -901,7 +902,8 @@ def killed(name):
     call("takes it back", "undo_run", number=1)
     restoring = worlds.seconds
     seen = set()
-    for part in (0.1, 0.3, 0.5, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.4, 1.7):
+    # The first ones before it can have begun, the last one after its end, however the machine is.
+    for part in (0, 0.03, 0.1, 0.3, 0.5, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.4, 1.7, 5):
         for function, given, seconds in (("worlds_delete", {"world": "old"}, deleting), ("undo_run", {}, restoring)):
             if function == "undo_run":
                 undos = agent.call("undo_list")[1]["undos"]
@@ -972,6 +974,69 @@ def leftover(name):
     ended = next_start(signal.SIGTERM)
     server.check("a server that is left is not disturbed", left, killed)
     server.check("nothing is left of a run that is ended", ended == "it has started", ended)
+    server.stop()
+    return server
+
+
+def remote(name):
+    """The console from afar, over RCON or the control socket, opens no lock."""
+    own = TARGET / "server" / f"{name}-own"
+    own.mkdir(parents=True, exist_ok=True)
+    (own / "soulshale.toml").write_text('[admin]\ncontrol-socket = "control.sock"\n')
+    server = Place()
+    server.begin(name, {".": [own / "soulshale.toml"]})
+    server.stop()
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    properties = server.folder / "server.properties"
+    kept = [line for line in properties.read_text().splitlines() if not re.match(r"(enable-)?rcon\b", line)]
+    kept += ["enable-rcon=true", f"rcon.port={port}", "rcon.password=trial-trial"]
+    properties.write_text("\n".join(kept) + "\n")
+    server.run()
+
+    def is_open():
+        with socket.socket() as line:
+            return line.connect_ex(("127.0.0.1", port)) == 0
+
+    server.check("rcon listens", until(20, is_open), "it does not")
+
+    def packet(line, kind, text):
+        body = struct.pack("<ii", 1, kind) + text.encode() + b"\0\0"
+        line.sendall(struct.pack("<i", len(body)) + body)
+        with line.makefile("rb") as answer:
+            answer.read(struct.unpack("<i", answer.read(4))[0])
+
+    def rcon(command):
+        with socket.create_connection(("127.0.0.1", port), 10) as line:
+            packet(line, 3, "trial-trial")
+            packet(line, 2, command)
+
+    def control(command):
+        with socket.socket(socket.AF_UNIX) as line:
+            line.settimeout(10)
+            line.connect(str(server.folder / "control.sock"))
+            line.sendall(json.dumps({"id": 1, "op": "run", "line": command}).encode() + b"\n")
+            with line.makefile() as answers:
+                next(answer for answer in answers if json.loads(answer).get("id") == 1)
+
+    keys = server.folder / "plugins/soulmcp/keys.toml"
+    for way, say in (("rcon", rcon), ("socket", control)):
+        say(f"soulmcp key create {way} look")
+        server.check(f"{way}: a key like any other", until(10, lambda: keys.is_file() and way in keys.read_text()), "none")
+        refused = [f"key unlock {way} all", f"key confirm {way} never", f"key level {way} full",
+                   f"key create {way}2 full", f"key create {way}3 look claude unlocked",
+                   f"key allow {way} soulmcp.see.private"]
+        lines = [f"soulmcp {line}" for line in refused] + [f"execute run soulmcp key unlock {way} secrets"]
+        for line in lines:
+            start = len(server.lines)
+            say(line)
+            is_told = until(10, lambda: any("not RCON or the control socket" in l for l in server.lines[start:]))
+            server.check(f"{way}: {line}", is_told, server.lines[start:])
+        text = re.sub("(?m)^#.*\\n", "", keys.read_text())
+        opened = re.search(r"lifted|never|full|see\.private", text) or f"{way}2" in text or f"{way}3" in text
+        server.check(f"{way}: nothing is open", not opened, text)
+    server.expect("the console itself does", "soulmcp key unlock rcon secrets", "secrets is lifted for rcon")
     server.stop()
     return server
 
@@ -1052,7 +1117,7 @@ def encrypted(name):
 
 TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates,
           "backs_up": backs_up, "deletes": deletes, "room": room,
-          "killed": killed, "sets": sets, "players": players, "chat": chat, "encrypted": encrypted,
+          "killed": killed, "sets": sets, "players": players, "chat": chat, "encrypted": encrypted, "remote": remote,
           "leftover": leftover}
 
 

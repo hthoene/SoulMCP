@@ -8,6 +8,7 @@ use soulmcp_core::hide::plain;
 use soulmcp_core::jobs::Job;
 use soulmcp_core::node::FUNCTION;
 
+use super::From;
 use crate::state::State;
 use crate::{Command, SoulMcp};
 
@@ -91,7 +92,7 @@ pub fn person(call: &Call<'_, SoulMcp>) -> String {
             let name = call.caller().player_name(id);
             name.unwrap_or_else(|| soulkit::uuid::write(id))
         }
-        _ => "console".to_owned(),
+        _ => From::now().console(),
     }
 }
 

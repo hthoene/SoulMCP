@@ -6,8 +6,9 @@ use soulkit::message::{Message, Tone};
 use soulmcp_core::core::Change;
 use soulmcp_core::lock::{About, LOCKS, Lock};
 
-use super::super::{KeyName, SOULMCP, as_sender, refused};
+use super::super::{KeyName, SOULMCP, From, as_sender, refused};
 use super::name;
+use crate::state::State;
 use crate::{Command, SoulMcp};
 
 const ALL: &str = "all";
@@ -54,6 +55,24 @@ pub(super) fn lifted(about: &About, key: Message) -> Message {
     line.arg(Message::new(about.text))
 }
 
+/// Writes down that somebody has lifted locks of a key or put them back.
+pub(super) fn note_locks<'a>(
+    state: &State,
+    caller: &dyn Caller<SoulMcp>,
+    from: From,
+    id: &str,
+    (command, locks): (&str, impl IntoIterator<Item = &'a About>),
+) {
+    let person = match caller.sender() {
+        Sender::Player(player) => caller.player_name(player),
+        _ => None,
+    };
+    let person = person.unwrap_or_else(|| from.console());
+    let names = names(locks.into_iter());
+    let gate = &state.gate;
+    gate.locks_changed(&state.core, state, id, (command, &names), &person);
+}
+
 /// Lifts locks of a key or puts them back, beside the tick, writes that down, and answers.
 pub(super) fn turn(
     call: &Call<'_, SoulMcp>,
@@ -62,19 +81,11 @@ pub(super) fn turn(
     (command, change): (&'static str, fn(Vec<Lock>) -> Change),
     said: impl FnOnce(&[&'static About], &Message) -> Vec<Message> + Send + 'static,
 ) -> Outcome<SoulMcp> {
-    let state = Arc::clone(call.own());
+    let (state, from) = (Arc::clone(call.own()), From::now());
     Outcome::later(move |caller| {
         let change = change(locks.iter().map(|about| about.lock).collect());
-        as_sender(caller, |by| state.core.change(&id, change, by)).map_err(refused)?;
-        let person = match caller.sender() {
-            Sender::Player(player) => caller.player_name(player),
-            _ => None,
-        };
-        let person = person.unwrap_or_else(|| "console".to_owned());
-        let names = names(locks.iter().copied());
-        let changed = (command, names.as_str());
-        let gate = &state.gate;
-        gate.locks_changed(&state.core, state.as_ref(), &id, changed, &person);
+        as_sender(caller, from, |by| state.core.change(&id, change, by)).map_err(refused)?;
+        note_locks(&state, caller, from, &id, (command, locks.iter().copied()));
         state.connection.update(&state);
         Ok(said(&locks, &name(&state, &id)).into())
     })

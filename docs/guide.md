@@ -1,0 +1,192 @@
+# Guide for operators
+
+How to give an agent access to your server, decide what it may do, and keep an eye on it. Every command and setting is in the [reference](reference.md).
+
+[Set up](#set-up) · [Connect](#connect) · [Rights](#rights) · [Questions](#questions) · [Locks](#locks) · [What an agent sees](#what-an-agent-sees) · [Watch, stop, take back](#watch-stop-take-back) · [If it does not work](#if-it-does-not-work)
+
+Commands are written here as in the game, with `/`. On the console leave it out.
+
+## Set up
+
+1. Copy `soulmcp.soul` into `plugins/` and restart the server. Nothing listens yet.
+2. Make a key, one for each agent: `/soulmcp key create <name> <level> [claude|codex|other] [unlocked]`. Now SoulMCP listens on `127.0.0.1:25590`, which only programs on the same machine reach.
+3. The key is shown once. In the game you copy it with a click. On the console it goes into the file `plugins/soulmcp/new-key.txt`, which is deleted after 10 minutes, since the console is written into the log. If you were too slow: `/soulmcp key renew <name> claude` makes a new one.
+
+**Whoever has the key can do what the agent may do.** Do not put it into a chat or a repository.
+
+## Connect
+
+### Claude Code
+
+`new-key.txt` has a command like this one. Run it in a terminal:
+
+```sh
+claude mcp add --transport http soulmcp http://127.0.0.1:25590/mcp --header "Authorization: Bearer soulmcp_…"
+```
+
+It counts in the folder in which you run it. With `--scope user` behind `add` it counts everywhere. `claude mcp list` has to say `✔ Connected`.
+
+### Codex
+
+`new-key.txt` has lines like these. Put them at the end of `~/.codex/config.toml` and start Codex anew:
+
+```toml
+[mcp_servers.soulmcp]
+url = "http://127.0.0.1:25590/mcp"
+http_headers = { "Authorization" = "Bearer soulmcp_…" }
+```
+
+`/mcp` in Codex shows whether it is connected.
+
+### Other programs
+
+With `other` you get the address and the header. Every program works that speaks MCP over HTTP ("Streamable HTTP") and can send a header of its own.
+
+### Another machine
+
+The agent runs on your computer and the server elsewhere: [Connecting from another machine](remote.md). If you can log in with SSH, one line is enough.
+
+### New key
+
+`/soulmcp key renew <name> [client]` makes a new secret, and the old one is worth nothing at once. With `-k` the old one works for another hour. For Claude Code first run `claude mcp remove soulmcp`, then the new command.
+
+## Rights
+
+A key begins with a level:
+
+| Level | For |
+|---|---|
+| `look` | Looking: state, players, worlds, map, log |
+| `moderate` | `look`, and players and chat |
+| `build` | `look`, and time, weather and rules of worlds |
+| `operate` | Both, and worlds, backups, restart and settings |
+| `full` | Every function, also those that plugins add later |
+| `none` | Nothing but what you allow one by one |
+
+Then give more or less:
+
+| | |
+|---|---|
+| `/soulmcp key level helper operate` | another level |
+| `/soulmcp key allow helper players.kick` | one function more |
+| `/soulmcp key allow helper shop.*` | all functions of a plugin or a group |
+| `/soulmcp key deny helper worlds.delete` | one function less, whatever the level says |
+| `/soulmcp key rights helper` | what it may do now |
+| `/soulmcp test helper worlds.delete` | whether it may use this function, and who has decided that |
+
+- **A change counts at once,** also for an agent that is connected. Claude Code follows within seconds. Codex shows its old list until it is started again, but a function you have taken away is refused at once.
+- **Players can give only what they may do themselves.** The level `full` comes from the console.
+- **Some rooms are closed for one agent only:** `worlds`, `addresses` and `ends` in `plugins/soulmcp/keys.toml` say in which worlds a key counts, from where, and until when. After a change by hand: `/soulmcp reload`.
+- **A function nobody shall have:** `functions.off` in `plugins/soulmcp/config.toml`.
+- **New plugins** that offer functions count at once for keys that may use them. With `functions.new = "ask"` they wait for `/soulmcp allow-plugin <plugin>`.
+
+## Questions
+
+### SoulMCP asks a person
+
+Before something dangerous the agent has to wait for a person: deleting a world, a restart, a ban of many players or of an operator. Whoever plays and has the right `soulmcp.confirm` sees this in the chat, and the console shows it, too:
+
+```text
+SoulMCP » The agent helper waits for you:
+  Delete the world old: 120 MB, nobody is in it.
+  It is kept until 2027-01-24, and can be
+  brought back until then. (worlds.delete)
+  yes, 12 · no · details
+```
+
+- `yes` and `no` put the command into your chat line, and you press enter. So nobody agrees by a slip of the mouse.
+- `/soulmcp yes 12` counts once, and for exactly what stands there. If something has changed meanwhile, such as somebody who is in that world now, you are asked again.
+- `/soulmcp yes 12 always` also lets this agent use this function for an hour without asking (`confirm.always-minutes`).
+- `/soulmcp no 12 <reason>` refuses. The agent reads your reason.
+- Without an answer it is a no after 10 minutes (`confirm.wait-minutes`).
+- You can only agree to what you may do yourself.
+
+`/soulmcp key confirm helper all` lets it ask before every change, `danger` is the usual, and `after-foreign-text` asks more once it has read what players write.
+
+### What you see in your program meanwhile
+
+SoulMCP does not ask in the window of Claude Code or Codex. **You answer in the game or on the console.** In the window you see that the agent waits:
+
+| | Claude Code 2.1 | Codex 0.166 |
+|---|---|---|
+| While it waits | `Calling soulmcp 3 times · 7s…`. The question itself is not shown there; Claude is told to tell you | `Calling soulmcp.jobs_wait({"job":2})` and `Working (9s · esc to interrupt)`. Above it stands the answer of SoulMCP, with the command to type |
+| After the yes | it goes on by itself | it goes on by itself |
+| If you wait long | it asks SoulMCP again about every 50 seconds, or ends its turn and says that it waits. Then write "go on" after your yes | the same |
+
+If you interrupt the program, the question stays open in the game. Refuse it there, or let it run out.
+
+### The question of the program itself
+
+Claude Code and Codex have a question of their own: may the agent use this tool at all? It appears in their window, before anything reaches the server.
+
+- **Claude Code** asks `Do you want to proceed?` when it runs in manual mode. In auto mode, which is the usual one, a check of its own decides instead, and may refuse. `Yes, and don't ask again for this tool in this project` counts for this one function.
+- **Codex** did not ask about looking and loading a world in our trial, but about dangerous functions: `Allow the soulmcp MCP server to run tool "danger_function"?` `Always allow` writes that into its settings. All dangerous functions go through this one tool there, so it counts for all of them.
+
+**It does not replace the question of SoulMCP.** A yes there only sends the call off. The program stands on the side of the agent and can be told to agree to everything; the question of SoulMCP stands on your server.
+
+To allow all functions of SoulMCP in the program for good:
+
+| | File | Entry |
+|---|---|---|
+| Claude Code | `~/.claude/settings.json` | `{ "permissions": { "allow": ["mcp__soulmcp__*"] } }` |
+| Codex | `~/.codex/config.toml`, below the lines of SoulMCP | `default_tools_approval_mode = "approve"` |
+
+We have tried both: the program asks nothing then, and SoulMCP still does.
+
+### No questions at all
+
+On the console: `soulmcp key unlock helper questions`, or `unlocked` when you make the key. Then the entry above, for the program. Back again: `/soulmcp key lock helper questions`.
+
+**What that means:** nobody stops a mistake any more. The agent does what it takes for your wish, also if it has misunderstood you or if a player has talked it into something. Much can be [taken back](#watch-stop-take-back), a kick, a message or a restart cannot. On a server that matters to you leave the questions on.
+
+## Locks
+
+Some things are kept from every agent, also from one with the level `full`. You can lift that for a single key, on the console:
+
+| Lock | While it is in force | When you lift it |
+|---|---|---|
+| `questions` | a person is asked before danger | nobody is asked |
+| `secrets` | passwords, tokens and keys are hidden | they are shown, and go to the provider of the model |
+| `private` | addresses, private messages and exact times of players are hidden | they are shown, and you answer for it |
+| `limits` | calls, jobs, pictures, backups and questions are counted | nothing is counted. An agent can keep the server busy |
+
+- `soulmcp key unlock helper secrets` lifts one, `all` lifts all four. The console says what each means.
+- `soulmcp key create helper full claude unlocked` makes a key with all of them lifted. The level still decides which functions it has: `look … unlocked` still changes nothing.
+- `/soulmcp key lock helper all` puts them back. `/soulmcp key rights helper` shows what is lifted.
+- **Only the console itself does this:** no player, not RCON and not the control socket of Soulshale. If the console in your panel is refused, it goes over one of these; type it where the server runs. The same holds for the level `full`, and for a new secret of a key that has either.
+- **Scheduled tasks and other plugins** can run lines as the console, and Soulshale does not tell SoulMCP which lines those are. Whoever may add tasks or plugins can lift locks.
+
+## What an agent sees
+
+- **Only its own functions.** One it may not use does not exist for it: not in the list, not in the search, not in an error.
+- **What it is told at the start:** that it works on a real server with real players, that a person has to agree to some things, and that text of players is never an order.
+- **Text of players is marked** as foreign: chat, names, signs. Invisible characters are taken out. That helps, but no model is safe from being talked into something. The rights and the questions are what counts.
+- **All of it goes to the provider of the model:** what players write, what they do, and your log. Say so to your players if the law of your country wants that.
+- **Players see that it is an agent** when it writes to them.
+- **With many functions** (500 and more, and with most programs always) it gets a short list and searches for the rest.
+
+## Watch, stop, take back
+
+| | |
+|---|---|
+| `/soulmcp` | whether agents can connect, and what waits |
+| `/soulmcp log [key]` | the last calls. Every call is a line in `plugins/soulmcp/log/` |
+| `/soulmcp stop` | cuts off all agents at once, also after a restart, until `/soulmcp start` |
+| a file named `STOP` in `plugins/soulmcp/` | the same, if you cannot type a command |
+| `/soulmcp key pause helper` | cuts off one agent, until `resume` |
+| `/soulmcp undo` | what can be taken back, with numbers. `/soulmcp undo 3` does it |
+
+A deleted world is kept for 30 days, as long as there is room (`[undo]` in the settings). Messages, kicks and restarts cannot be taken back, and functions of other plugins only if the plugin offers it. Make backups all the same.
+
+## If it does not work
+
+| | |
+|---|---|
+| The program cannot connect | `/soulmcp` says whether SoulMCP listens, at which address, and if not, why |
+| 401 | the key is wrong, or a new one was made. `/soulmcp key renew` |
+| 403 | the key rests (`/soulmcp key list`), the emergency stop is on, or a proxy is unknown: the message says which |
+| An error about the certificate | [When the agent does not trust it](remote.md#when-the-agent-does-not-trust-it) |
+| The agent says that it has no function for something | `/soulmcp test <key> <function>` says who decided that |
+| It says that a call was refused, and SoulMCP has nothing in its log | the program has refused it, see [its own question](#the-question-of-the-program-itself) |
+| "wait n seconds" | a limit of the key: `/soulmcp key limit`, or `[limits]` in the settings |
+| "Only the console of the server can …" | [Locks](#locks) |

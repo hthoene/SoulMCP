@@ -127,6 +127,15 @@ The program of the agent checks the certificate, not SoulMCP. If it does not tru
 | It has run out | renew it, and look whether the hook copies it |
 | It is from an authority of your own | make the authority known on the machine of the agent, see below |
 
-An authority of your own belongs in the certificate store of the system the agent runs on. Claude Code reads that store, and also a file named in `NODE_EXTRA_CA_CERTS`; for Codex the variable is `CODEX_CA_CERTIFICATE`. A certificate that has signed itself is refused by some programs even then, so make a small authority, and with it a certificate for the server.
+What the programs say then, and what makes the authority known to them. We have tried this with Claude Code 2.1.358 and Codex 0.166.0 on Linux:
+
+| | Claude Code | Codex |
+|---|---|---|
+| It says | `Failed to connect — SELF_SIGNED_CERT_IN_CHAIN` in `claude mcp list` | `MCP startup failed: … error sending request for url`, without the word certificate |
+| The certificate store of the system | works | works |
+| A variable with the file of the authority | `NODE_EXTRA_CA_CERTS=/path/ca.crt` | `CODEX_CA_CERTIFICATE=/path/ca.crt` |
+| A certificate that has signed itself, named in that variable | works | is refused |
+
+The store of the system is the best place. On Debian and Ubuntu copy the file as `/usr/local/share/ca-certificates/my-server.crt` and run `sudo update-ca-certificates`. The variable has to be set where the program is started. Make a small authority and with it a certificate for the server, not one that has signed itself.
 
 Never switch the check off in the program of the agent. Anybody on the way could pretend to be your server then, and would get the key.

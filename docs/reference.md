@@ -97,13 +97,14 @@ Chooses when an agent has to wait for a person to agree. Only the console can ch
 - `questions` – one of: danger, all, after-foreign-text, never
 - Permission: `soulmcp.key.confirm`
 
-### `/soulmcp key create <name> <level> [client]`
+### `/soulmcp key create <name> <level> [client] [unlocked]`
 
-Makes a key for an agent and shows what its program needs.
+Makes a key for an agent and shows what its program needs. With unlocked behind it, all locks are lifted from the start, as key unlock does; only the console can do that.
 
 - `name` – a text; put it in quotes if it contains spaces
 - `level` – a level: none, look, moderate, build, operate, full or one of the settings
 - `client` – one of: claude, codex, other
+- `unlocked` – one of: unlocked
 - Permission: `soulmcp.key.create`
 
 ### `/soulmcp key deny <key> <right>`

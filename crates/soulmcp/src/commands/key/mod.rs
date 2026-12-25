@@ -10,7 +10,7 @@ use soulkit_server::sdk::prelude::*;
 use soulkit_server::sdk::warn;
 use soulmcp_core::core::Change;
 
-use super::{as_sender, refused};
+use super::{From, as_sender, refused};
 use crate::state::{Client, State, whole_key};
 use crate::{Command, SoulMcp};
 
@@ -29,9 +29,9 @@ fn change(
     change: Change,
     done: impl FnOnce(Message) -> Message + Send + 'static,
 ) -> Outcome<SoulMcp> {
-    let state = Arc::clone(call.own());
+    let (state, from) = (Arc::clone(call.own()), From::now());
     Outcome::later(move |caller| {
-        let changed = as_sender(caller, |by| state.core.change(&id, change, by));
+        let changed = as_sender(caller, from, |by| state.core.change(&id, change, by));
         changed.map_err(refused)?;
         state.connection.update(&state);
         Ok(done(name(&state, &id)).into())
@@ -46,13 +46,13 @@ fn name(state: &State, id: &str) -> Message {
 }
 
 /// Hands a whole key over, once: a player copies it with a click, and the console finds it in a
-/// file, because what it shows is written into the log. `line` says what has happened.
+/// file, because what it shows is written into the log. `lines` say what has happened.
 fn hand_over(
     state: &Arc<State>,
     sender: Sender,
     client: Client,
     (id, secret): (&str, &str),
-    line: Message,
+    mut lines: Vec<Message>,
 ) -> Answer<SoulMcp> {
     let text = state.line(client, &whole_key(id, secret));
     if let Sender::Player(_) = sender {
@@ -61,14 +61,15 @@ fn hand_over(
         let copy = copy
             .click(Click::Copy(text))
             .hover(Message::new("key.copy-once"));
-        return Ok(vec![line, copy].into());
+        lines.push(copy);
+        return Ok(lines.into());
     }
     state.write_new_key(&text).map_err(|error| {
         let failed = Message::new("key.not-handed-over");
         failed.arg(error.to_string())
     })?;
     let state = Arc::clone(state);
-    let file = Message::new("key.in-file");
+    lines.push(Message::new("key.in-file"));
     Ok(act(move |_| {
         scheduler::run_on(Owner::Background, FORGET_TICKS, move |_| {
             if let Err(error) = state.forget_new_key()
@@ -78,6 +79,6 @@ fn hand_over(
             }
             Ok(())
         })?;
-        Ok(vec![line, file])
+        Ok(lines)
     }))
 }

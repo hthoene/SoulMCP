@@ -12,6 +12,9 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Each key can have limits of its own for jobs at the same time and for waiting questions (`/soulmcp key limit`), and `limits.tick-ms` says how much of a tick agents may take.
 - What is dangerous waits for a person: `/soulmcp yes`, `no` and `details`, with buttons in the game. The agent is told how long the question stays open.
 - The owner can lift every lock for a single key, on the console: `/soulmcp key unlock <key> questions`, `secrets`, `private`, `limits` or `all`. `/soulmcp key lock` puts them back, `/soulmcp key rights` shows what is lifted, and so does each line of the log. Nothing changes for keys nobody touches.
+- `/soulmcp key create <name> <level> <client> unlocked` lifts all of them from the start, for a server on which the agent may do everything.
+- Lifting locks, the level `full` and a new secret for a key that has either are refused over RCON and the control socket: only the console itself does that. The log tells such lines from those typed on the console.
+- A [guide for operators](docs/guide.md): setting up, connecting Claude Code and Codex, rights, questions, locks, and what an agent sees.
 - `/soulmcp stop` cuts off all agents, also after a restart, until `/soulmcp start`; so does a file named `STOP` in the folder of the plugin.
 - Every call is a line in `plugins/soulmcp/log/`. A key with very much to say gets short lines for the rest of the day (`log.key-mb-a-day`), so that it does not push out the others.
 - What agents have done can be taken back: `undo.list` and `undo.run` for the agent, `/soulmcp undo` for people. `[undo]` in the settings says how long and how much is kept.
