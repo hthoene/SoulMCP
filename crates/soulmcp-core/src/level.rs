@@ -93,7 +93,10 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "entities.change",
             "entities.remove",
             "entities.spawn",
+            "pages.*",
             "scoreboard.change",
+            "soulmcp.page.change.*",
+            "soulmcp.page.read.*",
             "server.restart",
             "server.set",
             "souledit.*",
@@ -103,7 +106,11 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "worlds.set",
         ],
     ),
-    ("full", None, &["*", "soulmcp.files.*", "soulmcp.world.*"]),
+    (
+        "full",
+        None,
+        &["*", "soulmcp.files.*", "soulmcp.page.*", "soulmcp.world.*"],
+    ),
 ];
 
 /// The level that may do everything, for which only the console makes keys.

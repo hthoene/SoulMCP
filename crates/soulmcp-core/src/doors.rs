@@ -246,3 +246,13 @@ pub fn find(view: &View, what: &str, group: Option<&str>) -> Value {
     }
     answer
 }
+/// What a call through a door has beside the name and the input, in words. Passed over in silence, the
+/// function would only miss it.
+pub fn misplaced(given: &Value) -> Option<String> {
+    let mut fields = given.as_object()?.keys();
+    let field = fields.find(|field| !matches!(field.as_str(), "name" | "input"))?;
+    let field = crate::hide::line(field, 80);
+    Some(format!(
+        "name and input, not {field}. What the function takes stands in input."
+    ))
+}

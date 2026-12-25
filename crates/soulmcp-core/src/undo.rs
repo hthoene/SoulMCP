@@ -285,6 +285,16 @@ impl Undos {
         Some(undo.clone())
     }
 
+    /// Writes other data into an entry whose work has just happened, such as what is only known then.
+    pub fn amend(&self, number: u64, data: Value) -> io::Result<()> {
+        let mut inner = self.inner();
+        let Some((State::Begun, undo)) = inner.all.get_mut(&number) else {
+            return Ok(());
+        };
+        undo.new.how.data = data;
+        write_private(&self.file(number), &serde_json::to_vec(undo)?)
+    }
+
     /// Notes that the work of an entry is done: from now on it can be taken back.
     pub fn has_happened(&self, number: u64) {
         self.change(number, State::Begun, State::Kept);
