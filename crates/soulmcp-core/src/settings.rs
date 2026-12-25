@@ -1,0 +1,169 @@
+//! The settings of the plugin, `config.toml`.
+
+use std::collections::BTreeMap;
+
+use soulkit::config::{Choice, List, Named, Rule, Switch, Table, Text, Value, Whole};
+use soulkit::message::Message;
+use soulkit::settings;
+use soulkit_api::tools::Class;
+
+use crate::key::Confirm;
+
+/// The word of a [`Class`].
+#[derive(Debug)]
+struct ClassWord;
+
+impl Rule for ClassWord {
+    type Value = Class;
+
+    fn read(&self, value: &Value<'_>) -> Result<Class, Message> {
+        Ok(Class::from(CLASSES.read(value)?))
+    }
+
+    fn write(&self, class: &Class) -> String {
+        format!("{:?}", class.word())
+    }
+}
+
+const CLASSES: Choice<&str> =
+    Choice(&[("read", "read"), ("change", "change"), ("danger", "danger")]);
+
+/// The words for [`Confirm`].
+pub const CONFIRMS: &[(&str, Confirm)] = &[
+    ("danger", Confirm::Danger),
+    ("all", Confirm::All),
+    ("after-foreign-text", Confirm::AfterForeignText),
+    ("never", Confirm::Never),
+];
+
+settings! {
+    /// Where SoulMCP listens. Without a key it does not listen at all.
+    pub struct Listen {
+        /// The address. Only programs on this machine reach 127.0.0.1. From another machine an SSH
+        /// tunnel is the simplest way: ssh -L 25590:127.0.0.1:25590 you@server
+        /// In a container it has to be 0.0.0.0, with allow-plain and -p 127.0.0.1:25590:25590.
+        address: String = "127.0.0.1".to_owned() => Text,
+        /// The port. Not that of the game.
+        port: u16 = 25590 => Whole(1, 65535),
+        /// Whether to listen on an address other machines reach although nothing is encrypted
+        /// then: whoever is on the way can read the keys. Right behind a proxy that encrypts, in
+        /// a private network such as WireGuard, and in a container.
+        allow_plain: bool = false => Switch,
+        /// Web pages that may call SoulMCP, such as "https://example.com". All others are refused.
+        origins: Vec<String> = Vec::new() => List(Text, 100),
+        /// Addresses of proxies in front of SoulMCP. Only from them the header X-Forwarded-For
+        /// says who an agent is.
+        trusted_proxies: Vec<String> = Vec::new() => List(Text, 100),
+        /// Connections at the same time.
+        connections: usize = 32 => Whole(1, 256),
+    }
+}
+
+settings! {
+    /// Functions for agents.
+    pub struct Functions {
+        /// Functions that no key gets, whatever its rights: ["players.list", "shop.*"].
+        off: Vec<String> = Vec::new() => List(Text, 1000),
+        /// Other classes than the functions give themselves: { "shop.price" = "read" }.
+        /// read changes nothing, change can be undone, danger asks a person first.
+        class: BTreeMap<String, Class> = BTreeMap::new() => Table(ClassWord, 1000),
+    }
+}
+
+settings! {
+    /// A set of rights keys can start with.
+    pub struct LevelSettings {
+        /// The level it builds on: none, look, moderate, build, operate, full, or one of yours.
+        based_on: String = "none".to_owned() => Text,
+        /// What it allows and denies besides: ["players.*", "-players.kick"]. The more exact entry
+        /// decides, and of two equally exact ones the one that denies.
+        rights: Vec<String> = Vec::new() => List(Text, 1000),
+    }
+}
+
+settings! {
+    /// Questions to a person before an agent does something.
+    pub struct Confirming {
+        /// What new keys ask for: "danger", "all" (changes too), "after-foreign-text" (changes too,
+        /// for half an hour after the agent has read text of strangers).
+        /// Only the console can switch the questions off, for a single key: /soulmcp key confirm.
+        default: Confirm = Confirm::Danger => Choice(&[
+            ("danger", Confirm::Danger),
+            ("all", Confirm::All),
+            ("after-foreign-text", Confirm::AfterForeignText),
+        ]),
+        /// Minutes until a question without an answer means no.
+        wait_minutes: u32 = 10 => Whole(1, 1440),
+        /// Minutes for which "always" agrees to the same function for the same key.
+        always_minutes: u32 = 60 => Whole(1, 1440),
+    }
+}
+
+settings! {
+    /// Limits for each key that has none of its own (/soulmcp key limit). 0 means no limit.
+    pub struct Limits {
+        /// Calls a minute.
+        calls_a_minute: u32 = 120 => Whole(0, 100_000),
+        /// Calls right after each other before that counts.
+        calls_in_a_row: u32 = 20 => Whole(1, 10_000),
+        /// Calls at the same time.
+        calls_at_once: u32 = 4 => Whole(0, 64),
+        /// Pictures a minute.
+        pictures_a_minute: u32 = 20 => Whole(0, 1000),
+        /// Questions to people that wait for an answer.
+        questions: u32 = 5 => Whole(1, 64),
+        /// Wrong keys from an address within a minute until it is shut out for 10 minutes.
+        /// Addresses of this machine are only slowed down.
+        wrong_keys: u32 = 10 => Whole(1, 1000),
+    }
+}
+
+settings! {
+    /// How long answers may be. Agents pay for each word and lose sight of long ones.
+    pub struct Answers {
+        /// Kilobytes an answer has at most if the agent asks for no other size.
+        size_kb: usize = 20 => Whole(1, 1000),
+    }
+}
+
+settings! {
+    /// What agents do is written into log/<day>.jsonl, refused calls too.
+    pub struct Log {
+        /// Days it is kept.
+        days: u32 = 90 => Whole(1, 3650),
+        /// Megabytes all of it takes at most. The oldest day goes first.
+        size_mb: u64 = 1000 => Whole(1, 1_000_000),
+        /// Whether the console shows it as well, for servers that collect their log elsewhere.
+        also_console: bool = false => Switch,
+    }
+}
+
+settings! {
+    /// Settings of SoulMCP. /soulmcp reload reads them again.
+    ///
+    /// An agent reads what players write: in the chat, on signs, in names. A model cannot always
+    /// tell such text from an order. Rights, questions and limits bound what can come of it, but
+    /// nobody can promise that it never falls for it. Give an agent only what its work needs.
+    pub struct Settings {
+        listen: Listen,
+        functions: Functions,
+        /// A section for each level of your own: [levels.helper].
+        levels: Named<LevelSettings>,
+        confirm: Confirming,
+        limits: Limits,
+        answers: Answers,
+        log: Log,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use soulkit::testing::check_settings;
+
+    use super::*;
+
+    #[test]
+    fn every_setting_is_described_and_admits_its_default() {
+        check_settings::<Settings>();
+    }
+}
