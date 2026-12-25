@@ -54,7 +54,8 @@ impl Own for List {
     type Output = Answer;
 
     fn tool() -> Tool {
-        let text = "What you have done here and can take back, the newest first. undo.run does it.";
+        let text = "What you have done here and can take back, the newest first. undo.run does it. \
+            Plugins that build have an undo of their own.";
         Tool::read("undo.list", text).title("Own changes")
     }
 

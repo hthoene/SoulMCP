@@ -4,6 +4,8 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- **Agents can build,** if a version of [SoulEdit](https://github.com/hthoene/SoulEdit) after 0.2.1 is on the server: look at an area, build in steps that one undo takes back, copy, paste, use schematics, and undo or repeat their own builds. What belongs to somebody in SoulGuard or SoulPlots is left out; to change it all the same, a person is asked. The levels `build` and `operate` have the functions of SoulEdit, also for keys that exist already. `/soulmcp key deny <key> souledit.*` takes them away.
+- **The worlds of a key hold for functions of plugins,** too: a function says which of its fields name a world (version 1.2 of the agreement `<plugin>:tools`), and a world the key may not touch does not exist for it.
 - `worlds.find` finds the nearest village, stronghold or other structure, or a biome, also where nobody has been, without generating anything.
 - `world.view` is a picture at an angle from one of eight sides, or as somebody sees it who stands there. `below` takes the roof off a house.
 - `world.search` finds blocks, chests and other blocks that hold something, and texts on signs, in names and books, up to 256 blocks around a place. `world.block` tells everything about one block. What players have written is marked as theirs.

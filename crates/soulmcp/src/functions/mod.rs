@@ -21,7 +21,7 @@ mod log;
 mod me;
 mod names;
 pub mod operator;
-mod places;
+pub mod places;
 mod players;
 pub mod plugins;
 mod scoreboard;

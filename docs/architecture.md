@@ -334,6 +334,7 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | `soulmcp-http` | cases of smuggling, slow clients, wrong headers; fuzzing of head, body and JSON |
 | `soulkit-api::tools` | descriptions with faults, too large, names twice; class and *restricted* always fit together; from native, WASM and Java |
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
+| `scripts/building.py` | SoulMCP with SoulEdit, SoulGuard and SoulPlots: a build in steps, preview, undo, redo, owned places left out and asked for, copies and schematics, worlds of a key, the emergency stop in the middle of a huge build |
 | `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, price, preview, refusal, question and yes, work that goes on, listed and cancelled, reload, shut out and let in |
 | `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person, also one answered in the program (`in_program`); a world deleted and brought back, also with the server killed meanwhile; players who are told, moved, sent away, banned and let in, and what is kept of the chat (`scripts/tester.py` plays them). A folder has one server at a time: two take each other's journal away, and the save at the stop fails with "No such file or directory" |
 | Conformance suite | by hand when the protocol part changes. It sends no key, so a proxy in front adds one. What asks for the suite's own example functions, prompts or resources does not apply |
@@ -373,7 +374,7 @@ flowchart LR
 | **MC17** Commands | `command.run`, the fixed commands with their functions (lag, plugins, settings, schedule, restore) | MC8, **(a)** | with (a), S2 at the earliest |
 | **MC9** First version | TLS, clients tried one by one, tasks P1 to P12 as far as possible, security review, documentation | MC5 to MC8 | S2 |
 | **MC10** Files, settings, plugins | 12.9 (S3, S4) as far as it does not need (a) | MC9 | S3, S4 |
-| **MC11** Building | functions in SoulEdit; there also shapes, several steps as one undo, and edits without a player that leave out what belongs to somebody (asked through SoulGuard and SoulPlots) | MC9 | S3 |
+| **MC11** Building (built) | functions in SoulEdit; there also shapes, several steps as one undo, and edits without a player that leave out what belongs to somebody (asked through SoulGuard and SoulPlots) | MC9 | S3 |
 | **MC12** Events, resources, prompts | warnings and errors of the log with (b) | MC9; (b) for one kind | S3 |
 | **MC13** Pictures at an angle, search, entities | | MC9 | S4 |
 | **MC14** SoulGuard, SoulPlots | one package in each repository | MC11 as a model | S5 |
