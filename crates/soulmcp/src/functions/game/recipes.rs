@@ -80,11 +80,10 @@ fn copy(raw: &Raw) -> Recipe {
     let needs = needs.iter().map(ingredient);
     let needs: Vec<_> = needs.filter(|one| !one.is_empty()).collect();
 
-    let made = raw::items::copy(raw.result)
-        .map(ItemStack::from_handle)
-        .ok();
-    let kind = made.as_ref().and_then(|made| made.kind().ok()?.name().ok());
-    let count = made.as_ref().and_then(|made| made.count().ok());
+    // The server makes a new item for each call; it is ours and goes with this value.
+    let made = ItemStack::from_handle(raw.result);
+    let kind = made.kind().ok().and_then(|kind| kind.name().ok());
+    let count = made.count().ok();
     let at = match raw.recipe_type {
         recipe_type::SHAPED | recipe_type::SHAPELESS | recipe_type::TRANSMUTE => "crafting-table",
         recipe_type::SMELTING => "smelting",
