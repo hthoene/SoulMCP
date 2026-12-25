@@ -277,12 +277,13 @@ A **change** becomes a **danger** when it is big: an edit above `confirm.blocks`
 ### 7.2 How it goes
 
 1. The agent calls `backups_restore`. It gets back: waiting for a person, number 12.
-2. SoulMCP checks first whether the call can work: what does not exist or cannot be done is refused at once, and nobody is asked. Everybody online with `soulmcp.confirm` and the console see: *Agent "helper" wants to restore the backup nightly-12-23. This restarts the server and replaces the world.* with the buttons Yes, No, Details. Details show all arguments, unshortened.
+2. SoulMCP checks first whether the call can work: what does not exist or cannot be done is refused at once, and nobody is asked. Everybody online with `soulmcp.confirm` and the console see: *Agent "helper" wants to restore the backup nightly-12-23. This restarts the server and replaces the world.* with the buttons Yes, No, Details. Details show all arguments, unshortened and in pages; only secrets are blanked.
 3. `/soulmcp yes 12` runs it. `/soulmcp no 12 [reason]` tells the agent the reason.
 4. Without an answer it ends after 10 minutes with "nobody answered".
 
-- **The yes counts for exactly these arguments**, once. It is given for what is shown, not for a name.
-- What matters is shown first, control characters and formatting of the agent are removed, so that an agent cannot dress up its request.
+- **The yes counts for exactly these arguments and for what is shown**, once. Right before it runs, the function looks again. If it would do something now that did not stand in the question, such as send away somebody else, push another world out of `undo/`, or call off another restart, nothing happens and people are asked again under a new number. If less would happen, the yes counts.
+- What matters is shown first and in our own words. What the agent has written, such as a reason, comes last on a line of its own: *The agent writes: "…"*. Quotation marks, control characters and formatting in it are removed, so that an agent cannot dress up its request.
+- After the yes the rights of the key are looked at once more, also the further ones of 6.5.
 - A person who creates a key in the game cannot confirm more than they may do themself.
 - `/soulmcp yes 12 always` allows the same function for this key for one hour (setting), not for ever.
 
@@ -327,10 +328,10 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 | Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
 | Ban, whitelist, rights, scoreboard, time, weather, game rules | the old value is put back | |
 | Restored backup | Soulshale keeps the state before it [R] | needs space and another restart |
-| Deleted world | its folder moves whole into `undo/`, and back again | as files. One that alone is larger than the limit is not deleted; the question names older ones that have to go for it |
+| Deleted world | its folder moves whole into `undo/`, and back again | as files. One that alone is larger than the limit is not deleted; the question names older ones that have to go for it, and no other ever goes |
 | **Commands, messages, kicks, restarts, functions of other plugins** | **not possible**, unless the plugin offers it | the answer and the confirmation say so |
 
-`undo.list` and `undo.run <number>` for the agent (only its own work), `/soulmcp undo [number]` for people (everybody's). The number stands in the answer of the function and in the log, and is never given twice. Whoever has lost a function cannot use its undo either.
+`undo.list` and `undo.run <number>` for the agent (only its own work), `/soulmcp undo [number]` for people (everybody's). The number stands in the answer of the function and in the log, and is never given twice. Whoever has lost a function, or the world it was used in, cannot use its undo either, nor can anybody while it is switched off in the settings. The question for an undo says what comes of it beside, such as who would have to leave.
 
 How to take something back is written down before it happens. After a crash the folder of the entry decides: if what should be kept is not there, nothing has happened. At most 1,000 changes without files are kept; they never push out a world. The limits are settings (`[undo]`).
 

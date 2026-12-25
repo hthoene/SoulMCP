@@ -8,7 +8,7 @@ use serde_json::Value;
 use soulkit_api::sdk::calls::Data;
 
 use crate::gate::now;
-use crate::told::Told;
+use crate::told::{Question, Told};
 
 /// Jobs that are kept at most.
 const MOST: usize = 64;
@@ -28,8 +28,8 @@ pub struct Asked {
     pub input: Data,
     /// The same for people.
     pub shown: Value,
-    /// What it does, or would do after a yes, in words.
-    pub text: String,
+    /// What it does, or would do after a yes.
+    pub question: Question,
 }
 
 /// How far a job is.
@@ -161,7 +161,13 @@ impl Jobs {
 
     /// Lets a job that runs wait for a person, since its function wants that. `None` as in
     /// [`ask`](Self::ask).
-    pub fn ask_first(&self, number: u64, text: String, until: Instant, most: usize) -> Option<Job> {
+    pub fn ask_first(
+        &self,
+        number: u64,
+        question: Question,
+        until: Instant,
+        most: usize,
+    ) -> Option<Job> {
         let mut inner = self.inner();
         let id = inner.all.get(&number)?.asked.id.clone();
         if inner.count(&id, |state| matches!(state, State::Waits(_))) >= most {
@@ -169,11 +175,23 @@ impl Jobs {
         }
         let job = inner.all.get_mut(&number)?;
         job.state = State::Waits(until);
-        job.asked.text = text;
+        job.asked.question = question;
         let job = job.clone();
         drop(inner);
         self.bell.notify_all();
         Some(job)
+    }
+
+    /// Asks once more about a job that a person has agreed to and that would do something else now.
+    /// It is a new job with a number of its own, so that nobody who still answers the old question
+    /// agrees to this one. `None` if there is no room.
+    pub fn ask_again(&self, number: u64, question: Question, until: Instant) -> Option<Job> {
+        let mut inner = self.inner();
+        let asked = Asked {
+            question,
+            ..inner.all.get(&number)?.asked.clone()
+        };
+        inner.add(asked, State::Waits(until))
     }
 
     /// Notes how far a job is.
@@ -373,7 +391,7 @@ mod tests {
             function: "a.b".to_owned(),
             input: Data::Int(input),
             shown: input.into(),
-            text: String::new(),
+            question: Question::default(),
         }
     }
 

@@ -2,7 +2,7 @@ use soulkit_api::tools::Tool;
 use soulkit_api::{record, words};
 use soulkit_server::sdk::{Player, Text};
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 
 use super::super::{Own, Reply, voice};
 use super::who::{self, Known, listed, names};
@@ -89,7 +89,7 @@ impl Own for Message {
         Tool::change("players.message", text).title("Send players a message")
     }
 
-    fn check(_: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(_: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let (text, _) = texts(input)?;
         let (there, _) = to_whom(input)?;
         let whom = match &input.players {
@@ -97,7 +97,8 @@ impl Own for Message {
             None => "everybody".to_owned(),
         };
         // Never a danger, however many read it: it is no more than a word in the chat.
-        Ok(Some(format!("Tell {whom}: {text}")))
+        let question = Question::from(format!("Send a message to {whom}."));
+        Ok(Some(question.with_words(&text)))
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {

@@ -2,7 +2,7 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulmcp_core::chat::Said;
 use soulmcp_core::gate::{Call, now};
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 
 use super::super::{Own, Reply, voice};
 use super::ear::chat;
@@ -38,9 +38,10 @@ impl Own for Say {
         Tool::change("chat.say", text).title("Say in the chat")
     }
 
-    fn check(_: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(_: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let text = voice::clean(&input.text, "text", MOST_LETTERS)?;
-        Ok(Some(format!("Say to everybody: {text}")))
+        let question = Question::from("Say something in the chat to everybody.");
+        Ok(Some(question.with_words(&text)))
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {

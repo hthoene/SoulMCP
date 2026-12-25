@@ -25,7 +25,7 @@ use crate::key::{Confirm, Key, hash, split};
 use crate::protocol::{Ask, Era, VERSIONS, Wish, Wrong, code, legacy, modern};
 use crate::register::{Function, Register};
 use crate::settings::Settings;
-use crate::told::{Done, Stop, Told};
+use crate::told::{Done, Question, Stop, Told};
 use crate::undo::{New, NoRoom, Undos, Whose};
 use crate::usage::{Full, Seen, Usage};
 use crate::view::View;
@@ -55,7 +55,7 @@ pub trait Runner: Send + Sync {
 
     /// Looks whether a call can work before a person is asked about it, and says what exactly would
     /// happen. `None` if the function cannot say; whoever has a preview is asked for that then.
-    fn check(&self, call: Call<'_>) -> Result<Option<String>, Stop>;
+    fn check(&self, call: Call<'_>) -> Result<Option<Question>, Stop>;
 
     /// Lets [`Gate::work`] do a job on a thread of its own.
     fn beside(&self, job: &Job) -> io::Result<()>;
@@ -92,6 +92,8 @@ pub struct Call<'a> {
     /// Whether nobody has to be asked any more: a person has agreed to exactly this call or to all
     /// of this function for a while, or the key never asks.
     pub is_confirmed: bool,
+    /// What the person has read who has agreed to exactly this call.
+    agreed: Option<&'a Question>,
     /// Whether the function shall only say what it would do. Only for one that can.
     pub is_preview: bool,
     /// Where all of it comes together.
@@ -130,6 +132,15 @@ impl Call<'_> {
         self.usage.has_read_foreign(Instant::now());
     }
 
+    /// Stops a call that a person has agreed to if it would do something now that did not stand in
+    /// their question. They are asked again then.
+    pub fn still_fits(&self, question: &Question) -> Result<(), Stop> {
+        match self.agreed {
+            Some(agreed) if question.goes_beyond(agreed) => Err(Stop::Ask(question.clone())),
+            _ => Ok(()),
+        }
+    }
+
     /// Whether a person calls it by a command, and no agent.
     pub fn is_by_person(&self) -> bool {
         self.id.is_empty()
@@ -148,17 +159,27 @@ impl Call<'_> {
     /// Writes down how to take back what the call is about to do. Nothing may have happened yet.
     /// The number stands in the log with the end of the call.
     pub fn can_undo(&self, new: New) -> Result<Kept<'_>, Stop> {
+        self.can_undo_instead(new, &[])
+    }
+
+    /// The same for something that needs the room of older entries, which go for good. Only the
+    /// `named` ones may: those that stand in the question.
+    pub fn can_undo_instead(&self, new: New, named: &[u64]) -> Result<Kept<'_>, Stop> {
         let whose = Whose {
             id: self.id,
             key: &self.view.key.name,
             function: &self.function.name,
         };
         let undos = &self.gate.undos;
-        let number = undos.begin(whose, new, now(), &self.settings().undo);
+        let number = undos.begin(whose, new, named, now(), &self.settings().undo);
         let number = number.map_err(|why| match why {
             NoRoom::TooLarge => Stop::refused(
                 "Nothing has happened: it is too large to be kept for undo.run (undo.size-mb in \
                  the settings of SoulMCP).",
+            ),
+            NoRoom::Unnamed => Stop::refused(
+                "Nothing has happened: something else would go for good now to make room for it. \
+                 Call again to see what.",
             ),
             NoRoom::Failed(error) => Stop::Failed(format!(
                 "Nothing has happened: how to take it back cannot be written down. {error}"
@@ -648,13 +669,11 @@ impl Gate {
         let asks = is_influenced || doors::asks_always(view.key.confirm, function);
         if asks && !is_preview && !usage.is_agreed(&function.name, time) {
             return match self.would(core, runner, function, &run) {
-                Ok(text) => self.ask(core, runner, function, run, text),
-                Err(stop) => refused(match stop {
-                    Stop::Ask(why) | Stop::Refused(why) => why,
-                    Stop::Failed(why) | Stop::Unclear(why) => {
-                        format!("Nothing has happened: what would happen cannot be said. {why}")
-                    }
-                }),
+                Ok(question) => self.ask(core, runner, function, &run, question),
+                Err(stop @ (Stop::Ask(_) | Stop::Refused(_))) => refused(stop.why()),
+                Err(Stop::Failed(why) | Stop::Unclear(why)) => refused(format!(
+                    "Nothing has happened: what would happen cannot be said. {why}"
+                )),
             };
         }
         if tool.long && !is_preview {
@@ -662,7 +681,7 @@ impl Gate {
                 .start(core, runner, function, run)
                 .unwrap_or_else(refused);
         }
-        self.run(core, runner, function, run)
+        self.run(core, runner, function, &run)
     }
 
     /// What a function gets.
@@ -675,15 +694,17 @@ impl Gate {
         is_preview: bool,
         undo: &'a Cell<Option<u64>>,
     ) -> Call<'a> {
-        let is_agreed = || run.usage.is_agreed(&function.name, Instant::now());
+        let is_agreed = run.view.key.confirm == Confirm::Never
+            || run.usage.is_agreed(&function.name, Instant::now());
+        // Whoever agrees to all of a function for a while agrees to whatever it does then.
+        let job = run.job.filter(|_| run.person.is_some() && !is_agreed);
         Call {
             view: run.view,
             id: &run.visitor.id,
             function,
             input: run.input.clone(),
-            is_confirmed: run.person.is_some()
-                || run.view.key.confirm == Confirm::Never
-                || is_agreed(),
+            is_confirmed: run.person.is_some() || is_agreed,
+            agreed: job.map(|job| &job.asked.question),
             is_preview,
             gate: self,
             core,
@@ -703,24 +724,24 @@ impl Gate {
         runner: &dyn Runner,
         function: &Function,
         run: &Run<'_>,
-    ) -> Result<String, Stop> {
+    ) -> Result<Question, Stop> {
         let tool = &function.tool;
         let title = tool.title.as_deref().unwrap_or(&function.name);
         let undo = Cell::new(None);
         let call = |is_preview| self.handed(core, runner, function, run, is_preview, &undo);
-        let text = match safely(|| runner.check(call(false))) {
+        let question = match safely(|| runner.check(call(false))) {
             Ok(None) if tool.preview => {
                 if tool.foreign {
                     run.usage.has_read_foreign(Instant::now());
                 }
                 let done = safely(|| runner.run(call(true)));
-                done.map(|done| Some(format!("{title}: {}", in_words(&done.data))))
+                done.map(|done| Some(format!("{title}: {}", in_words(&done.data)).into()))
             }
             checked => checked,
         };
-        match text {
-            Ok(text) => Ok(text.unwrap_or_else(|| title.to_owned())),
-            Err(Stop::Ask(text)) => Ok(text),
+        match question {
+            Ok(question) => Ok(question.unwrap_or_else(|| title.into())),
+            Err(Stop::Ask(question)) => Ok(question),
             Err(stop) => Err(stop),
         }
     }
@@ -731,19 +752,18 @@ impl Gate {
         core: &Core,
         runner: &dyn Runner,
         function: &Function,
-        run: Run<'_>,
-        text: String,
+        run: &Run<'_>,
+        question: Question,
     ) -> Told {
         let settings = core.settings.get();
-        let minutes = u64::from(settings.confirm.wait_minutes);
-        let until = Instant::now() + Duration::from_secs(60 * minutes);
+        let until = until(&settings);
         let asked = Asked {
             id: run.visitor.id.clone(),
             key: run.view.key.name.clone(),
             function: function.name.clone(),
-            input: run.input,
+            input: run.input.clone(),
             shown: run.shown.clone(),
-            text,
+            question,
         };
         let own = run.view.key.limits.questions;
         let most = match own.unwrap_or(settings.limits.questions) {
@@ -752,7 +772,7 @@ impl Gate {
         };
         let asks = match run.job {
             Some(job) => {
-                let job = self.jobs.ask_first(job.number, asked.text, until, most);
+                let job = self.jobs.ask_first(job.number, asked.question, until, most);
                 job.map(|job| (job, true))
             }
             None => self.jobs.ask(asked, until, most),
@@ -763,16 +783,65 @@ impl Gate {
             ));
         };
         if is_new {
-            let line = Line {
-                input: Some(run.shown),
-                job: Some(job.number),
-                about: Some(&job.asked.text),
-                ..line(What::Asks, run.view, run.visitor, &function.name)
-            };
-            let _ = self.write(core, runner, &line);
-            runner.asked(&job);
+            self.tell_people(core, runner, run, &job);
         }
         work::waits(function, &job)
+    }
+
+    /// Asks once more about what a person has agreed to, since it would do something else now.
+    fn ask_again(
+        &self,
+        core: &Core,
+        runner: &dyn Runner,
+        function: &Function,
+        run: &Run<'_>,
+        question: Question,
+    ) -> Told {
+        let question = Question {
+            text: format!(
+                "Something has changed since the last yes. {}",
+                question.text
+            ),
+            ..question
+        };
+        let until = until(&core.settings.get());
+        let number = run.job.map(|job| job.number).unwrap_or_default();
+        let asked = self.jobs.ask_again(number, question, until);
+        let why = match &asked {
+            Some(job) => {
+                self.tell_people(core, runner, run, job);
+                format!(
+                    "A person has agreed, but it would do something else now than they have read, \
+                     so nothing has happened. They are asked again as job {}: wait for that one \
+                     with jobs_wait.",
+                    job.number
+                )
+            }
+            None => "A person has agreed, but it would do something else now than they have read, \
+                     so nothing has happened. Call again."
+                .to_owned(),
+        };
+        let line = Line {
+            job: Some(number),
+            person: run.person,
+            why: Some(&why),
+            ..line(What::Refused, run.view, run.visitor, &function.name)
+        };
+        let _ = self.write(core, runner, &line);
+        Told::error(why)
+    }
+
+    /// Writes a question down and shows it to those who may answer it.
+    fn tell_people(&self, core: &Core, runner: &dyn Runner, run: &Run<'_>, job: &Job) {
+        let about = job.asked.question.to_string();
+        let line = Line {
+            input: Some(run.shown),
+            job: Some(job.number),
+            about: Some(&about),
+            ..line(What::Asks, run.view, run.visitor, &job.asked.function)
+        };
+        let _ = self.write(core, runner, &line);
+        runner.asked(job);
     }
 
     /// Runs a function of ours for a person who has typed a command. Everything is allowed: the
@@ -805,16 +874,17 @@ impl Gate {
             person: None,
             is_gone: &|| false,
         };
-        self.run(core, runner, function, run)
+        self.run(core, runner, function, &run)
     }
 
     /// Runs a function and writes down what became of it.
-    fn run(&self, core: &Core, runner: &dyn Runner, function: &Function, run: Run<'_>) -> Told {
+    fn run(&self, core: &Core, runner: &dyn Runner, function: &Function, run: &Run<'_>) -> Told {
         let settings = core.settings.get();
+        let about = run.job.map(|job| job.asked.question.to_string());
         let line = |what| Line {
             input: Some(run.shown),
             job: run.job.map(|job| job.number),
-            about: run.job.map(|job| job.asked.text.as_str()),
+            about: about.as_deref(),
             person: run.person,
             ..line(what, run.view, run.visitor, &function.name)
         };
@@ -828,7 +898,7 @@ impl Gate {
         }
         let start = Instant::now();
         let undo = Cell::new(None);
-        let call = self.handed(core, runner, function, &run, run.is_preview, &undo);
+        let call = self.handed(core, runner, function, run, run.is_preview, &undo);
         let ran = safely(|| runner.run(call));
         if function.tool.foreign {
             run.usage.has_read_foreign(Instant::now());
@@ -838,13 +908,16 @@ impl Gate {
                 let told = Told::done(done, settings.answers.size_kb * 1000);
                 (What::Done, None, told)
             }
-            Err(Stop::Ask(text)) if run.person.is_none() => {
-                return self.ask(core, runner, function, run, text);
-            }
-            Err(Stop::Ask(why)) => {
-                let why = format!("It asks again although a person has agreed: {why}");
-                (What::Failed, Some(why.clone()), Told::error(why))
-            }
+            Err(Stop::Ask(question)) => match run.job.filter(|_| run.person.is_some()) {
+                None => return self.ask(core, runner, function, run, question),
+                Some(job) if question.goes_beyond(&job.asked.question) => {
+                    return self.ask_again(core, runner, function, run, question);
+                }
+                Some(_) => {
+                    let why = format!("It asks again although a person has agreed: {question}");
+                    (What::Failed, Some(why.clone()), Told::error(why))
+                }
+            },
             Err(Stop::Refused(why)) => (What::Refused, Some(why.clone()), Told::error(why)),
             Err(Stop::Failed(why)) => {
                 // The next start tells it to the agent.
@@ -930,6 +1003,11 @@ impl Gate {
         }
         Ok(())
     }
+}
+
+/// When a question that is asked now means no.
+fn until(settings: &Settings) -> Instant {
+    Instant::now() + Duration::from_secs(60 * u64::from(settings.confirm.wait_minutes))
 }
 
 /// Runs what a function does. If it breaks, that is its answer.

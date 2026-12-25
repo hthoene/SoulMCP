@@ -13,7 +13,7 @@ mod world;
 
 use serde_json::Value;
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::Undo;
 
 use super::Entry;
@@ -29,6 +29,9 @@ pub const GROUP: &[Entry] = &[Entry::of::<list::List>(), Entry::of::<run::Run>()
 struct Way {
     /// Its name in the files of the entries.
     kind: &'static str,
+    /// Looks whether the key may do that now, and says what comes of it beside the end of what was
+    /// done, such as who has to leave.
+    check: fn(call: &Call<'_>, data: &Value) -> Result<Option<Question>, Stop>,
     /// Takes it back, or changes nothing. `data` is what the entry has kept for it. The answer is
     /// what the agent should know of the way back, if anything.
     back: fn(call: &Call<'_>, undo: &Undo, data: &Value) -> Result<Option<String>, Stop>,

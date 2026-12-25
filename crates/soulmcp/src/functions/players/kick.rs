@@ -1,4 +1,3 @@
-use std::fmt::Write as _;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -6,12 +5,12 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulkit_server::sdk::{Player, Text};
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 
 use super::super::{Own, Reply, voice};
 use super::access::is_online;
 use super::ban::MOST_REASON;
-use super::who::{self, listed, names};
+use super::who::{self, ids, listed, names};
 
 /// How long the server may take until they are gone.
 const LEAVING: Duration = Duration::from_secs(3);
@@ -50,14 +49,13 @@ impl Own for Kick {
         Tool::change("players.kick", text).title("Kick players")
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let (there, _) = who::in_game(&input.players)?;
-        let mut text = format!("Kick {}", listed(&names(&there)));
+        let mut question = Question::from(format!("Kick {}.", listed(&names(&there))));
         if let Some(reason) = &input.reason {
-            let reason = voice::clean(reason, "reason", MOST_REASON)?;
-            let _ = write!(text, ", because of: {reason}");
+            question = question.with_words(&voice::clean(reason, "reason", MOST_REASON)?);
         }
-        who::question(call, there.len(), text)
+        who::question(call, ids(&there), question)
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {

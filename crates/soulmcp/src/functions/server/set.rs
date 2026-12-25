@@ -7,7 +7,7 @@ use soulkit_server::sdk::abi::worlds::distance_limits;
 use soulkit_server::sdk::{Text, World, raw, server};
 use soulmcp_core::gate::Call;
 use soulmcp_core::hide::is_invisible;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::New;
 
 use super::super::places::{find, seen};
@@ -22,6 +22,7 @@ const MOST_PLAYERS: u32 = 100_000;
 /// Blocks around the spawn.
 const MOST_BLOCKS: u32 = 10_000;
 const MOST_SECONDS: u32 = 1_000_000;
+const MESSAGE: &str = "message";
 
 record! {
     /// What to change. What is missing stays as it is.
@@ -205,7 +206,7 @@ impl Plan {
         let mut all = Vec::new();
         if let Some(message) = &self.message {
             let before = words(message.before.as_str());
-            all.push(changed("message", Some(before), message.given.clone()));
+            all.push(changed(MESSAGE, Some(before), message.given.clone()));
         }
         if let Some((before, now)) = self.players {
             all.push(changed(
@@ -316,10 +317,12 @@ impl Plan {
     }
 }
 
+/// The changes in our own words, so without the message.
 fn in_words(changes: &[Changed]) -> String {
     let changes = changes
         .iter()
         .map(|Changed { what, before, now }| match before {
+            _ if what == MESSAGE => "the message of the day".to_owned(),
             Some(before) => format!("{what} from {before} to {now}"),
             None => format!("{what} to {now}"),
         });
@@ -357,7 +360,7 @@ impl Own for Set {
             .undo()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let is_empty = input.message.is_none()
             && input.most_players.is_none()
             && input.view_distance.is_none()
@@ -367,12 +370,16 @@ impl Own for Set {
         if is_empty {
             return Err(Stop::refused("Say what to change."));
         }
-        let changes = Plan::new(call, input)?.changes();
-        Ok(Some(if changes.is_empty() {
-            "Change nothing: the server is so already.".to_owned()
-        } else {
-            format!("Change until the next restart: {}", in_words(&changes))
-        }))
+        let plan = Plan::new(call, input)?;
+        let changes = plan.changes();
+        if changes.is_empty() {
+            return Ok(Some("Change nothing: the server is so already.".into()));
+        }
+        let text = format!("Change until the next restart: {}.", in_words(&changes));
+        let words = plan.message.map(|message| message.given);
+        Ok(Some(
+            Question::from(text).with_words(&words.unwrap_or_default()),
+        ))
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {

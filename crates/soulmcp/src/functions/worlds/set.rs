@@ -7,7 +7,7 @@ use soulkit_server::sdk::{
     BlockPos, ErrorCode, Location, Vec3, World, WorldMut, registry_entries, server_rule,
 };
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::New;
 
 use super::super::places::{at, find, is_loaded, seen};
@@ -103,7 +103,7 @@ impl Own for Set {
             .undo()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let (world, name) = find(call, input.world.as_deref())?;
         fits(world, input)?;
         let is_shared = !shared_names(input).is_empty() && is_limited(call) && shares(world);
@@ -114,7 +114,8 @@ impl Own for Set {
         }
         let mut wanted = input.clone();
         wanted.world = None;
-        Ok(Some(format!("Change the world {name}: {}", said(wanted))))
+        let text = format!("Change the world {name}: {}.", said(wanted));
+        Ok(Some(text.into()))
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
@@ -137,7 +138,7 @@ impl Own for Set {
             // Some of it may be done already.
             return Err(match apply(call, world, &before) {
                 Ok(()) => why,
-                Err(again) => Stop::Unclear(format!("{} And: {}", words(why), words(again))),
+                Err(again) => Stop::Unclear(format!("{} And: {}", why.why(), again.why())),
             });
         }
         let undo = Some(kept.has_happened());
@@ -166,11 +167,6 @@ impl Own for Set {
         };
         Ok(answer.into())
     }
-}
-
-fn words(stop: Stop) -> String {
-    let (Stop::Refused(why) | Stop::Failed(why) | Stop::Unclear(why) | Stop::Ask(why)) = stop;
-    why
 }
 
 /// The changes as a person reads them.

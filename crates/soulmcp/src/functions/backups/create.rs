@@ -5,7 +5,7 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulkit_server::sdk::{raw, server_rule};
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 
 use super::super::operator::{Backup, State, backup, backups, wait};
 use super::super::places::seen;
@@ -51,9 +51,9 @@ impl Own for Create {
             .long()
     }
 
-    fn check(_: &Call<'_>, (): &()) -> Result<Option<String>, Stop> {
+    fn check(_: &Call<'_>, (): &()) -> Result<Option<Question>, Stop> {
         let text = "Make a backup of all worlds, without plugins and settings.";
-        Ok(Some(text.to_owned()))
+        Ok(Some(text.into()))
     }
 
     fn run(call: &Call<'_>, (): ()) -> Result<Reply<Answer>, Stop> {

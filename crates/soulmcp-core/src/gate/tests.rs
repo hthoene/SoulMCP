@@ -32,6 +32,17 @@ struct Echo {
     /// Long work ends when this is set, or when it shall not go on.
     is_over: AtomicBool,
     log: Mutex<Vec<String>>,
+    /// Who has to leave if number 8 is destroyed.
+    leaving: Mutex<Vec<&'static str>>,
+}
+
+impl Echo {
+    fn eight(&self) -> Question {
+        let leaving = self.leaving.lock().unwrap();
+        let facts = leaving.iter().map(|&who| who.to_owned());
+        Question::from(format!("Destroy 8. Has to leave: {}.", leaving.join(", ")))
+            .with_facts(facts)
+    }
 }
 
 impl Runner for Echo {
@@ -39,6 +50,10 @@ impl Runner for Echo {
         match call.function.name.as_str() {
             "sample.asks" if !call.is_confirmed => Err(Stop::Ask("The place is Anna's.".into())),
             "sample.breaks" => panic!("on purpose"),
+            "sample.destroys" if call.input == data!({ "number": 8 }) => {
+                call.still_fits(&self.eight())?;
+                Ok(json!({ "number": 8 }).into())
+            }
             "sample.digs" => {
                 call.is_at(Some(0.5), "half way down");
                 while !self.is_over.load(Ordering::Acquire) {
@@ -71,13 +86,14 @@ impl Runner for Echo {
         }
     }
 
-    fn check(&self, call: Call<'_>) -> Result<Option<String>, Stop> {
+    fn check(&self, call: Call<'_>) -> Result<Option<Question>, Stop> {
         let Data::Fields(fields) = &call.input else {
             return Ok(None);
         };
         match (call.function.name.as_str(), fields.get("number")) {
             ("sample.destroys", Some(Data::Int(0))) => Err(Stop::refused("There is no 0.")),
-            ("sample.destroys", Some(Data::Int(9))) => Ok(Some("Destroy 9 of 10.".to_owned())),
+            ("sample.destroys", Some(Data::Int(8))) => Ok(Some(self.eight())),
+            ("sample.destroys", Some(Data::Int(9))) => Ok(Some("Destroy 9 of 10.".into())),
             _ => Ok(None),
         }
     }
@@ -425,7 +441,7 @@ fn a_person_agrees_to_exactly_what_was_asked() {
     let answer = server.call("sample_asks", &json!({ "number": 7 }));
     assert_eq!(answer["result"]["isError"], true);
     let job = gate.jobs.take(3, Instant::now()).unwrap();
-    assert_eq!(job.asked.text, "The place is Anna's.");
+    assert_eq!(job.asked.question, "The place is Anna's.".into());
     gate.work(core, runner, &job, Some("Anna"));
     assert_eq!(ended(3)["answer"], json!({ "number": 7 }));
 
@@ -440,6 +456,56 @@ fn a_person_agrees_to_exactly_what_was_asked() {
             .unwrap()
             .contains("may not do this any more")
     );
+}
+
+impl Server {
+    /// Somebody agrees to a question.
+    fn yes(&self, number: u64) -> Far {
+        let job = self.gate.jobs.take(number, Instant::now()).unwrap();
+        self.gate.work(&self.core, &self.runner, &job, Some("Anna"));
+        Far::of(&self.gate.jobs.get(number).unwrap())
+    }
+}
+
+#[test]
+fn a_yes_counts_only_for_what_was_read() {
+    let server = server("facts");
+    let leave = |who: &[&'static str]| *server.runner.leaving.lock().unwrap() = who.to_vec();
+    leave(&["Ben"]);
+    let ask = || server.says("sample_destroys", &json!({ "number": 8 }));
+    assert!(ask().contains("Has to leave: Ben."));
+    leave(&["Ben", "Cem"]);
+    let end = server.yes(1);
+    assert_eq!(end.state, "not done");
+    assert!(end.why.unwrap().contains("asked again as job 2"));
+    let again = server.gate.jobs.get(2).unwrap().asked.question.text;
+    assert!(again.starts_with("Something has changed") && again.contains("Ben, Cem"));
+    assert_eq!(*server.runner.asked.lock().unwrap(), [1, 2]);
+    // If less happens than they have read, their yes counts.
+    leave(&["Cem"]);
+    assert_eq!(server.yes(2).state, "done");
+    // Whoever agrees to all of it for a while is not asked again.
+    ask();
+    leave(&["Dan"]);
+    let until = Instant::now() + KEEP_ALIVE;
+    server.usage().agree("sample.destroys", until);
+    assert_eq!(server.yes(3).state, "done");
+}
+
+#[test]
+fn a_right_that_was_lost_before_the_yes_is_missed() {
+    let server = server("lost");
+    let tool = Tool::danger("sample.secret", "Private.").private();
+    server.core.offer(vec![Source {
+        tools: vec![tool.of::<Input, Input>()],
+        ..Source::default()
+    }]);
+    let right = |text: &str| server.change(Change::Right(Entry::parse(text).unwrap()));
+    right("soulmcp.see.private");
+    server.call("sample_secret", &json!({ "number": 5 }));
+    right("-soulmcp.see.private");
+    let end = server.yes(1);
+    assert!(end.answer.is_none() && end.why.unwrap().contains("may not do this any more"));
 }
 
 #[test]
@@ -567,7 +633,7 @@ fn what_was_cut_off_is_told_after_the_next_start() {
     let (view, visitor) = (server.core.view(&server.id).unwrap(), server.visitor());
     let begins = Line {
         what: What::Begins,
-        about: Some(&job.asked.text),
+        about: Some(&job.asked.question.text),
         job: Some(1),
         ..line(What::Begins, &view, &visitor, "sample.digs")
     };
