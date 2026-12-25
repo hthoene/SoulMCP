@@ -13,6 +13,7 @@
 //! | [`doors`] | how an agent sees its functions, and finds others |
 //! | [`usage`], [`guard`], [`net`] | limits, wrong keys, addresses |
 //! | [`jobs`], [`journal`], [`told`] | questions to people, the log, what an agent is told |
+//! | [`undo`] | what can be taken back |
 //! | [`settings`] | the settings of the plugin |
 
 #![forbid(unsafe_code)]
@@ -34,6 +35,7 @@ pub mod rights;
 pub mod settings;
 pub mod time;
 pub mod told;
+pub mod undo;
 pub mod usage;
 pub mod view;
 

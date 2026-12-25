@@ -156,6 +156,20 @@ settings! {
     }
 }
 
+settings! {
+    /// What agents have done is kept so that it can be taken back, with undo.run by the agent or
+    /// /soulmcp undo by a person. A deleted world is kept whole, in undo/.
+    pub struct Undoing {
+        /// Days it is kept.
+        days: u32 = 30 => Whole(1, 3650),
+        /// Megabytes that deleted worlds and other files take at most. The oldest go first, and the
+        /// question to a person names them. What alone is larger is not deleted at all.
+        size_mb: u64 = 20_000 => Whole(1, 100_000_000),
+        /// Changes without files that are kept, such as the time of a world.
+        entries: usize = 1000 => Whole(1, 10_000),
+    }
+}
+
 message_settings! {
     pub struct Messages for "SoulMCP" {}
 }
@@ -180,6 +194,7 @@ settings! {
         limits: Limits,
         answers: Answers,
         log: Log,
+        undo: Undoing,
         messages: Messages,
         colors: Colors,
     }

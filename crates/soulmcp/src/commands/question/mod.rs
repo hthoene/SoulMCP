@@ -77,7 +77,7 @@ pub fn asked(job: &Job) -> Vec<Message> {
 }
 
 /// Without what could dress up a line: no control characters, no invisible ones.
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     let is_shown = |c: &char| {
         let is_hidden = matches!(*c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
@@ -87,7 +87,7 @@ fn plain(text: &str) -> String {
 }
 
 /// Who answers, for the log and the agent.
-fn person(call: &Call<'_, SoulMcp>) -> String {
+pub fn person(call: &Call<'_, SoulMcp>) -> String {
     match call.sender() {
         Sender::Player(id) => {
             let name = call.caller().player_name(id);

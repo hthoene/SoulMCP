@@ -1,11 +1,12 @@
 //! What every request goes through: who may come in, what the agent wants, whether this key may do
 //! it now, whether a person has to agree, and what is written down of it.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io;
 use std::net::IpAddr;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -22,8 +23,10 @@ use crate::jobs::{Asked, Job, Jobs, State};
 use crate::journal::{Journal, Line, What, shown};
 use crate::key::{Confirm, Key, hash, split};
 use crate::protocol::{Ask, Era, VERSIONS, Wish, Wrong, code, legacy, modern};
-use crate::register::Function;
+use crate::register::{Function, Register};
+use crate::settings::Settings;
 use crate::told::{Done, Stop, Told};
+use crate::undo::{New, NoRoom, Undos, Whose};
 use crate::usage::{Full, Seen, Usage};
 use crate::view::View;
 
@@ -89,6 +92,8 @@ pub struct Call<'a> {
     core: &'a Core,
     usage: &'a Usage,
     is_gone: &'a dyn Fn() -> bool,
+    /// The number of its undo.
+    undo: &'a Cell<Option<u64>>,
 }
 
 impl std::fmt::Debug for Call<'_> {
@@ -120,11 +125,97 @@ impl Call<'_> {
         taken.map_err(|full| Stop::Refused(too_much(full)))
     }
 
+    /// Whether a person calls it by a command, and no agent.
+    pub fn is_by_person(&self) -> bool {
+        self.id.is_empty()
+    }
+
+    /// The number with which it is taken back, once there is one.
+    pub fn undo(&self) -> Option<u64> {
+        self.undo.get()
+    }
+
+    /// The settings.
+    pub fn settings(&self) -> Arc<Settings> {
+        self.core.settings.get()
+    }
+
+    /// Writes down how to take back what the call is about to do. Nothing may have happened yet.
+    /// The number stands in the log with the end of the call.
+    pub fn can_undo(&self, new: New) -> Result<Kept<'_>, Stop> {
+        let whose = Whose {
+            id: self.id,
+            key: &self.view.key.name,
+            function: &self.function.name,
+        };
+        let undos = &self.gate.undos;
+        let number = undos.begin(whose, new, now(), &self.settings().undo);
+        let number = number.map_err(|why| match why {
+            NoRoom::TooLarge => Stop::refused(
+                "Nothing has happened: it is too large to be kept for undo.run (undo.size-mb in \
+                 the settings of SoulMCP).",
+            ),
+            NoRoom::Failed(error) => Stop::Failed(format!(
+                "Nothing has happened: how to take it back cannot be written down. {error}"
+            )),
+        })?;
+        Ok(Kept {
+            undos,
+            number,
+            noted: self.undo,
+        })
+    }
+
+    /// The same call for another function of ours, such as the one that puts old values back.
+    pub fn of<'b>(&'b self, function: &'b Function, input: Data) -> Call<'b> {
+        Call {
+            function,
+            input,
+            ..*self
+        }
+    }
+
+    /// All functions there are, whether the key has them or not.
+    pub fn register(&self) -> Arc<Register> {
+        self.core.register()
+    }
+
     /// Waits until a job of this key has ended, at most so long, and answers how far it is.
     pub fn wait_job(&self, number: u64, time: Duration) -> Option<Far> {
         let wanted = || self.is_wanted();
         let job = self.gate.jobs.wait(number, self.id, time, &wanted)?;
         Some(Far::of(&job))
+    }
+}
+
+/// How to take something back, written down before it happens. When this is dropped without
+/// [`has_happened`](Self::has_happened), nothing has happened, and it is forgotten.
+#[derive(Debug)]
+pub struct Kept<'a> {
+    undos: &'a Undos,
+    /// Its number.
+    pub number: u64,
+    noted: &'a Cell<Option<u64>>,
+}
+
+impl Kept<'_> {
+    /// The folder for what is kept.
+    pub fn folder(&self) -> PathBuf {
+        self.undos.folder(self.number)
+    }
+
+    /// Notes that it has happened, and answers the number with which it is taken back.
+    pub fn has_happened(self) -> u64 {
+        self.undos.has_happened(self.number);
+        self.noted.set(Some(self.number));
+        self.number
+    }
+}
+
+impl Drop for Kept<'_> {
+    fn drop(&mut self) {
+        // What has happened is not touched by this.
+        self.undos.has_not_happened(self.number);
     }
 }
 
@@ -163,6 +254,8 @@ pub struct Gate {
     pub jobs: Jobs,
     /// The log.
     pub journal: Journal,
+    /// What can be taken back.
+    pub undos: Undos,
     guard: Guard,
     usages: Mutex<BTreeMap<String, Arc<Usage>>>,
     ours: Value,
@@ -194,6 +287,7 @@ impl Gate {
         Self {
             jobs: Jobs::default(),
             journal: Journal::new(folder),
+            undos: Undos::open(folder),
             guard: Guard::default(),
             usages: Mutex::default(),
             ours: json!({ "name": "soulmcp", "title": "SoulMCP", "version": version }),
@@ -567,6 +661,7 @@ impl Gate {
         function: &'a Function,
         run: &Run<'a>,
         is_preview: bool,
+        undo: &'a Cell<Option<u64>>,
     ) -> Call<'a> {
         let is_agreed = || run.usage.is_agreed(&function.name, Instant::now());
         Call {
@@ -582,6 +677,7 @@ impl Gate {
             core,
             usage: run.usage,
             is_gone: run.is_gone,
+            undo,
         }
     }
 
@@ -596,7 +692,8 @@ impl Gate {
     ) -> Result<String, Stop> {
         let tool = &function.tool;
         let title = tool.title.as_deref().unwrap_or(&function.name);
-        let call = |is_preview| self.handed(core, function, run, is_preview);
+        let undo = Cell::new(None);
+        let call = |is_preview| self.handed(core, function, run, is_preview, &undo);
         let text = match safely(|| runner.check(call(false))) {
             Ok(None) if tool.preview => {
                 if tool.foreign {
@@ -656,6 +753,38 @@ impl Gate {
         }
     }
 
+    /// Runs a function of ours for a person who has typed a command. Everything is allowed: the
+    /// right for the command decides.
+    pub fn for_person(
+        &self,
+        core: &Core,
+        runner: &dyn Runner,
+        name: &str,
+        input: Data,
+        person: &str,
+    ) -> Told {
+        let view = core.view_of_person(person);
+        let Some(function) = view.function(name) else {
+            return Told::error("There is no such function.");
+        };
+        let visitor = Visitor {
+            id: String::new(),
+            from: IpAddr::from([0, 0, 0, 0]),
+        };
+        let shown = shown(&data::from_data(input.clone()), "");
+        let run = Run {
+            view: &view,
+            visitor: &visitor,
+            usage: &Usage::default(),
+            input,
+            shown: &shown,
+            is_preview: false,
+            agreed: None,
+            is_gone: &|| false,
+        };
+        self.run(core, runner, function, run)
+    }
+
     /// Runs a function and writes down what became of it.
     fn run(&self, core: &Core, runner: &dyn Runner, function: &Function, run: Run<'_>) -> Told {
         let settings = core.settings.get();
@@ -674,7 +803,8 @@ impl Gate {
             ));
         }
         let start = Instant::now();
-        let call = self.handed(core, function, &run, run.is_preview);
+        let undo = Cell::new(None);
+        let call = self.handed(core, function, &run, run.is_preview, &undo);
         let ran = safely(|| runner.run(call));
         if function.tool.foreign {
             run.usage.has_read_foreign(Instant::now());
@@ -702,6 +832,7 @@ impl Gate {
         };
         let line = Line {
             ms: Some(start.elapsed().as_millis()),
+            undo: undo.get(),
             why: why.as_deref(),
             ..line(what)
         };
@@ -771,6 +902,7 @@ impl Gate {
             function: &job.asked.function,
             input: None,
             question: Some(job.number),
+            undo: None,
             person,
             ms: None,
             why: (!why.is_empty()).then_some(why),
@@ -863,6 +995,7 @@ fn line<'a>(what: What, view: &'a View, visitor: &'a Visitor, function: &'a str)
         function,
         input: None,
         question: None,
+        undo: None,
         person: None,
         ms: None,
         why: None,

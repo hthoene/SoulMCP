@@ -178,8 +178,8 @@ Nobody wants to tick a hundred boxes. A key starts with a level and then gets mo
 | Level | May | May not |
 |---|---|---|
 | `look` | read the state, performance, players, worlds, blocks, map pictures, plugins, log (without addresses) | change anything, files, secrets |
-| `moderate` | `look`, and chat, messages, kick, ban, whitelist, teleport, look into inventories | build, settings, commands |
-| `build` | `look`, and SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
+| `moderate` | `look`, and taking back its own work, chat, messages, kick, ban, whitelist, teleport, look into inventories | build, settings, commands |
+| `build` | `look`, and taking back its own work, SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
 | `operate` | `moderate` and `build`, and settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name | files, free commands, rights of players, installing plugins |
 | `full` | every function, also those that plugins add later | what is fixed in section 7.3; private data and free commands, until each is switched on |
 | `none` | only what concerns the key itself (`me`, `jobs.wait`); the rights are given one by one | |
@@ -277,7 +277,7 @@ A **change** becomes a **danger** when it is big: an edit above `confirm.blocks`
 ### 7.2 How it goes
 
 1. The agent calls `backups_restore`. It gets back: waiting for a person, number 12.
-2. Everybody online with `soulmcp.confirm` and the console see: *Agent "helper" wants to restore the backup nightly-12-23. This restarts the server and replaces the world.* with the buttons Yes, No, Details. Details show all arguments, unshortened.
+2. SoulMCP checks first whether the call can work: what does not exist or cannot be done is refused at once, and nobody is asked. Everybody online with `soulmcp.confirm` and the console see: *Agent "helper" wants to restore the backup nightly-12-23. This restarts the server and replaces the world.* with the buttons Yes, No, Details. Details show all arguments, unshortened.
 3. `/soulmcp yes 12` runs it. `/soulmcp no 12 [reason]` tells the agent the reason.
 4. Without an answer it ends after 10 minutes with "nobody answered".
 
@@ -323,14 +323,16 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 | What | How | Limit |
 |---|---|---|
 | Blocks through SoulEdit | SoulEdit keeps the edit for the calling plugin [R]; for a build on behalf of a player also their `//undo` | as long as SoulEdit keeps it |
-| Files, settings | the old version is kept in `undo/`, 30 days, 500 MB | |
-| Inventories, player values | the old values in the log entry | only if the player has not changed them since; otherwise it asks |
+| Files, settings | the old version is kept in `undo/` | 30 days, 20 GB together with deleted worlds; the oldest go first |
+| Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
 | Ban, whitelist, rights, scoreboard, time, weather, game rules | the old value is put back | |
 | Restored backup | Soulshale keeps the state before it [R] | needs space and another restart |
-| Deleted world | a backup is made before (setting, default on) | needs space |
+| Deleted world | its folder moves whole into `undo/`, and back again | as files. One that alone is larger than the limit is not deleted; the question names older ones that have to go for it |
 | **Commands, messages, kicks, restarts, functions of other plugins** | **not possible**, unless the plugin offers it | the answer and the confirmation say so |
 
-`undo.last` and `undo.run <number>` for the agent (only its own work), `/soulmcp undo <number>` for people (everybody's).
+`undo.list` and `undo.run <number>` for the agent (only its own work), `/soulmcp undo [number]` for people (everybody's). The number stands in the answer of the function and in the log, and is never given twice. Whoever has lost a function cannot use its undo either.
+
+How to take something back is written down before it happens. After a crash the folder of the entry decides: if what should be kept is not there, nothing has happened. At most 1,000 changes without files are kept; they never push out a world. The limits are settings (`[undo]`).
 
 ### 8.3 Emergency stop
 
@@ -743,12 +745,13 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 | `[messages]`, `[colors]` | the common entries of all our plugins (SoulKit, docs/chat-design.md) |
 | `[levels.<name>]` | `based-on`, `rights` |
 | `[commands]` | `free` (false), `nested` (the commands that run others) |
-| `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `commands`, `backup-before` (true) |
+| `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `commands` |
 | `[limits]` | section 8.4 |
 | `[answers]` | `size-kb` (20), `most-kb` (60) |
 | `[private]` | `hide-names` (patterns for secret names), `chat-lines` (2000) |
 | `[files]` | `roots` ([]), `never` (further patterns) |
 | `[log]` | `days` (90), `size-mb` (1000), `also-console` (false) |
+| `[undo]` | `days` (30), `size-mb` (20000), `entries` (1000) |
 | `[sleep]` | `keep-awake` (false) |
 | `[pictures]` | `size`, `area`, `memory-mb` (32) |
 

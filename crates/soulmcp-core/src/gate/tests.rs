@@ -3,6 +3,7 @@ use std::sync::mpsc;
 
 use soulkit::testing::folder;
 use soulkit_api::record;
+use soulkit_api::sdk::data;
 use soulkit_api::tools::Tool;
 
 use super::*;
@@ -10,6 +11,7 @@ use crate::core::{By, Change};
 use crate::key::Hash;
 use crate::node::Entry;
 use crate::register::Source;
+use crate::undo::How;
 
 const HERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 const AWAY: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(9, 9, 9, 9));
@@ -35,6 +37,22 @@ impl Runner for Echo {
             "sample.asks" if !call.is_confirmed => Err(Stop::Ask("The place is Anna's.".into())),
             "sample.breaks" => panic!("on purpose"),
             "sample.unclear" => Err(Stop::Unclear("Gone.".into())),
+            "sample.changes" if call.input != Data::Fields(BTreeMap::new()) => {
+                let how = How {
+                    kind: "call".to_owned(),
+                    data: json!({}),
+                };
+                let kept = call.can_undo(New {
+                    about: "The number is changed.".to_owned(),
+                    how,
+                    kept_bytes: None,
+                })?;
+                if call.input == data!({ "number": 13 }) {
+                    return Err(Stop::refused("No such number."));
+                }
+                let number = kept.has_happened();
+                Ok(json!({ "number": number }).into())
+            }
             _ => Ok(Done {
                 data: data::from_data(call.input),
                 picture: None,
@@ -415,6 +433,30 @@ fn nobody_is_asked_about_what_cannot_work() {
     server.change(Change::Confirm(Confirm::Never));
     let answer = server.call("sample_asks", &json!({ "number": 7 }));
     assert_eq!(answer["result"]["isError"], false);
+}
+
+#[test]
+fn what_can_be_taken_back_is_written_down_with_the_call() {
+    let server = server("undo");
+    let answer = server.call("sample_changes", &json!({ "number": 5 }));
+    assert_eq!(answer["result"]["structuredContent"]["number"], 1);
+    server.call("sample_changes", &json!({ "number": 13 }));
+    let undos = server.gate.undos.list(Some(&server.id));
+    assert_eq!(undos.len(), 1);
+    assert_eq!(undos[0].function, "sample.changes");
+    let lines = server.gate.journal.last(None, 9);
+    let numbers: Vec<_> = lines.iter().map(|line| line["undo"].as_u64()).collect();
+    assert_eq!(numbers, [None, None, Some(1), None]);
+
+    // A person has every function, and leaves a line as well.
+    let input = data!({ "number": 6 });
+    let (core, runner) = (&server.core, &server.runner);
+    let told = server
+        .gate
+        .for_person(core, runner, "sample.changes", input, "Anna");
+    assert!(!told.is_error);
+    assert_eq!(server.gate.journal.last(Some("Anna"), 9).len(), 2);
+    assert_eq!(server.gate.undos.list(Some(&server.id)).len(), 1);
 }
 
 #[test]

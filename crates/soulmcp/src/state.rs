@@ -15,7 +15,7 @@ use soulkit_server::sdk::{Player, info, warn};
 use soulkit_server::texts::Texts;
 use soulmcp_core::Core;
 use soulmcp_core::core::random;
-use soulmcp_core::gate::{Call, Gate, Runner};
+use soulmcp_core::gate::{Call, Gate, Runner, now};
 use soulmcp_core::jobs::Job;
 use soulmcp_core::key::{Hash, hash, hex, whole};
 use soulmcp_core::keys::write_private;
@@ -101,7 +101,7 @@ pub enum Client {
 impl State {
     /// Reads everything from the plugin's folder. Touches files.
     pub fn open(folder: &Path) -> (Self, Vec<Problem>) {
-        let (core, problems) = Core::open(folder);
+        let (core, mut problems) = Core::open(folder);
         let told = Mutex::default();
         let state = Self {
             gate: Gate::new(core.folder(), env!("CARGO_PKG_VERSION")),
@@ -112,6 +112,7 @@ impl State {
             texts: OnceLock::new(),
             jobs: Mutex::default(),
         };
+        problems.extend(state.gate.undos.problems());
         // A key that could not be deleted when its time was over.
         let _ = state.forget_new_key();
         state.offer(Vec::new());
@@ -164,6 +165,19 @@ impl State {
     pub fn plain(&self, message: &Message) -> String {
         let texts = self.texts.get();
         texts.map_or_else(String::new, |texts| texts.plain(message))
+    }
+
+    /// Deletes for good what is kept for undo no longer. Can take seconds, so beside everything.
+    pub fn tidy_undos(&self) {
+        let settings = self.core.settings.get();
+        self.gate.undos.tidy(now(), &settings.undo);
+    }
+
+    /// Tells somebody how something has ended that has taken longer.
+    pub fn tell(&self, whom: Sender, lines: Vec<Message>) {
+        if let Some(texts) = self.texts.get() {
+            texts.send(whom, lines);
+        }
     }
 
     /// Tells everybody who may answer questions, and the console.

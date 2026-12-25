@@ -260,7 +260,9 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
 ## 10. Log, undo, stop
 
 - **Log:** lines go through a bounded queue to the thread that writes. For *change* and *danger* the call waits until the line "begins" is written; if writing fails, the call is refused, not carried out in silence. Cleaning of secrets happens before the queue.
-- **Undo:** `Undo { number, key, function, how }`, where `how` is one of: an edit of SoulEdit, a kept file, an old value, a backup. Written to the disk with the log line.
+- **Undo** (`undo.rs` in the core, `functions/undo/` in the plugin): `Undo { number, key, function, how }`. `how` has a kind and its data. The first kind is another call of ours with other input, which covers every old value (`worlds.set` as it was, `players.unban`); others keep a folder or name an edit of SoulEdit. A new kind is one file and one line in `WAYS`.
+  - A function calls `Call::can_undo` before it changes anything and `has_happened` afterwards. The number then stands in the log by itself. If the function fails in between, the entry is forgotten.
+  - `undo/<number>.json` is on the disk before the work begins; `undo/<number>/` holds what is kept and gets it by one rename. So a crash leaves no doubt: an empty folder means that nothing has happened, or that it was taken back.
 - **Stop:** one atomic value, read before each request and each step of a job, set without any lock; the state is kept in a file. Connections are shut down from outside.
 - **Files:** opened piece by piece relative to an open folder, links not followed (`openat2` with `RESOLVE_BENEATH` on Linux; step by step elsewhere). No check of a path followed by an opening by name.
 - **Crash:** at the start jobs that began and did not end are found in the log and reported to the key as interrupted.

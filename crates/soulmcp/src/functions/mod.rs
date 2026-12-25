@@ -11,6 +11,7 @@ mod places;
 mod players;
 mod server;
 mod tick;
+mod undo;
 mod world;
 mod worlds;
 
@@ -93,6 +94,7 @@ const ALL: &[&[Entry]] = &[
     jobs::GROUP,
     players::GROUP,
     server::GROUP,
+    undo::GROUP,
     world::GROUP,
     worlds::GROUP,
 ];

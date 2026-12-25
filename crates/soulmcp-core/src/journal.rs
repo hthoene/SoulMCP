@@ -70,6 +70,9 @@ pub struct Line<'a> {
     /// The number of the question.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub question: Option<u64>,
+    /// The number with which it can be taken back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undo: Option<u64>,
     /// The person who has answered it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub person: Option<&'a str>,
@@ -241,6 +244,7 @@ mod tests {
             function: "files.write",
             input: Some(input),
             question: None,
+            undo: None,
             person: None,
             ms: None,
             why: None,
