@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::hide::is_secret;
 use crate::key::{hash, hex};
 use crate::settings::Log;
 use crate::time;
@@ -20,16 +21,6 @@ const DAY: u64 = 24 * 3600;
 const MOST_BYTES: u64 = 2_000_000;
 /// Letters of a value in a line. Of longer ones the beginning, the length and the hash are kept.
 const MOST_LETTERS: usize = 500;
-/// Parts of names whose values are kept out of the log.
-const SECRETS: [&str; 7] = [
-    "password",
-    "passwd",
-    "secret",
-    "token",
-    "webhook",
-    "private_key",
-    "api_key",
-];
 
 /// What became of a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -235,12 +226,6 @@ fn end_of(path: &Path) -> io::Result<String> {
         Some((_, whole)) if from > 0 => whole.to_owned(),
         _ => text,
     })
-}
-
-/// Whether the value of this name is a secret.
-fn is_secret(name: &str) -> bool {
-    let name = name.to_ascii_lowercase().replace('-', "_");
-    SECRETS.iter().any(|part| name.contains(part)) || name == "key"
 }
 
 /// A value for people and the log: without secrets, long texts shortened.

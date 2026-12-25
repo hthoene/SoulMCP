@@ -24,6 +24,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "jobs.cancel",
             "jobs.list",
             "jobs.wait",
+            "log.read",
             "me",
             "players.list",
             "server.crowded",
@@ -42,7 +43,13 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
     (
         "operate",
         Some("moderate"),
-        &["worlds.delete", "worlds.load", "worlds.set"],
+        &[
+            "server.restart",
+            "server.set",
+            "worlds.delete",
+            "worlds.load",
+            "worlds.set",
+        ],
     ),
     ("full", None, &["*", "soulmcp.world.*"]),
 ];

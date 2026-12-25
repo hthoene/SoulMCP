@@ -1,0 +1,416 @@
+use std::collections::BTreeMap;
+
+use serde_json::Value as Json;
+use soulkit_api::record;
+use soulkit_api::tools::Tool;
+use soulkit_server::sdk::abi::worlds::distance_limits;
+use soulkit_server::sdk::{Text, World, raw, server};
+use soulmcp_core::gate::Call;
+use soulmcp_core::hide::is_invisible;
+use soulmcp_core::told::Stop;
+use soulmcp_core::undo::New;
+
+use super::super::places::{find, seen};
+use super::super::tick::failed;
+use super::super::undo::again;
+use super::super::{Own, Reply};
+
+/// Letters of the message of the day; the list of servers shows two lines.
+const MOST_LETTERS: usize = 1000;
+/// Players a server may be opened for. More is a slip of the finger.
+const MOST_PLAYERS: u32 = 100_000;
+/// Blocks around the spawn.
+const MOST_BLOCKS: u32 = 10_000;
+const MOST_SECONDS: u32 = 1_000_000;
+
+record! {
+    /// What to change. What is missing stays as it is.
+    pub struct Input {
+        /// The message of the day, which players read in their list of servers: up to two lines,
+        /// `&a` and the like for colours, or a text component as JSON.
+        message: Option<String>,
+        /// How many players may be in the game.
+        most_players: Option<u32>,
+        /// How far players see in chunks, 2 to 32, in all worlds.
+        view_distance: Option<u32>,
+        /// The same for single worlds: `{"world_nether": 6}`.
+        view_distances: BTreeMap<String, u32> = BTreeMap::new(),
+        /// Blocks around the spawn that only operators may change; 0 for none.
+        spawn_protection: Option<u32>,
+        /// Seconds without players until the server pauses; 0 for never.
+        pause_when_empty_seconds: Option<u32>,
+    }
+}
+
+record! {
+    /// A setting that was changed.
+    pub struct Changed {
+        /// Which one, and of which world.
+        what: String,
+        /// How it was; missing if the server does not say.
+        before: Option<String>,
+        /// How it is.
+        now: String,
+    }
+}
+
+record! {
+    /// What was changed.
+    pub struct Answer {
+        /// What is different now. What was so already is not in it.
+        changed: Vec<Changed>,
+        /// The number with which undo.run puts the old values back.
+        undo: Option<u64>,
+        /// How long it stays, and what has to happen so that it stays longer.
+        lasts: String,
+    }
+}
+
+pub struct Set;
+
+/// The message of the day as text for people, if it is no more than that, or else as JSON.
+fn words(json: &str) -> String {
+    let plain = match serde_json::from_str::<Json>(json) {
+        Ok(Json::String(text)) => Some(text),
+        Ok(Json::Object(mut fields)) if fields.len() == 1 => {
+            let text = fields.remove("text");
+            text.and_then(|text| text.as_str().map(str::to_owned))
+        }
+        _ => None,
+    };
+    plain.unwrap_or_else(|| json.to_owned())
+}
+
+fn message(text: &str) -> Result<Text, Stop> {
+    if text.starts_with(['{', '[']) {
+        let is_json = serde_json::from_str::<Json>(text).is_ok();
+        return if is_json {
+            Ok(Text::json(text))
+        } else {
+            Err(Stop::refused("message begins like JSON and is none."))
+        };
+    }
+    if text.chars().count() > MOST_LETTERS || text.lines().count() > 2 {
+        let why = format!("message may have two lines and {MOST_LETTERS} letters.");
+        return Err(Stop::Refused(why));
+    }
+    let is_shown = |c: &char| *c == '\n' || !is_invisible(*c);
+    let text: String = text.chars().filter(is_shown).collect();
+    Ok(Text::legacy(&text.replace('§', "&")))
+}
+
+fn number(value: u32, most: u32, name: &str) -> Result<i32, Stop> {
+    let fits = i32::try_from(value).ok().filter(|_| value <= most);
+    fits.ok_or_else(|| Stop::Refused(format!("{name} may be {most} at most.")))
+}
+
+/// A new message of the day.
+struct Message {
+    before: Text,
+    now: Text,
+    /// As it was given.
+    given: String,
+}
+
+/// A new view distance of a world.
+struct View {
+    world: World,
+    name: String,
+    before: i32,
+    now: i32,
+    /// Whether it is for this world alone.
+    is_own: bool,
+}
+
+/// What is to be done, each with its old value.
+#[derive(Default)]
+struct Plan {
+    message: Option<Message>,
+    players: Option<(u32, i32)>,
+    views: Vec<View>,
+    protection: Option<(i32, i32)>,
+    pause: Option<i32>,
+}
+
+impl Plan {
+    /// Checks all of it and leaves out what is so already.
+    fn new(call: &Call<'_>, input: &Input) -> Result<Self, Stop> {
+        let mut plan = Self::default();
+        if let Some(text) = &input.message {
+            let (before, now) = (server::motd().map_err(failed)?, message(text)?);
+            let is_new = words(before.as_str()) != words(now.as_str());
+            plan.message = is_new.then(|| Message {
+                before,
+                now,
+                given: text.clone(),
+            });
+        }
+        if let Some(most) = input.most_players {
+            let now = number(most, MOST_PLAYERS, "most-players")?;
+            let before = server::stats().map_err(failed)?.max_players;
+            plan.players = (before != most).then_some((before, now));
+        }
+        let mut views: Vec<_> = match input.view_distance {
+            Some(all) => {
+                let worlds = seen(call).into_iter();
+                worlds.map(|own| (own, all, false)).collect()
+            }
+            None => Vec::new(),
+        };
+        for (name, view) in &input.view_distances {
+            let own = find(call, Some(name))?;
+            views.retain(|((_, known), _, _)| *known != own.1);
+            views.push((own, *view, true));
+        }
+        for ((world, name), view, is_own) in views {
+            let limits = distance_limits::MIN..=distance_limits::MAX;
+            let now = i32::try_from(view).ok().filter(|now| limits.contains(now));
+            let now = now.ok_or_else(|| {
+                Stop::Refused(format!(
+                    "A view distance is from {} to {} chunks.",
+                    limits.start(),
+                    limits.end()
+                ))
+            })?;
+            let before = raw::worlds::view_distance(world.0).map_err(failed)?;
+            if before != now {
+                plan.views.push(View {
+                    world,
+                    name,
+                    before,
+                    now,
+                    is_own,
+                });
+            }
+        }
+        if let Some(blocks) = input.spawn_protection {
+            let now = number(blocks, MOST_BLOCKS, "spawn-protection")?;
+            let before = raw::server::spawn_protection().map_err(failed)?;
+            plan.protection = Some((before, now)).filter(|(before, now)| before != now);
+        }
+        if let Some(seconds) = input.pause_when_empty_seconds {
+            let seconds = number(seconds, MOST_SECONDS, "pause-when-empty-seconds")?;
+            plan.pause = Some(seconds);
+        }
+        Ok(plan)
+    }
+
+    /// All of it for people and the agent.
+    fn changes(&self) -> Vec<Changed> {
+        let changed = |what: &str, before: Option<String>, now: String| Changed {
+            what: what.to_owned(),
+            before,
+            now,
+        };
+        let mut all = Vec::new();
+        if let Some(message) = &self.message {
+            let before = words(message.before.as_str());
+            all.push(changed("message", Some(before), message.given.clone()));
+        }
+        if let Some((before, now)) = self.players {
+            all.push(changed(
+                "most-players",
+                Some(before.to_string()),
+                now.to_string(),
+            ));
+        }
+        for view in &self.views {
+            let what = format!("view-distance of {}", view.name);
+            let before = Some(view.before.to_string());
+            all.push(changed(&what, before, view.now.to_string()));
+        }
+        if let Some((before, now)) = self.protection {
+            all.push(changed(
+                "spawn-protection",
+                Some(before.to_string()),
+                now.to_string(),
+            ));
+        }
+        if let Some(now) = self.pause {
+            all.push(changed("pause-when-empty-seconds", None, now.to_string()));
+        }
+        all
+    }
+
+    /// The call that puts everything back whose old value is known.
+    fn back(&self) -> Option<Input> {
+        let views = self.views.iter();
+        let views =
+            views.filter_map(|view| Some((view.name.clone(), u32::try_from(view.before).ok()?)));
+        let input = Input {
+            message: self
+                .message
+                .as_ref()
+                .map(|message| message.before.as_str().to_owned()),
+            most_players: self.players.map(|(before, _)| before),
+            view_distance: None,
+            view_distances: views.collect(),
+            spawn_protection: self
+                .protection
+                .and_then(|(before, _)| u32::try_from(before).ok()),
+            pause_when_empty_seconds: None,
+        };
+        let is_empty = input.message.is_none()
+            && input.most_players.is_none()
+            && input.view_distances.is_empty()
+            && input.spawn_protection.is_none();
+        (!is_empty).then_some(input)
+    }
+
+    fn carry_out(&self) -> soulkit_server::sdk::Result<()> {
+        if let Some(message) = &self.message {
+            server::set_motd(&message.now)?;
+        }
+        if let Some((_, now)) = self.players {
+            raw::server::set_max_players(now)?;
+        }
+        for view in &self.views {
+            raw::worlds::set_view_distance(view.world.0, view.now)?;
+        }
+        if let Some((_, now)) = self.protection {
+            raw::server::set_spawn_protection(now)?;
+        }
+        if let Some(now) = self.pause {
+            raw::server::set_pause_when_empty(now)?;
+        }
+        Ok(())
+    }
+
+    /// What somebody has to write into which file so that it outlives the next start.
+    fn lasts(&self) -> String {
+        let (mut lines, mut others) = (Vec::new(), Vec::new());
+        if let Some(message) = &self.message {
+            lines.push(format!("motd={}", in_file(&message.given)));
+        }
+        if let Some((_, now)) = self.players {
+            lines.push(format!("max-players={now}"));
+        }
+        if let Some(view) = self.views.iter().find(|view| !view.is_own) {
+            lines.push(format!("view-distance={}", view.now));
+        }
+        for view in self.views.iter().filter(|view| view.is_own) {
+            let id = view.world.dimension().unwrap_or_default();
+            others.push(format!(
+                "view-distance = {} below [worlds.\"{id}\".performance.distances]",
+                view.now
+            ));
+        }
+        if let Some((_, now)) = self.protection {
+            lines.push(format!("spawn-protection={now}"));
+        }
+        if let Some(now) = self.pause {
+            lines.push(format!("pause-when-empty-seconds={now}"));
+        }
+        let files = [("server.properties", lines), ("soulshale.toml", others)];
+        let files = files.iter().filter(|(_, lines)| !lines.is_empty());
+        let files: Vec<_> = files
+            .map(|(file, lines)| format!("into {file}: {}", lines.join("; ")))
+            .collect();
+        if files.is_empty() {
+            return "Nothing was changed: it was so already.".to_owned();
+        }
+        format!(
+            "Until the server restarts. To keep it, a person has to write {}",
+            files.join(", and ")
+        )
+    }
+}
+
+fn in_words(changes: &[Changed]) -> String {
+    let changes = changes
+        .iter()
+        .map(|Changed { what, before, now }| match before {
+            Some(before) => format!("{what} from {before} to {now}"),
+            None => format!("{what} to {now}"),
+        });
+    changes.collect::<Vec<_>>().join(", ")
+}
+
+/// A message of the day as `server.properties` has it, which knows no JSON.
+fn in_file(given: &str) -> String {
+    if given.starts_with(['{', '[']) {
+        return "… (without JSON, with § for colours)".to_owned();
+    }
+    let mut out = String::with_capacity(given.len());
+    let mut letters = given.chars().peekable();
+    while let Some(c) = letters.next() {
+        let is_code = |next: &char| "0123456789abcdefklmnorABCDEFKLMNOR".contains(*next);
+        match c {
+            '&' if letters.peek().is_some_and(is_code) => out.push('§'),
+            '\n' => out.push_str("\\n"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+impl Own for Set {
+    type Input = Input;
+    type Output = Answer;
+
+    fn tool() -> Tool {
+        let text = "Changes settings of the server: message of the day, player limit, view distance, \
+            protected spawn, when it pauses while empty. It counts at once and until the next \
+            restart. A shorter view distance takes work off a slow server.";
+        Tool::change("server.set", text)
+            .title("Change the server")
+            .undo()
+    }
+
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+        let is_empty = input.message.is_none()
+            && input.most_players.is_none()
+            && input.view_distance.is_none()
+            && input.view_distances.is_empty()
+            && input.spawn_protection.is_none()
+            && input.pause_when_empty_seconds.is_none();
+        if is_empty {
+            return Err(Stop::refused("Say what to change."));
+        }
+        let changes = Plan::new(call, input)?.changes();
+        Ok(Some(if changes.is_empty() {
+            "Change nothing: the server is so already.".to_owned()
+        } else {
+            format!("Change until the next restart: {}", in_words(&changes))
+        }))
+    }
+
+    fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
+        let plan = Plan::new(call, &input)?;
+        let changed = plan.changes();
+        let kept = match plan.back() {
+            Some(back) => Some(call.can_undo(New {
+                about: format!("Changed the server: {}", in_words(&changed)),
+                how: again("server.set", back),
+                kept_bytes: None,
+            })?),
+            None => None,
+        };
+        let done = plan.carry_out();
+        // Some of it may have happened even if a later part has not.
+        let undo = kept.map(soulmcp_core::gate::Kept::has_happened);
+        done.map_err(failed)?;
+        let answer = Answer {
+            changed,
+            undo,
+            lasts: plan.lasts(),
+        };
+        Ok(answer.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plain_message_reads_like_one() {
+        assert_eq!(words("\"Hello\""), "Hello");
+        assert_eq!(words(r#"{"text":"Hello"}"#), "Hello");
+        let rich = r#"{"text":"Hello","color":"red"}"#;
+        assert_eq!(words(rich), rich);
+        assert_eq!(words("Hello"), "Hello");
+        assert_eq!(in_file("&aHi & bye\nyou"), "§aHi & bye\\nyou");
+        assert_eq!(in_file("&"), "&");
+    }
+}

@@ -455,13 +455,13 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `server.status` | version, players, worlds, tick times over 5 s, 1 min, 5 min, memory, CPU | r | yes | S1 |
+| `server.status` | version, players, worlds, tick times over 5 s, 1 min, 5 min, memory of the whole process, CPU, a planned restart and whether the last one an agent asked for has worked | r | yes | S1 |
 | `server.lag` | measures for 1 to 60 s and says what takes the time: worlds, chunks, kinds of entities, blocks, plugins | r | (a), later G5 | S2 |
 | `server.crowded` | chunks with the most entities and block entities, with position and kinds | r | yes, by counting | S1 |
-| `server.memory` | where the memory goes | r | (a), later G5 | S3 |
-| `server.set` | message of the day, player limit, view distance, spawn protection, pause when empty | c | yes | S2 |
+| `server.memory` | where the memory goes; the total is the one of `server.status` | r | (a), later G5 | S3 |
+| `server.set` | message of the day, player limit, view distance (all worlds or single ones), spawn protection, pause when empty. Soulshale keeps them until the next restart; the answer says what to write into which file. The old values go into the undo, except that of the pause, which Soulshale does not tell (G14) | c | yes | S2 |
 | `server.maintenance` | switches maintenance on and off | d | yes | S3 |
-| `server.restart` | restart with a countdown, or calls it off | d | yes | S2 |
+| `server.restart` | restart with a countdown of 10 s to a day, or calls off the planned one, whoever planned it | d | yes | S2 |
 | `server.pregenerate` | generates an area in advance, progress, cancel | c | yes | S4 |
 | `server.keep_awake` | keeps the server from falling asleep for a while | c | yes | S3 |
 
@@ -469,7 +469,7 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `log.read` | the last lines, by level, time, plugin or text; repeated lines are counted | r | yes, from `logs/latest.log` | S2 |
+| `log.read` | the last lines, by level (this one and worse ones), time, plugin or text; lines that differ only in numbers are told once and counted. Passwords are hidden for all; addresses and private messages (`/msg`, `[a -> b]`) without `soulmcp.see.private` | r | yes, from `logs/latest.log`, which Soulshale begins anew each day and at each start; the packed ones of before are not read | S2 |
 | `command.run` | runs a command and returns its output, success and number | c, d | **(a)** | S2, as soon as (a) is there |
 | `command.help` | the commands this key may use, with syntax | r | yes | S2 |
 | `command.plan` | runs a command later or regularly (Soulshale's schedule). Soulshale runs it **as the console**, so it needs the right for free commands | d | (a) | S5 |

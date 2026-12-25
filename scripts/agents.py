@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """SoulMCP as agents see it, on a real server: both forms of the protocol, rights that change, the
-lockout, the emergency stop, what the functions say of a small world, and a world that is deleted and
-brought back, also by a server that is killed meanwhile.
+lockout, the emergency stop, what the functions say of a small world, what they do to the server,
+and a world that is deleted and brought back, also by a server that is killed meanwhile.
 
 usage: agents.py [trial]...
 
-Without a word all of them, side by side: connection, looks, paused, deletes, killed, sets.
+Without a word all of them, side by side: connection, looks, paused, operates, deletes,
+killed, sets.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
@@ -159,7 +160,8 @@ def paused(name):
     """An empty server pauses and ticks no world. A look wakes it, but only for as long as it takes."""
     server = Place()
     server.begin(name)
-    agent = server.agent("night", "look")
+    agent = server.agent("night", "operate")
+    server.expect("no questions", "soulmcp key confirm night never", "never asks")
     server.stop()
     settings = server.folder / "server.properties"
     settings.write_text(settings.read_text().replace("empty-seconds=-1", "empty-seconds=1"))
@@ -168,6 +170,10 @@ def paused(name):
     for function in ("worlds_get", "server_crowded", "world_map"):
         well, told = agent.call(function)
         server.check(f"{function} while it is paused", well, told)
+    start = len(server.lines)
+    well, told = agent.call("server_restart", seconds=10)
+    server.check("a restart is planned while it is paused", well, told)
+    server.wait_for(r"Done \(", 60, start)
     server.stop()
     return server
 
@@ -349,6 +355,77 @@ def sets(name):
     return server
 
 
+def operates(name):
+    """Log, settings, backup and restart, with a person who is asked where it is dangerous."""
+    server = Place()
+    server.begin(name)
+    check, expect = server.check, server.expect
+    agent = server.agent("chief", "operate")
+
+    def tells(what, function, is_right, **given):
+        well, told = agent.call(function, **given)
+        check(what, well and is_right(told), str(told)[:1500])
+        return told if well else {}
+
+    status = tells("memory and processor", "server_status", lambda told: told["memory"]["used-mb"] > 50
+                   and "Java" in told["memory"]["counts"] and told["cores"]["limit"] > 0)  # fmt: skip
+    check("no restart yet", "last-restart" not in status, status)
+
+    expect("a secret in the log", "say db-password=hunter2 of 198.51.100.7 and 198.51.100.8", "hunter2")
+    server.say("say db-password=hunter2 of 198.51.100.7 and 198.51.100.8")
+
+    def twice():
+        lines = agent.call("log_read", text="db-password", limit=1)[1]["lines"]
+        return lines if lines and lines[0].get("times", 1) >= 2 else None
+
+    found = until(5, twice)
+    check("it is hidden", found and found[0]["text"].endswith("db-password=<hidden> of <address 1> and <address 2>"), found)
+    check("nor is it found", agent.call("log_read", text="hunter2")[1]["lines"] == [], "it is")
+    told = tells("the log by level", "log_read", lambda told: told["foreign"], level="warning")
+    check("only bad lines", {line["level"] for line in told["lines"]} <= {"warning", "error"}, told)
+    told = tells("the log of a plugin", "log_read", lambda told: told["lines"], plugin="soulmcp", since="1h")
+    check("only its lines", {line["plugin"] for line in told["lines"]} == {"soulmcp"}, told)
+    now = time.strftime("%Y-%m-%dT%H:%M", time.gmtime())
+    check("in UTC", told["lines"][0]["time"][:13] == now[:13], (told["lines"][0], now))
+    tells("which plugins there are", "log_read", lambda told: "soulmcp" in told["plugins"], plugin="nobody")
+
+    was = status["most-players"]
+    told = tells("settings", "server_set", lambda told: len(told["changed"]) >= 5 and "max-players=7" in told["lasts"],
+                 **{"most-players": 7, "message": "&aHi", "view-distance": 5, "view-distances": {"world_nether": 4},
+                    "spawn-protection": 3, "pause-when-empty-seconds": 0})  # fmt: skip
+    tells("they count", "server_status", lambda told: told["most-players"] == 7)
+    tells("a second time", "server_set", lambda told: told["changed"] == [] and "undo" not in told, **{"most-players": 7})
+    tells("they go back", "undo_run", lambda told: "most-players" in told["undone"], number=told["undo"])
+    again = {"most-players": was, "spawn-protection": 0}
+    tells("all of them", "server_set", lambda told: told["changed"] == [], **again)
+    well, told = agent.call("server_set", **{"view-distance": 99})
+    check("too far", not well and "32" in told, told)
+
+    def agrees(what, is_right, **given):
+        well, told = agent.call("server_restart", **given)
+        check(f"{what}: a person is asked", well and is_right(told["what"]), told)
+        expect(f"{what}: yes", f"soulmcp yes {told['job']}", "")
+        return agent.call("jobs_wait", job=told["job"])[1]
+
+    well, told = agent.call("server_restart", cancel=True)
+    check("nothing to call off", not well and "No restart" in told, told)
+    told = agrees("a restart", lambda what: "600 seconds" in what and "They read: New plugin" in what,
+                  seconds=600, reason="New plugin")  # fmt: skip
+    tells("everybody sees it", "server_status", lambda now: now["restarts"] == told["result"]["restarts"])
+    check("it is planned", told["state"] == "done" and told["result"]["restarts"], told)
+    told = agrees("calling it off", lambda what: "Call off" in what, cancel=True)
+    check("it is off", told["state"] == "done" and "restarts" not in told["result"], told)
+    start = len(server.lines)
+    agrees("another one", lambda what: "10 seconds" in what, seconds=10, reason="Again")
+    server.wait_for(r"Done \(", 120, start)
+    check("the port is open again", until(20, server.is_open), "it is not")
+    tells("it says that it worked", "server_status",
+          lambda told: (told["last-restart"]["by"], told["last-restart"]["reason"]) == ("chief", "Again"))  # fmt: skip
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
 def killed(name):
     """The server is killed while a world is deleted or brought back. It is whole in one place then."""
     worlds = Worlds(name)
@@ -396,7 +473,8 @@ def killed(name):
     return server
 
 
-TRIALS = {"connection": test, "looks": looks, "paused": paused, "deletes": deletes, "killed": killed, "sets": sets}
+TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates, "deletes": deletes,
+          "killed": killed, "sets": sets}
 
 
 if __name__ == "__main__":

@@ -2,11 +2,15 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulkit_server::sdk::{raw, server};
 use soulmcp_core::gate::Call;
+use soulmcp_core::time;
 use soulmcp_core::told::Stop;
 
+use super::super::operator::plan;
 use super::super::places::{seen, short};
 use super::super::tick::failed;
 use super::super::{Own, Reply};
+use super::figures::{Cores, Memory, figures};
+use super::restart::{Last, last};
 
 record! {
     /// How long ticks took.
@@ -39,14 +43,14 @@ record! {
         last_minute: Window,
         /// The last five minutes.
         last_5_minutes: Window,
-        /// Memory in use.
-        memory_mb: Option<u64>,
-        /// Memory it may use, if somebody limits it.
-        most_memory_mb: Option<u64>,
-        /// Processor cores in use.
-        cores_used: Option<f64>,
-        /// Processor cores it may use.
-        cores: Option<f64>,
+        /// Its memory.
+        memory: Memory,
+        /// Its share of the processor.
+        cores: Cores,
+        /// When the server restarts, if that is planned.
+        restarts: Option<String>,
+        /// The last restart agents have asked for and that has worked.
+        last_restart: Option<Last>,
         /// The worlds that are loaded.
         worlds: Vec<String>,
     }
@@ -77,8 +81,7 @@ impl Own for Status {
     fn run(call: &Call<'_>, (): ()) -> Result<Reply<Answer>, Stop> {
         let version = server::version().map_err(failed)?;
         let stats = server::stats().map_err(failed)?;
-        let used = server::resources().map_err(failed)?;
-        let megabytes = |bytes: u64| bytes / 1_048_576;
+        let (memory, cores) = figures()?;
         let answer = Answer {
             game: version.game,
             software: format!("{} {}", version.software, version.software_version),
@@ -87,10 +90,10 @@ impl Own for Status {
             last_5_seconds: window(5)?,
             last_minute: window(60)?,
             last_5_minutes: window(300)?,
-            memory_mb: used.memory_used.map(megabytes),
-            most_memory_mb: used.memory_limit.map(megabytes),
-            cores_used: used.cpu_used.map(short),
-            cores: used.cpu_cores.map(short),
+            memory,
+            cores,
+            restarts: plan().map(|plan| time::text(plan.due)),
+            last_restart: last(),
             worlds: seen(call).into_iter().map(|(_, name)| name).collect(),
         };
         Ok(answer.into())

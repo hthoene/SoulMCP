@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use soulkit::command::{Call, Caller, Failure, Fault, Kind, Offers, Sender};
 use soulkit::message::{Click, Message, Tone};
+use soulmcp_core::hide::is_invisible;
 use soulmcp_core::jobs::Job;
 use soulmcp_core::node::FUNCTION;
 
@@ -78,11 +79,7 @@ pub fn asked(job: &Job) -> Vec<Message> {
 
 /// Without what could dress up a line: no control characters, no invisible ones.
 pub fn plain(text: &str) -> String {
-    let is_shown = |c: &char| {
-        let is_hidden = matches!(*c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}');
-        !is_hidden && !c.is_control() && *c != '§'
-    };
+    let is_shown = |c: &char| !is_invisible(*c) && *c != '§';
     text.chars().filter(is_shown).collect()
 }
 

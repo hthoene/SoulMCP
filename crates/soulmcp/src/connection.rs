@@ -10,6 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use soulkit::message::Text;
+use soulkit_server::sdk::server::resources;
 use soulkit_server::sdk::{error, info, scheduler, warn};
 use soulmcp_core::gate::{Visitor, Way, now};
 use soulmcp_core::protocol::{Wrong, code};
@@ -124,6 +125,9 @@ impl Connection {
         state.gate.catch_up(&state.core, state.as_ref());
         match Open::start(place, state) {
             Ok(new) => {
+                // The server measures its memory and processor from the first question on, so that
+                // no agent has to wait for the figures. What it says now does not matter.
+                let _ = resources();
                 info!(
                     "agents with a key can connect at http://{}/mcp",
                     new.server.address()

@@ -8,10 +8,12 @@ mod finding;
 #[cfg(feature = "invented")]
 mod invented;
 mod jobs;
+mod log;
 mod me;
+pub mod operator;
 mod places;
 mod players;
-mod server;
+pub mod server;
 mod tick;
 mod undo;
 mod world;
@@ -94,6 +96,7 @@ impl Entry {
 const ALL: &[&[Entry]] = &[
     me::GROUP,
     jobs::GROUP,
+    log::GROUP,
     players::GROUP,
     server::GROUP,
     undo::GROUP,
