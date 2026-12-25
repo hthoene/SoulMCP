@@ -17,7 +17,7 @@ use crate::level::{FULL, Levels};
 use crate::node::{Entry, FUNCTION, Rules};
 use crate::register::{LeftOut, Register, Source};
 use crate::rights::{Answer, Rights};
-use crate::settings::Settings;
+use crate::settings::{Functions, NewPlugins, Settings};
 use crate::view::View;
 
 /// Letters a name of a key may have.
@@ -98,6 +98,12 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Whether the functions of a plugin count; `None` if they wait for somebody to say so.
+fn counts(functions: &Functions, plugin: &str) -> Option<bool> {
+    let decided = functions.plugins.get(plugin).copied();
+    decided.or_else(|| (functions.new == NewPlugins::Count).then_some(true))
+}
+
 fn text(key: &'static str, arg: impl Into<String>) -> Text {
     let args = vec![arg.into()];
     Text { key, args }
@@ -144,6 +150,33 @@ impl Core {
         self.decide().1
     }
 
+    /// The plugins that offer functions, whether they count or not.
+    pub fn plugins(&self) -> Vec<String> {
+        let sources = locked(&self.sources);
+        sources
+            .iter()
+            .filter_map(|source| source.plugin.clone())
+            .collect()
+    }
+
+    /// The plugins whose functions wait until somebody allows them.
+    pub fn waiting_plugins(&self) -> Vec<String> {
+        let settings = self.settings.get();
+        let mut plugins = self.plugins();
+        plugins.retain(|plugin| counts(&settings.functions, plugin).is_none());
+        plugins
+    }
+
+    /// Lets the functions of a plugin count or not, in the settings and at once. Touches files.
+    pub fn allow_plugin(&self, plugin: &str, is_allowed: bool) -> Vec<Problem> {
+        let mut problems = self.settings.change(|settings| {
+            let plugins = &mut settings.functions.plugins;
+            plugins.insert(plugin.to_owned(), is_allowed);
+        });
+        problems.extend(self.decide().0);
+        problems
+    }
+
     /// Works out what follows from the settings and the functions.
     fn decide(&self) -> (Vec<Problem>, Vec<LeftOut>) {
         let settings = self.settings.get();
@@ -165,7 +198,13 @@ impl Core {
         }
         // Held to the end, so that of two calls the later sources count.
         let sources = locked(&self.sources);
-        let (register, left_out) = Register::build(sources.clone(), &settings.functions.class);
+        let functions = &settings.functions;
+        let counts = |source: &&Source| {
+            let plugin = source.plugin.as_deref();
+            plugin.is_none_or(|plugin| counts(functions, plugin) == Some(true))
+        };
+        let counting = sources.iter().filter(counts).cloned();
+        let (register, left_out) = Register::build(counting, &functions.class);
         let decided = Arc::new(Decided {
             levels,
             off: Rules::new(off),

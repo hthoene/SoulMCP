@@ -188,3 +188,28 @@ fn worlds_need_the_rights_and_the_list_of_the_key() {
     assert!(core.view("k2").unwrap().rights.may_touch("world"));
     assert!(!view.rights.sees_private());
 }
+
+#[test]
+fn a_plugin_counts_only_if_somebody_lets_it() {
+    let core = open("core-plugins");
+    let id = core.create("a", "full", hash("x"), 0, By::Console).unwrap();
+    let has_price = || names(&core, &id).contains(&"shop.price".to_owned());
+    core.offer(vec![ours(), shop(&["price"])]);
+    assert!(has_price() && core.waiting_plugins().is_empty());
+    assert_eq!(core.allow_plugin("shop", false), []);
+    assert!(!has_price() && core.waiting_plugins().is_empty());
+
+    // The operator wants to be asked, and nobody has decided about the shop.
+    core.settings.change(|settings| {
+        settings.functions.new = NewPlugins::Wait;
+        settings.functions.plugins.clear();
+    });
+    assert_eq!(core.reload(), []);
+    assert!(!has_price() && core.waiting_plugins() == ["shop"]);
+    assert!(names(&core, &id).contains(&"me".to_owned()));
+    assert_eq!(core.allow_plugin("shop", true), []);
+    assert!(has_price() && core.waiting_plugins().is_empty());
+    // It is in the file, for the next start.
+    assert_eq!(core.reload(), []);
+    assert!(has_price());
+}

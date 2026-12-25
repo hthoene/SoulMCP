@@ -651,19 +651,21 @@ A build is one job with one undo. Before: `world.heights` finds the place, `prev
 
 The agreement is not tied to SoulMCP: a plugin `shop` offers an interface `shop:tools` to other plugins, with a function `describe` that lists its functions with text, JSON Schema, class and node. Anybody may read it; SoulMCP is one that does. This follows Soulshale's advice.
 
-A native or WASM plugin in Rust, with SoulKit [A: form; the building blocks are there]:
+A native or WASM plugin in Rust, with SoulKit [T: `examples/shop`]:
 
 ```rust
+use soulkit_api::record;
 use soulkit_api::tools::{Tool, Tools};
 
 record! {
-    /// What something costs.
+    /// What is asked for.
     pub struct Ask {
         /// The item, for example `minecraft:diamond`.
         item: String,
     }
 }
 record! {
+    /// What it costs.
     pub struct Price {
         /// Coins for one piece; missing if it is not for sale.
         coins: Option<f64>,
@@ -671,18 +673,20 @@ record! {
 }
 
 fn load(load: &mut Load<Self>) -> Result<Self> {
-    Tools::of("shop")
-        .add(Tool::read("price", "What an item costs in the shop."), |shop, _ctx, ask: Ask| {
+    Tools::new(load, "shop")
+        .add(Tool::read("price", "What an item costs in the shop."), |shop, _, ask: Ask| {
             Ok(Price { coins: shop.prices.get(&ask.item).copied() })
         })
-        .register(load)?;
+        .register()?;
     …
 }
 ```
 
 That is all. The fields with their documentation become the JSON Schema of input and output; reading, checking and error texts come from there, too. Without SoulMCP on the server nothing happens and nothing is lost.
 
-In **Java** or another language the plugin offers `describe` and its functions through Soulshale's calls and writes the JSON Schema by hand. The reference shows a complete example of 40 lines.
+In **Java** or another language the plugin offers `describe` and its functions through Soulshale's calls and writes the JSON Schema by hand: `examples/shop/java/Shop.java`. The agreement is a page of SoulKit, [docs/tools.md](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md), and needs nothing of SoulKit or SoulMCP.
+
+**Lines for one function**, `price` in the example, with imports, description and schema: 26 in Rust, the same as WASM (28 if the plugin does not use `soulkit-server`: two lines link the guest then), 25 in Java.
 
 ### 16.3 Rules
 
@@ -692,6 +696,7 @@ In **Java** or another language the plugin offers `describe` and its functions t
 | **Rights** | `soulmcp.fn.shop.price`, made automatically. Without an entry, only keys with `full` or an entry such as `shop.*` see it. Functions that change something are *restricted* in Soulshale's sense, so other WASM plugins need the owner's permission to call them. |
 | **New functions** | For keys with `full` they appear at once. `functions.new = "ask"` makes them wait for `/soulmcp allow-plugin <id>` first. |
 | **A question in the single case** | A function can answer "this needs a person: …" instead of doing it, for example because the place belongs to somebody. SoulMCP asks and calls it again with `confirmed`. |
+| **Before doing it** | Only a function that says it can has a preview; no other gets a call that asks for one, since it would carry it out. |
 | **Class** | The plugin says it. **If it says nothing, it is danger.** The operator can raise it in the settings, and lower it, too. |
 | **Reload** | Functions disappear with the plugin and return with it, for the agent within a second. A call that runs meanwhile gets "the plugin is gone". |
 | **Wrong descriptions** | The function is left out and the console names the plugin, the field and the reason. The others of the plugin stay. |
@@ -699,7 +704,7 @@ In **Java** or another language the plugin offers `describe` and its functions t
 | **Unclear end** | If Soulshale cannot say whether a call arrived (`Unclear`), it is **never repeated**. The agent hears that it may or may not have happened and that it has to look first. |
 | **Who calls** | For the plugin the caller is SoulMCP, which cannot be forged. SoulMCP passes on the name of the agent and whether a person confirmed; the plugin can check more itself. |
 | **Trust** | SoulMCP checks the input against the description before the plugin sees it, and shortens and cleans what comes back. It cannot check whether a function marked `read` really changes nothing. |
-| **Switched off** | `functions.off = ["shop.*"]` or `/soulmcp allow-plugin shop no`. |
+| **Switched off** | `functions.off = ["shop.*"]` or `/soulmcp allow-plugin shop no`, which writes `functions.plugins = { shop = false }`. |
 
 ### 16.4 Plugins that know nothing of SoulMCP
 

@@ -1,0 +1,5 @@
+name: Shop
+version: 1.0.0
+main: soulmcp.example.Shop
+api-version: '1.21'
+description: Offers functions to AI agents, in Java. The example of SoulMCP.

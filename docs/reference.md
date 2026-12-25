@@ -9,6 +9,14 @@ Every command, permission and setting of SoulMCP. How they work together is in t
 
 ## SoulMCP itself
 
+### `/soulmcp allow-plugin <plugin> [answer]`
+
+Lets agents have the functions a plugin offers, as far as their keys allow them, or not.
+
+- `plugin` – the id of a plugin
+- `answer` – one of: yes, no
+- Permission: `soulmcp.functions.change`
+
 ### `/soulmcp functions [group] [-p <page>]`
 
 Lists the functions agents can have, ours and those of other plugins, with what each can do.
@@ -165,6 +173,7 @@ those they have themself.
 |---|---|---|
 | `soulmcp.fn.<function>` | operators | Giving a key this function, such as `soulmcp.fn.players.list`. |
 | `soulmcp.functions` | operators | `/soulmcp functions` |
+| `soulmcp.functions.change` | operators | `/soulmcp allow-plugin` |
 | `soulmcp.key.allow` | operators | `/soulmcp key allow` |
 | `soulmcp.key.confirm` | operators | `/soulmcp key confirm` |
 | `soulmcp.key.create` | operators | `/soulmcp key create` |
@@ -209,6 +218,8 @@ Functions for agents.
 | Setting | Default | What it does |
 |---|---|---|
 | `off` | `[]` | Functions that no key gets, whatever its rights: ["players.list", "shop.\*"]. |
+| `new` | `"all"` | Whether functions of a plugin that is not in the list below count at once ("all"), or wait for /soulmcp allow-plugin ("ask"). A key needs the right for them in any case. |
+| `plugins` | `{}` | Plugins whose functions count or not: { shop = true, casino = false }. /soulmcp allow-plugin changes this. |
 | `class` | `{}` | Other classes than the functions give themselves: { "shop.price" = "read" }. read changes nothing, change can be undone, danger asks a person first. |
 
 ### `[confirm]`

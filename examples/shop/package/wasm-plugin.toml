@@ -1,0 +1,6 @@
+# The manifest of the WASM build. `scripts/package.sh` fills in the version.
+id = "shop"
+name = "Shop"
+version = "@version@"
+description = "Offers functions to AI agents. The example of SoulMCP."
+website = "https://github.com/hthoene/SoulMCP"

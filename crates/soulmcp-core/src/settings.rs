@@ -28,6 +28,15 @@ impl Rule for ClassWord {
 const CLASSES: Choice<&str> =
     Choice(&[("read", "read"), ("change", "change"), ("danger", "danger")]);
 
+/// What happens to the functions of a plugin nobody has decided about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewPlugins {
+    /// They count at once.
+    Count,
+    /// They wait until somebody allows the plugin.
+    Wait,
+}
+
 /// The words for [`Confirm`].
 pub const CONFIRMS: &[(&str, Confirm)] = &[
     ("danger", Confirm::Danger),
@@ -64,6 +73,15 @@ settings! {
     pub struct Functions {
         /// Functions that no key gets, whatever its rights: ["players.list", "shop.*"].
         off: Vec<String> = Vec::new() => List(Text, 1000),
+        /// Whether functions of a plugin that is not in the list below count at once ("all"), or
+        /// wait for /soulmcp allow-plugin ("ask"). A key needs the right for them in any case.
+        new: NewPlugins = NewPlugins::Count => Choice(&[
+            ("all", NewPlugins::Count),
+            ("ask", NewPlugins::Wait),
+        ]),
+        /// Plugins whose functions count or not: { shop = true, casino = false }.
+        /// /soulmcp allow-plugin changes this.
+        plugins: BTreeMap<String, bool> = BTreeMap::new() => Table(Switch, 1000),
         /// Other classes than the functions give themselves: { "shop.price" = "read" }.
         /// read changes nothing, change can be undone, danger asks a person first.
         class: BTreeMap<String, Class> = BTreeMap::new() => Table(ClassWord, 1000),

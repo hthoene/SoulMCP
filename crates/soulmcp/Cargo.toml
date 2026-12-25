@@ -13,11 +13,11 @@ crate-type = ["cdylib"]
 
 [dependencies]
 soulkit = { workspace = true, features = ["commands", "config"] }
+soulkit-api.workspace = true
 soulkit-server.workspace = true
 soulmcp-core.workspace = true
 
 [dev-dependencies]
-soulkit-api.workspace = true
 soulkit = { workspace = true, features = ["testing"] }
 
 [lints]

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod commands;
+mod foreign;
 #[cfg(test)]
 mod reference;
 mod state;
@@ -15,6 +16,7 @@ use soulkit::command::App;
 use soulkit_server::sdk::{self, data_dir, prelude::*};
 use soulkit_server::{Act, Kit};
 
+use crate::foreign::Foreign;
 use crate::state::State;
 
 /// What the library has to know about the plugin.
@@ -31,6 +33,7 @@ pub type Command = soulkit::command::Command<SoulMcp>;
 
 struct SoulMcpPlugin {
     state: Arc<State>,
+    foreign: Foreign,
 }
 
 impl ConcurrentPlugin for SoulMcpPlugin {
@@ -41,10 +44,19 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         let kit = Kit::new("soulmcp", commands::ALL, move |_| Arc::clone(&own));
         kit.log(&problems);
         kit.load(load)?;
-        Ok(Self { state })
+        let own = Arc::clone(&state);
+        let foreign = Foreign::new(move |others| own.offer(others));
+        foreign.listen(load)?;
+        Ok(Self { state, foreign })
+    }
+
+    fn enable(&self, ctx: &Ctx<'_>) -> Result<()> {
+        self.foreign.look(ctx);
+        Ok(())
     }
 
     fn disable(&self, _: &Ctx<'_>) -> Result<()> {
+        self.foreign.close();
         self.state.close();
         Ok(())
     }
