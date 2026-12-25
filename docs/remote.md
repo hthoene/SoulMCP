@@ -13,6 +13,8 @@ Whoever has the key of an agent can do what the agent may do. That is why SoulMC
 
 Settings are in `plugins/soulmcp/config.toml`; `/soulmcp reload` reads them again. `/soulmcp` says whether agents can connect, at which address, and if not, why.
 
+Strangers cannot lock your agents out: a right key opens whatever others try, and a connection that shows no key gives way to a new one. `listen.strangers` and `listen.tls.handshakes-a-second` say how much one address may have before that.
+
 ## SSH tunnel
 
 On the machine of the agent:

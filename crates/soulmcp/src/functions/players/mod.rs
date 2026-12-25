@@ -20,7 +20,7 @@ use soulmcp_core::told::Stop;
 use super::Entry;
 
 pub use teleport::go;
-pub use who::{Known, here, ids, in_game, listed, names, question};
+pub use who::{Known, here, ids, in_game, listed, names, online, question};
 
 pub const GROUP: &[Entry] = &[
     Entry::of::<ban::BanThem>(),

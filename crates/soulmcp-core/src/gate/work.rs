@@ -130,9 +130,9 @@ impl Gate {
                 }
             }
         };
-        let title = function.tool.title.as_deref().unwrap_or(&function.name);
+        let title = function.title();
         let question = question.unwrap_or_else(|| match in_words(run.shown.value()) {
-            input if input.is_empty() => title.into(),
+            input if input.is_empty() => title.as_str().into(),
             input => format!("{title}: {input}").into(),
         });
         let settings = core.settings.get();

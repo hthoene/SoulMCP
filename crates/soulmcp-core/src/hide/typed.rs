@@ -7,7 +7,7 @@ use super::HIDDEN;
 
 const COMMAND: &str = " issued server command: /";
 /// Commands of the game whose words are no message to somebody and no password.
-const HARMLESS: [&str; 78] = [
+const HARMLESS: [&str; 77] = [
     "?",
     "advancement",
     "attribute",
@@ -78,7 +78,6 @@ const HARMLESS: [&str; 78] = [
     "time",
     "tp",
     "tps",
-    "transfer",
     "trigger",
     "version",
     "waypoint",
@@ -87,6 +86,43 @@ const HARMLESS: [&str; 78] = [
     "worldborder",
     "xp",
 ];
+/// Some of them, which plugins have too, with messages behind them: only with one of these words at
+/// this place it is the command of the game.
+const FORMS: [(&str, usize, &[&str]); 4] = [
+    ("list", 0, &["uuids"]),
+    ("tag", 1, &["add", "remove", "list"]),
+    (
+        "team",
+        0,
+        &["add", "join", "leave", "modify", "list", "empty", "remove"],
+    ),
+    ("trigger", 1, &["add", "set"]),
+];
+/// How plugins tell that somebody has typed a command: `Steve executed command: /home`.
+const TYPING: [&str; 20] = [
+    "command",
+    "enter",
+    "entered",
+    "enters",
+    "execute",
+    "executed",
+    "executes",
+    "issue",
+    "issued",
+    "issues",
+    "perform",
+    "performed",
+    "performs",
+    "ran",
+    "run",
+    "runs",
+    "typed",
+    "types",
+    "used",
+    "uses",
+];
+/// What stands before a command that nobody has typed, but that is explained.
+const EXPLAINED: [&str; 4] = ["usage", "syntax", "example", "examples"];
 /// Commands of players whose words are passwords.
 const LOGINS: [&str; 18] = [
     "login",
@@ -140,28 +176,61 @@ impl Commands {
 
     /// A line without the words of a command, unless they may be seen. Passwords are never seen.
     pub(super) fn without_words(&self, line: &str, sees_private: bool) -> Option<String> {
-        let (who, typed) = line.split_once(COMMAND)?;
-        let end = self.shown(typed, sees_private);
-        let (shown, hidden) = typed.split_at_checked(end)?;
-        let is_hidden = !hidden.trim().is_empty();
-        is_hidden.then(|| format!("{who}{COMMAND}{shown} {HIDDEN}"))
+        if let Some((who, typed)) = line.split_once(COMMAND) {
+            let start = who.len() + COMMAND.len();
+            return self.cut(line, start, typed, sees_private);
+        }
+        // Plugins tell of commands in forms of their own: `[Spy] Steve: /msg Alex hello`.
+        line.match_indices('/').find_map(|(at, _)| {
+            let (before, typed) = (line.get(..at)?, line.get(at + 1..)?);
+            let command = typed.split(' ').next()?.trim_start_matches('/');
+            let is_part = |c: char| c.is_alphanumeric() || "_-:.".contains(c);
+            let begins = before.is_empty() || before.ends_with([' ', '"', '\'', '`', '(', ':']);
+            if !begins || command.is_empty() || !command.chars().all(is_part) {
+                return None;
+            }
+            let is_login = self.is_login(&own(command));
+            let is_typed = is_login || is_typed(before);
+            is_typed.then(|| self.cut(line, at + 1, typed, sees_private))?
+        })
+    }
+
+    /// A line without the hidden words of what is typed in it from `start` on, if there are any.
+    fn cut(&self, line: &str, start: usize, typed: &str, sees_private: bool) -> Option<String> {
+        let end = start + self.shown(typed, sees_private);
+        let (shown, hidden) = line.split_at_checked(end)?;
+        (!hidden.trim().is_empty()).then(|| format!("{shown} {HIDDEN}"))
+    }
+
+    fn is_login(&self, name: &str) -> bool {
+        LOGINS.contains(&name) || self.logins.iter().any(|login| login == name)
+    }
+
+    /// Whether everybody may see the words behind a command.
+    fn is_harmless(&self, name: &str, words: &str) -> bool {
+        if self.shown.iter().any(|shown| shown == name) {
+            return true;
+        }
+        let form = FORMS.iter().find(|(command, ..)| *command == name);
+        let fits = form.is_none_or(|(_, place, known)| {
+            let word = words.split_whitespace().nth(*place).unwrap_or_default();
+            known.contains(&word)
+        });
+        fits && HARMLESS.contains(&name)
     }
 
     /// How much of what somebody has typed is shown.
     fn shown(&self, typed: &str, sees_private: bool) -> usize {
-        let is_in = |known: &[&str], more: &[String], name: &str| {
-            known.contains(&name) || more.iter().any(|one| one == name)
-        };
         let mut from = 0;
         loop {
             let rest = typed.get(from..).unwrap_or_default();
             let (command, words) = rest.split_once(' ').unwrap_or((rest, ""));
             let (name, end) = (own(command), from + command.len());
-            if is_in(&LOGINS, &self.logins, &name) {
+            if self.is_login(&name) {
                 return end;
             }
             if !RUNNERS.contains(&name.as_str()) {
-                let is_shown = sees_private || is_in(&HARMLESS, &self.shown, &name);
+                let is_shown = sees_private || self.is_harmless(&name, words);
                 return if is_shown { typed.len() } else { end };
             }
             // What counts is the command that is run.
@@ -176,6 +245,25 @@ impl Commands {
             from = end + 1 + run + "run ".len();
         }
     }
+}
+
+/// Whether what stands before a command says that somebody has typed it: a name with a sign as before
+/// something said, or a word such as `executed`.
+fn is_typed(before: &str) -> bool {
+    let is_sign = |c: char| ":»>|→›])".contains(c);
+    let before = before.trim_end_matches([' ', '"', '\'', '`', '(']);
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    let words = before.split_whitespace().rev().map(|word| {
+        let word = word.trim_matches(|c| !is_part(c));
+        word.to_lowercase()
+    });
+    let mut words = words.filter(|word| !word.is_empty());
+    let last = words.next().unwrap_or_default();
+    let is_said = before.ends_with(is_sign) && !last.is_empty();
+    // `Steve used the command /home`
+    let is_told =
+        TYPING.contains(&&*last) || last == "the" && words.any(|word| TYPING.contains(&&*word));
+    (is_said || is_told) && !EXPLAINED.contains(&&*last)
 }
 
 /// A line without what somebody writes to somebody else: `[Steve -> Alex] hello`,
@@ -256,6 +344,78 @@ mod tests {
             ),
         ] {
             assert_eq!(typed(&mut hide, given), shown);
+        }
+    }
+
+    #[test]
+    fn a_command_plugins_have_too_is_shown_only_in_the_form_of_the_game() {
+        let mut hide = Hide::new(false);
+        for shown in [
+            "team join red Ann",
+            "tag Ann add winner",
+            "trigger home set 2",
+            "list uuids",
+            "list",
+        ] {
+            assert_eq!(typed(&mut hide, shown), shown);
+        }
+        for (given, shown) in [
+            ("team chat secret", "team <hidden>"),
+            ("team msg secret", "team <hidden>"),
+            ("minecraft:team secret", "minecraft:team <hidden>"),
+            ("tag secret", "tag <hidden>"),
+            ("trigger secret", "trigger <hidden>"),
+            ("list secret", "list <hidden>"),
+            ("transfer 198.51.100.7", "transfer <hidden>"),
+        ] {
+            assert_eq!(typed(&mut hide, given), shown);
+        }
+    }
+
+    #[test]
+    fn a_command_is_known_behind_a_name_too() {
+        for (line, shown) in [
+            (
+                "[Spy] Steve: /msg Alex secret",
+                "[Spy] Steve: /msg <hidden>",
+            ),
+            (
+                "[Spy] ~Steve » /team chat secret",
+                "[Spy] ~Steve » /team <hidden>",
+            ),
+            ("Steve ran /party chat secret", "Steve ran /party <hidden>"),
+            (
+                "Steve used the command \"/tm secret\"",
+                "Steve used the command \"/tm <hidden>",
+            ),
+        ] {
+            assert_eq!(Hide::new(false).text(line), shown);
+            assert_eq!(Hide::new(true).text(line), line);
+        }
+        for (line, shown) in [
+            ("[Spy] Steve: /login secret", "[Spy] Steve: /login <hidden>"),
+            (
+                "Steve executed command: /authme:login secret",
+                "Steve executed command: /authme:login <hidden>",
+            ),
+            (
+                "wrong: Steve tried /register secret",
+                "wrong: Steve tried /register <hidden>",
+            ),
+        ] {
+            for sees_private in [false, true] {
+                assert_eq!(Hide::new(sees_private).text(line), shown);
+            }
+        }
+        for kept in [
+            "[Spy] Steve: /give Alex stone",
+            "Usage: /party chat <message>",
+            "Type /party help for more",
+            "Steve ran /home",
+            "Loaded: /srv/world in 3 s",
+            "read in 5 ms / 3 files",
+        ] {
+            assert_eq!(Hide::new(false).text(kept), kept);
         }
     }
 

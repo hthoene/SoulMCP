@@ -172,6 +172,49 @@ fn a_player_gives_only_what_they_may_do_themself() {
 }
 
 #[test]
+fn what_the_console_has_set_only_the_console_loosens() {
+    let core = open("core-held");
+    let ann = By::Player {
+        id: "ann",
+        may: &|_| true,
+    };
+    let id = core.create("a", "look", hash("x"), 0, ann).unwrap();
+    let limits = |calls| {
+        Change::Limits(key::OwnLimits {
+            calls_a_minute: calls,
+            ..key::OwnLimits::default()
+        })
+    };
+    let steps = [
+        (Change::Pause, Change::Resume),
+        (
+            Change::Confirm(Confirm::All),
+            Change::Confirm(Confirm::Danger),
+        ),
+        (limits(Some(5)), limits(None)),
+        (right("-me"), right("me")),
+        (right("-me"), Change::Reset(Entry::parse("me").unwrap())),
+        (right("-me"), Change::Level("moderate".to_owned())),
+    ];
+    for (bound, looser) in steps {
+        // What a player has set they take back themself, whoever has made the key.
+        if !matches!(bound, Change::Right(_)) {
+            core.change(&id, bound.clone(), ann).unwrap();
+            core.change(&id, looser.clone(), ann).unwrap();
+        }
+        core.change(&id, bound.clone(), By::Console).unwrap();
+        // Also after a start, and if the player has set the same again.
+        assert_eq!(core.reload(), []);
+        core.change(&id, bound, ann).unwrap();
+        let refused = core.change(&id, looser.clone(), ann).unwrap_err();
+        assert_eq!(refused.key, "key.of-console", "{looser:?}");
+        core.change(&id, looser, By::Console).unwrap();
+    }
+    core.change(&id, Change::Pause, ann).unwrap();
+    core.change(&id, Change::Resume, ann).unwrap();
+}
+
+#[test]
 fn a_damaged_file_is_not_written_over() {
     let core = open("core-damaged");
     core.create("a", "look", hash("x"), 0, By::Console).unwrap();

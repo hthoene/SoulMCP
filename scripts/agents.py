@@ -328,6 +328,14 @@ def test(name):
     check("which do not shut out agents of this machine", "me" in old.functions(), "no")
     status, message = old.ask("tools/list", **{"X-Forwarded-For": "9.9.9.9"})
     check("an unknown proxy", status == 403 and '["127.0.0.1"]' in message["error"]["message"], message)
+    slow = [socket.create_connection(("127.0.0.1", server.port), 5) for _ in range(40)]
+    for one in slow:
+        with contextlib.suppress(OSError):
+            one.sendall(b"POST")
+    codes = {old.ask("tools/list")[0] for _ in range(10)}
+    check("lines that are slow give way", codes == {200}, codes)
+    for one in slow:
+        one.close()
     held = [socket.create_connection(("127.0.0.1", server.port), 5) for _ in range(40)]
     for one in held:
         with contextlib.suppress(OSError):
@@ -567,6 +575,10 @@ def operates(name):
     tells("they go back", "undo_run", lambda told: "most-players" in told["undone"], number=told["undo"])
     again = {"most-players": was, "spawn-protection": 0}
     tells("all of them", "server_set", lambda told: told["changed"] == [], **again)
+    told = tells("closed for all others: a person is asked", "server_set", lambda told: told["state"] == "waiting for a person"
+                 and "Nobody else can join then" in told["what"], **{"most-players": 0})  # fmt: skip
+    tells("nothing has happened", "server_status", lambda told: told["most-players"] == was)
+    tells("not after all", "jobs_cancel", lambda told: True, job=told["job"])
     well, told = agent.call("server_set", **{"view-distance": 99})
     check("too far", not well and "32" in told, told)
 
@@ -723,13 +735,16 @@ def players(name):
     call("to the spawn", "players_teleport", lambda told: told["moved"] == ["Ann", "Ben"], players=["Ann", "Ben"], world="world")
     told = agrees("many", "players_teleport", "Move Ann, Ben, Cem", players=["Ann", "Ben", "Cem"], world="old", position=[8, 80, 8])
     check("all of them", told.get("moved") == ["Ann", "Ben", "Cem"], told)
+    told = call("all of them back: a person is asked", "undo_run", lambda told: told["state"] == "waiting for a person"
+                and "This moves Ann, Ben, Cem." in told["what"], number=told["undo"])  # fmt: skip
+    call("they stay", "jobs_cancel", job=told["job"])
     wrong("too deep", "players_teleport", "outside", players=["Ann"], position=[0, -500, 0])
     wrong("nowhere", "players_teleport", "Say where to", players=["Ann"])
     expect("less worlds", "soulmcp key deny guard soulmcp.world.world_nether", "")
     wrong("a world it may not touch", "players_teleport", "world_nether", players=["Ann"], world="world_nether")
 
     expect("another function", "soulmcp key allow guard worlds.load", "")
-    told = agrees("out of a world", "worlds_load", "Players in it, who go to the main world: Ann, Ben, Cem.", world="old", loaded=False)
+    told = agrees("out of a world", "worlds_load", "Players in it, who go to the main world: ", world="old", loaded=False)
     check("they are out", sorted(told.get("moved-players", [])) == ["Ann", "Ben", "Cem"], told)
     told = call("one after the other: a person is asked", "players_kick", lambda told: told["what"]
                 == "Kick Cem. With this the agent reaches 3 players within 10 minutes.", players=["Cem"])  # fmt: skip

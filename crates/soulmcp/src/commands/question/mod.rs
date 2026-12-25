@@ -42,14 +42,17 @@ impl Kind<SoulMcp> for Question {
     }
 }
 
-/// What people see when an agent waits for them: first what we know, then what the agent has
-/// written, as plain text on a line of its own that says so.
+/// What people see when an agent waits for them: first what we know, then what another plugin says and
+/// what the agent has written, as plain text, each on a line of its own that says whose it is.
 pub fn asked(job: &Job) -> Vec<Message> {
     let asked = &job.asked;
     let line = Message::new("question.asked");
     let line = line.arg(Message::text(&asked.key).tone(Tone::Accent));
     let question = &asked.question;
     let mut lines = vec![line.arg(plain(&question.text)).arg(asked.function.as_str())];
+    if let Some(words) = &question.by_plugin {
+        lines.push(Message::new("question.words-of-plugin").arg(plain(words)));
+    }
     if let Some(words) = &question.words {
         lines.push(Message::new("question.words").arg(plain(words)));
     }

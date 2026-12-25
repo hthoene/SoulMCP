@@ -110,6 +110,7 @@
   "soulmcp.question.not-yours": "You need %s yourself to agree to this.",
   "soulmcp.question.unknown": "No question with the number %s waits. Somebody has answered it, or it took too long.",
   "soulmcp.question.words": "The agent writes: \"%s\"",
+  "soulmcp.question.words-of-plugin": "The plugin writes: \"%s\"",
   "soulmcp.question.yes": "yes, %s",
   "soulmcp.question.yes-command.help": "Lets an agent do exactly what it has asked for. With always it may use this function for a while without asking.",
   "soulmcp.reload.help": "Reads settings, keys and texts again.",

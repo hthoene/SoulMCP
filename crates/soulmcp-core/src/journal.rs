@@ -37,8 +37,12 @@ const MOST_LETTERS: usize = 500;
 /// something in it.
 const MOST_INPUT: usize = 4000;
 const MOST_BRIEF: usize = 1000;
-/// Letters of a sentence in a line.
-const MOST_SENTENCE: usize = 2000;
+/// Bytes in a line of what a call does, which people have read, and of why it has not run, which
+/// often repeats what the agent has given.
+const MOST_ABOUT: usize = 2000;
+const MOST_WHY: usize = 300;
+/// The same in a short line.
+const MOST_SHORT: usize = 60;
 
 /// What became of a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -126,6 +130,22 @@ impl Shown {
         self.within(MOST_BRIEF, || whole)
     }
 
+    /// Only what tells it from others: the length and the hash.
+    fn short(&self) -> Self {
+        let text = self.value.to_string();
+        let mut value = json!({ "bytes": text.len(), "sha256": hex(&hash(&text)) });
+        if self.is_cut {
+            // Those of the whole.
+            for name in ["bytes", "sha256"] {
+                value[name] = self.value[name].clone();
+            }
+        }
+        Self {
+            value,
+            is_cut: true,
+        }
+    }
+
     /// As it is, or if it is too long the beginning, the length and the hash of the whole.
     fn within(self, most: usize, whole: impl FnOnce() -> String) -> Self {
         let text = self.value.to_string();
@@ -133,7 +153,7 @@ impl Shown {
             return self;
         }
         let whole = whole();
-        let start: String = text.chars().take(MOST_LETTERS).collect();
+        let start = shortened(&text, MOST_LETTERS);
         let value = json!({ "start": start, "bytes": whole.len(), "sha256": hex(&hash(&whole)) });
         Self {
             value,
@@ -175,6 +195,8 @@ struct Part {
 pub struct Journal {
     folder: PathBuf,
     open: Mutex<Option<Open>>,
+    /// The bytes each key has written on that day.
+    written: Mutex<(u64, BTreeMap<String, u64>)>,
     last_job: Mutex<u64>,
 }
 
@@ -184,16 +206,33 @@ impl Journal {
         Self {
             folder: folder.join(FOLDER),
             open: Mutex::default(),
+            written: Mutex::default(),
             last_job: Mutex::default(),
         }
     }
 
     /// Writes a line and answers its text. When this returns, the system has it: it survives a
-    /// crash of the server.
-    pub fn write(&self, line: &Line<'_>, now: u64, settings: &Log) -> io::Result<String> {
-        let sentence = |text: Option<&'_ str>| text.map(shortened).map(Cow::into_owned);
-        let (about, why) = (sentence(line.about), sentence(line.why));
+    /// crash of the server. Once its key has written `most` bytes on this day, 0 for any number,
+    /// the line is a short one: nobody shall push out what the others have done.
+    pub fn write(
+        &self,
+        line: &Line<'_>,
+        now: u64,
+        settings: &Log,
+        most: u64,
+    ) -> io::Result<String> {
+        let day = now / DAY;
+        let is_short = most > 0 && self.written(line.id, day, 0) >= most;
+        let mosts = if is_short {
+            [MOST_SHORT; 2]
+        } else {
+            [MOST_ABOUT, MOST_WHY]
+        };
+        let about = line.about.map(|text| shortened(text, mosts[0]));
+        let why = line.why.map(|text| shortened(text, mosts[1]));
+        let input = line.input.filter(|_| is_short).map(Shown::short);
         let line = Line {
+            input: input.as_ref().or(line.input),
             about: about.as_deref(),
             why: why.as_deref(),
             ..line.clone()
@@ -202,7 +241,6 @@ impl Journal {
         value["time"] = time::text(now).into();
         let text = value.to_string();
         let written = format!("{text}\n");
-        let day = now / DAY;
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         let is_full = |open: &Open| open.day != day || open.size >= most_of_a_file(settings);
         if open.as_ref().is_none_or(is_full) {
@@ -212,7 +250,23 @@ impl Journal {
             open.file.write_all(written.as_bytes())?;
             open.size += written.len() as u64;
         }
+        drop(open);
+        self.written(line.id, day, written.len() as u64);
         Ok(text)
+    }
+
+    /// How much a key has written on this day, with so much more. What people do counts for nobody.
+    fn written(&self, id: &str, day: u64, more: u64) -> u64 {
+        let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        if written.0 != day {
+            *written = (day, BTreeMap::new());
+        }
+        if id.is_empty() {
+            return 0;
+        }
+        let bytes = written.1.entry(id.to_owned()).or_default();
+        *bytes += more;
+        *bytes
     }
 
     /// The file for the next lines: the last one of the day while it has room, or else a new one.
@@ -331,10 +385,20 @@ fn most_of_a_file(settings: &Log) -> u64 {
     (settings.size_mb * 1_000_000 / FILES).min(FILE_BYTES)
 }
 
-/// A sentence as long as a line should have it.
-fn shortened(text: &str) -> Cow<'_, str> {
-    match text.char_indices().nth(MOST_SENTENCE) {
-        Some((end, _)) => format!("{}…", &text[..end]).into(),
+/// The beginning of a text that takes at most so many bytes in a line, where some letters take more
+/// than they have.
+fn shortened(text: &str, most: usize) -> Cow<'_, str> {
+    let mut bytes = 0;
+    let end = text.char_indices().find(|(_, letter)| {
+        bytes += match letter {
+            '"' | '\\' => 2,
+            letter if letter.is_control() => 6,
+            letter => letter.len_utf8(),
+        };
+        bytes > most
+    });
+    match end {
+        Some((end, _)) => format!("{}…", text.get(..end).unwrap_or_default()).into(),
         None => text.into(),
     }
 }
@@ -457,7 +521,7 @@ mod tests {
         let input = Shown::of(&json!({
             "text": "é".repeat(501), "a": [{ "db-password": "abc" }], "token": ["x"], "monkey": 1,
         }));
-        let text = journal.write(&line(&input), 0, &Log::default()).unwrap();
+        let text = journal.write(&line(&input), 0, &Log::default(), 0).unwrap();
         let read: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(read["input"]["a"][0]["db-password"], "<hidden>");
         assert_eq!(read["input"]["token"], "<hidden>");
@@ -482,7 +546,7 @@ mod tests {
             line.key = if number % 2 == 0 { "even" } else { "odd" };
             line.job = Some(number);
             journal
-                .write(&line, number * DAY / 2, &Log::default())
+                .write(&line, number * DAY / 2, &Log::default(), 0)
                 .unwrap();
         }
         fs::write(folder.join("log/1970-01-04.jsonl"), "{ damaged\n").unwrap();
@@ -504,10 +568,12 @@ mod tests {
             ..Log::default()
         };
         for day in 0..6 {
-            journal.write(&line(&input), day * DAY, &settings).unwrap();
+            journal
+                .write(&line(&input), day * DAY, &settings, 0)
+                .unwrap();
         }
         fs::write(folder.join("log/note.txt"), "mine").unwrap();
-        journal.write(&line(&input), 6 * DAY, &settings).unwrap();
+        journal.write(&line(&input), 6 * DAY, &settings, 0).unwrap();
         let files = fs::read_dir(folder.join("log")).unwrap().flatten();
         let mut names: Vec<_> = files
             .map(|file| file.file_name().into_string().unwrap())
@@ -538,7 +604,7 @@ mod tests {
             job: Some(7),
             ..line(&small)
         };
-        journal.write(&quiet, 0, &settings).unwrap();
+        journal.write(&quiet, 0, &settings, 0).unwrap();
         journal.numbered(7);
         // Many fields and nested lists, which are not shortened one by one.
         let fields = (0..9000).map(|n| (format!("k{n}"), json!(vec![["\"key\":\"quiet\""; 9]; 9])));
@@ -548,20 +614,21 @@ mod tests {
         );
         let sentence = "x".repeat(9000);
         let loud = Line {
+            about: Some(&sentence),
             why: Some(&sentence),
             ..line(&large)
         };
         let size = || -> u64 { journal.parts().iter().map(|part| part.size).sum() };
-        for _ in 0..300 {
-            journal.write(&loud, 0, &settings).unwrap();
+        for _ in 0..200 {
+            journal.write(&loud, 0, &settings, 0).unwrap();
         }
         // It lies more than one block and several files back.
         assert!(size() > 2 * BLOCK && journal.parts().len() > 5);
         assert_eq!(journal.last(Some("quiet"), 5).len(), 1);
-        assert_eq!(journal.last(Some("helper"), 299).len(), 299);
+        assert_eq!(journal.last(Some("helper"), 199).len(), 199);
         assert_eq!(journal.jobs().1.len(), 1);
         for _ in 0..500 {
-            journal.write(&loud, 0, &settings).unwrap();
+            journal.write(&loud, 0, &settings, 0).unwrap();
             assert!(size() <= 1_000_000);
         }
         // Even now no number comes twice.
@@ -574,9 +641,57 @@ mod tests {
         let shown = Shown::of(&input("x"));
         assert_eq!(shown, Shown::of(&input("y")));
         let start = shown.value()["start"].as_str().unwrap();
-        assert!(start.len() == MOST_LETTERS && shown.value()["sha256"].is_string());
+        assert!(
+            (300..=MOST_LETTERS + 3).contains(&start.len()) && shown.value()["sha256"].is_string()
+        );
         assert_eq!(shown.clone().brief(), shown);
         let refused = Shown::of(&json!({ "a": vec!["name"; 200] }));
         assert!(refused.value()["a"].is_array() && refused.brief().value()["start"].is_string());
+    }
+
+    #[test]
+    fn a_line_is_measured_in_bytes_and_gets_short_after_the_share_of_a_day() {
+        let folder = folder("journal-share");
+        let journal = Journal::new(&folder);
+        // A name that does not exist stands in the input and in the reason.
+        let name = "\u{1f600}".repeat(3000);
+        let input = Shown::of(&json!({ "player": name })).brief();
+        let why = format!("There is no player {name}.");
+        let loud = Line {
+            why: Some(&why),
+            job: Some(4),
+            ..line(&input)
+        };
+        let write = |line: &Line<'_>, now, most| {
+            let text = journal.write(line, now, &Log::default(), most);
+            text.unwrap()
+        };
+        let most = 20_000;
+        let lengths: Vec<_> = (0..100).map(|_| write(&loud, 0, most).len()).collect();
+        assert!(lengths[0] < 2000, "{}", lengths[0]);
+        assert!(lengths[99] < 400, "{}", lengths[99]);
+        let short: Value = serde_json::from_str(&write(&loud, 0, most)).unwrap();
+        assert_eq!(short["input"]["sha256"], input.value()["sha256"]);
+        assert_eq!(
+            (&short["job"], &short["what"]),
+            (&4.into(), &"begins".into())
+        );
+        // The others have a share of their own, and so has the next day.
+        assert!(
+            write(
+                &Line {
+                    id: "k2",
+                    ..loud.clone()
+                },
+                0,
+                most
+            )
+            .len()
+                > 1000
+        );
+        assert!(write(&loud, DAY, most).len() > 1000);
+        assert!((0..100).all(|_| write(&loud, DAY, 0).len() > 1000));
+        assert_eq!(shortened("a\"\u{7}b", 8), "a\"…");
+        assert_eq!(shortened("a\"\u{7}b", 10), "a\"\u{7}b");
     }
 }

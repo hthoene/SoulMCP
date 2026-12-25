@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use soulkit::files::Problem;
 use soulkit::message::{Message, Text};
 
-use crate::key::{Confirm, Hash, Key, Listing, OwnLimits, from_hex, hex};
+use crate::key::{Confirm, Hash, Held, Key, Listing, OwnLimits, from_hex, hex};
 use crate::net::Net;
 use crate::node::Entry;
 use crate::settings::CONFIRMS;
@@ -38,7 +38,8 @@ const ABOUT: &str = "\
 #   addresses the only addresses it may come from: [\"10.0.0.5\", \"192.168.0.0/16\"]
 #   paused    true lets it rest
 #   limits    calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions,
-#             questions-a-minute
+#             questions-a-minute, log-mb-a-day
+#   held      what the console has set, which only it loosens: pause, confirm, limits, rights
 ";
 
 /// The words for [`Listing`].
@@ -46,6 +47,13 @@ pub const LISTINGS: &[(&str, Listing)] = &[
     ("auto", Listing::Auto),
     ("short", Listing::Short),
     ("all", Listing::All),
+];
+
+const HOLDS: &[(&str, Held)] = &[
+    ("pause", Held::Pause),
+    ("confirm", Held::Confirm),
+    ("limits", Held::Limits),
+    ("rights", Held::Rights),
 ];
 
 /// The word of a value.
@@ -93,6 +101,8 @@ struct Written {
     made: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     made_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    held: Vec<String>,
     secret_sha256: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     secret_before_sha256: Option<String>,
@@ -117,6 +127,8 @@ struct WrittenLimits {
     questions: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     questions_a_minute: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    log_mb_a_day: Option<u32>,
 }
 
 impl WrittenLimits {
@@ -147,6 +159,11 @@ impl Written {
             paused: key.is_paused,
             made: Some(time::text(key.made)),
             made_by: key.by.clone(),
+            held: key
+                .held
+                .iter()
+                .map(|held| word(HOLDS, *held).to_owned())
+                .collect(),
             secret_sha256: hex(&key.hash),
             secret_before_sha256: before.map(|(hash, _)| hex(hash)),
             secret_before_until: before.map(|(_, until)| time::text(*until)),
@@ -157,6 +174,7 @@ impl Written {
                 pictures_a_minute: limits.pictures_a_minute,
                 questions: limits.questions,
                 questions_a_minute: limits.questions_a_minute,
+                log_mb_a_day: limits.log_mb_a_day,
             },
         }
     }
@@ -187,6 +205,8 @@ impl Written {
         let addresses = self.addresses.iter();
         let addresses =
             addresses.map(|text| Net::parse(text).ok_or_else(|| not("addresses", text)));
+        let held = self.held.iter();
+        let held = held.map(|typed| by_word(HOLDS, typed).ok_or_else(|| not("held", typed)));
         let ends = self.ends.as_ref().map(|text| read_time("ends", text));
         let made = self.made.as_ref().map(|text| read_time("made", text));
         if let Some(world) = self
@@ -205,6 +225,7 @@ impl Written {
             worlds: self.worlds,
             ceiling: self.only,
             by: self.made_by,
+            held: held.collect::<Result<_, _>>()?,
             before: before.zip(until),
             is_paused: self.paused,
             ends: ends.transpose()?,
@@ -218,6 +239,7 @@ impl Written {
                 pictures_a_minute: self.limits.pictures_a_minute,
                 questions: self.limits.questions,
                 questions_a_minute: self.limits.questions_a_minute,
+                log_mb_a_day: self.limits.log_mb_a_day,
             },
             made: made.transpose()?.unwrap_or(0),
         })
@@ -390,6 +412,7 @@ mod tests {
             worlds: Some(vec!["event_*".to_owned()]),
             ceiling: Some(vec!["soulmcp.fn.me".to_owned()]),
             by: Some("ann".to_owned()),
+            held: [Held::Pause, Held::Rights].into(),
             hash: hash("x"),
             before: Some((hash("y"), 1_800_000_000)),
             is_paused: true,

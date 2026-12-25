@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
 use serde_json::Value as Json;
 use soulkit_api::record;
@@ -11,6 +12,7 @@ use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::New;
 
 use super::super::places::{find, seen};
+use super::super::players::online;
 use super::super::strangers::letters;
 use super::super::tick::failed;
 use super::super::undo::again;
@@ -371,6 +373,13 @@ fn in_words(changes: &[Changed]) -> String {
     changes.collect::<Vec<_>>().join(", ")
 }
 
+/// Whether a lower limit of players, from the first to the second, closes the server for everybody who
+/// is not `there` yet, like a whitelist.
+fn shuts_out((before, now): (u32, i32), there: usize) -> bool {
+    let now = usize::try_from(now).unwrap_or_default();
+    now < before as usize && now <= there
+}
+
 /// A message of the day as `server.properties` has it, which knows no JSON.
 fn in_file(given: &str) -> String {
     if is_json(given) {
@@ -396,7 +405,8 @@ impl Own for Set {
     fn tool() -> Tool {
         let text = "Changes settings of the server: message of the day, player limit, view distance, \
             protected spawn, when it pauses while empty. It counts at once and until the next \
-            restart. A shorter view distance takes work off a slow server.";
+            restart. A shorter view distance takes work off a slow server. A person has to agree if \
+            nobody else could join.";
         Tool::change("server.set", text)
             .title("Change the server")
             .undo()
@@ -417,11 +427,27 @@ impl Own for Set {
         if changes.is_empty() {
             return Ok(Some("Change nothing: the server is so already.".into()));
         }
-        let text = format!("Change until the next restart: {}.", in_words(&changes));
+        let mut text = format!("Change until the next restart: {}.", in_words(&changes));
+        let mut facts = Vec::new();
+        if let Some(change) = plan.players {
+            let there = online()?.len();
+            if shuts_out(change, there) {
+                let _ = write!(
+                    text,
+                    " Nobody else can join then: {there} players are in the game."
+                );
+                facts.push("nobody can join".to_owned());
+            }
+        }
+        let asks = !facts.is_empty();
         let words = plan.message.map(|message| message.given);
-        Ok(Some(
-            Question::from(text).with_words(&words.unwrap_or_default()),
-        ))
+        let question = Question::from(text)
+            .with_words(&words.unwrap_or_default())
+            .with_facts(facts);
+        if asks {
+            return Err(Stop::Ask(question));
+        }
+        Ok(Some(question))
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
@@ -471,6 +497,12 @@ mod tests {
         let colored = |letter| format!(r##"{{"text":"{letter}","color":"#ff0000"}}"##);
         let rich = vec![colored('x'); 118].join(",");
         assert!(message(&format!("[{rich}]")).is_ok());
+    }
+
+    #[test]
+    fn a_limit_that_shuts_out_everybody_else_needs_a_person() {
+        assert!(shuts_out((20, 0), 0) && shuts_out((20, 3), 5) && shuts_out((20, 5), 5));
+        assert!(!shuts_out((20, 6), 5) && !shuts_out((0, 20), 5) && !shuts_out((3, 4), 5));
     }
 
     #[test]

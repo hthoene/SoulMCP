@@ -1,5 +1,6 @@
 use std::fs;
 use std::sync::mpsc;
+use std::thread;
 
 use soulkit::testing::folder;
 use soulkit_api::record;
@@ -404,12 +405,15 @@ fn a_call_that_was_let_in_is_looked_at_again_when_it_is_whole() {
 fn calls_over_the_limit_share_a_line() {
     let server = server("flood");
     let large = json!({ "text": "x".repeat(100_000) });
+    let start = Instant::now();
     // An invented name takes from the same limit.
     for name in ["sample_reads", "nobody"].iter().cycle().take(100) {
         server.call(name, &large);
     }
     let lines = server.journal();
-    assert!((21..=23).contains(&lines.len()), "{}", lines.len());
+    // Two more are free with each second it takes.
+    let most = 22 + usize::try_from(2 * start.elapsed().as_secs()).unwrap() + 2;
+    assert!((21..=most).contains(&lines.len()), "{}", lines.len());
     let (gate, start) = (&server.gate, Instant::now());
     let minute = |number: u64| {
         gate.write_refused(
@@ -487,6 +491,18 @@ fn an_address_with_many_wrong_keys_is_shut_out() {
             .admit(&[host], &server.bearer(), [8, 8, 8, 8].into())
             .is_ok()
     );
+}
+
+#[test]
+fn many_wrong_keys_from_this_machine_hold_no_place() {
+    let server = server("no-wait");
+    let (host, start) = (("host", "localhost"), Instant::now());
+    let answers: Vec<_> = (0..30)
+        .map(|_| server.admit(&[host], "soulmcp_a_b", HERE).unwrap_err())
+        .collect();
+    assert_eq!((answers[0], answers[29]), (401, 429));
+    assert!(start.elapsed() < Duration::from_millis(900));
+    assert!(server.admit(&[host], &server.bearer(), HERE).is_ok());
 }
 
 /// Whatever way an agent takes, a function it may not have is as unknown as one that is not there.
@@ -579,6 +595,43 @@ fn nothing_changes_without_a_log() {
             .starts_with("Nothing has happened")
     );
     assert_eq!(server.says("sample_reads", &json!({})), "{}");
+}
+
+#[test]
+fn what_a_plugin_would_do_stands_apart_from_our_words() {
+    let server = server("words-of-plugin");
+    let tool = Tool::danger("price", "Changes a price.").title("Change a price");
+    let tool = tool.preview().of::<Input, Input>();
+    server.core.offer(vec![Source::new(Some("shop"), [tool])]);
+    server.change(Change::Right(Entry::parse("shop.*").unwrap()));
+    server.says("shop_price", &json!({ "number": 5 }));
+    let question = server.gate.jobs.get(1).unwrap().asked.question;
+    assert_eq!(question.text, "Change a price, in the plugin shop");
+    assert_eq!(question.by_plugin.as_deref(), Some("number 5"));
+}
+
+#[test]
+fn a_new_secret_ends_what_was_begun_with_the_old_one() {
+    let server = server("renewed-work");
+    server.says("sample_digs", &json!({ "number": 1 }));
+    server.says("sample_destroys", &json!({ "number": 9 }));
+    let usage = server.gate.usage(&server.id);
+    usage.agree("sample.destroys", Instant::now() + KEEP_ALIVE);
+    assert_eq!(server.gate.jobs.of(&server.id).len(), 2);
+    server.change(Change::Secret(hash("other"), None));
+    server
+        .gate
+        .renewed(&server.core, &server.runner, &server.id);
+    // The work stops at its next step, and nobody can agree any more.
+    assert_eq!(server.gate.jobs.of(&server.id), []);
+    assert!(server.gate.jobs.is_cancelled(1));
+    assert!(server.gate.jobs.take(2, Instant::now()).is_none());
+    assert!(!usage.is_agreed("sample.destroys", Instant::now()));
+    let line = &server.gate.journal.last(None, 1)[0];
+    assert_eq!(
+        (&line["job"], &line["what"]),
+        (&2.into(), &"declined".into())
+    );
 }
 
 #[test]
@@ -766,7 +819,9 @@ impl Server {
 
 #[test]
 fn long_work_has_a_number_from_the_first_moment() {
-    let server = server("long");
+    let mut server = server("long");
+    // Enough for the other thread to begin, also on a busy machine.
+    server.gate.quick = Duration::from_millis(300);
     let jobs = &server.gate.jobs;
     while_working(&server, || {
         let answer = server.call("sample_digs", &json!({ "number": 3 }));
@@ -793,6 +848,11 @@ fn long_work_has_a_number_from_the_first_moment() {
         assert!(end.why.unwrap().starts_with("It was cancelled."));
         // So does one whose key loses the right.
         server.call("sample_digs", &json!({ "number": 4 }));
+        let start = Instant::now();
+        while jobs.get(2).unwrap().share.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            thread::yield_now();
+        }
         server.change(Change::Right(Entry::parse("-sample.digs").unwrap()));
         assert!(
             server

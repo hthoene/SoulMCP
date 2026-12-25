@@ -1,6 +1,6 @@
 //! Settings, keys and functions together, and what a change of them reaches.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use soulkit::config::Current;
 use soulkit::files::Problem;
 use soulkit::message::{Message, Text};
 
-use crate::key::{self, Confirm, Key, Listing, OwnLimits};
+use crate::key::{self, Confirm, Held, Key, Listing, OwnLimits};
 use crate::keys::{Keys, MOST_KEYS};
 use crate::level::{FULL, Levels};
 use crate::node::{Entry, FUNCTION, Rules};
@@ -312,6 +312,7 @@ impl Core {
             worlds: None,
             ceiling: None,
             by: None,
+            held: BTreeSet::new(),
             hash: key::Hash::default(),
             before: None,
             is_paused: false,
@@ -370,6 +371,7 @@ impl Core {
             worlds: None,
             ceiling: None,
             by: None,
+            held: BTreeSet::new(),
             hash,
             before: None,
             is_paused: false,
@@ -424,16 +426,51 @@ impl Core {
     }
 
     fn apply(&self, key: &mut Key, change: Change, by: By<'_>) -> Result<(), Text> {
-        // What only takes something away anybody may do who may use the command. A bound that the
-        // console has set only the console loosens.
-        let is_looser = match &change {
-            Change::Resume => key.is_paused,
-            Change::Confirm(confirm) => confirm.strictness() < key.confirm.strictness(),
-            Change::Limits(limits) => limits.is_wider_than(key.limits, &self.settings.get().limits),
-            _ => false,
+        // What only takes something away anybody may do who may use the command. What the console
+        // has set only the console loosens: at a key of its own everything, at one of a player what
+        // it has bounded there.
+        let settings = self.settings.get();
+        let looser = match &change {
+            Change::Resume if key.is_paused => Some(Held::Pause),
+            Change::Confirm(confirm) if confirm.strictness() < key.confirm.strictness() => {
+                Some(Held::Confirm)
+            }
+            Change::Limits(limits) if limits.is_wider_than(key.limits, &settings) => {
+                Some(Held::Limits)
+            }
+            Change::Right(entry) if entry.allows() => Some(Held::Rights),
+            Change::Reset(_) | Change::Level(_) => Some(Held::Rights),
+            _ => None,
         };
-        if is_looser && key.ceiling.is_none() && matches!(by, By::Player { .. }) {
+        let is_held = |held: &Held| key.held.contains(held);
+        if let (By::Player { .. }, Some(looser)) = (by, looser)
+            && (key.ceiling.is_none() || is_held(&looser))
+        {
             return Err(text("key.of-console", key.name.clone()));
+        }
+        if matches!(by, By::Console) && key.ceiling.is_some() {
+            let (held, is_bound) = match &change {
+                Change::Pause => (Some(Held::Pause), true),
+                Change::Resume => (Some(Held::Pause), false),
+                Change::Confirm(confirm) => {
+                    let usual = settings.confirm.default.strictness();
+                    (Some(Held::Confirm), confirm.strictness() > usual)
+                }
+                Change::Limits(limits) => {
+                    let is_bound = OwnLimits::default().is_wider_than(*limits, &settings);
+                    (Some(Held::Limits), is_bound)
+                }
+                Change::Right(entry) => (
+                    Some(Held::Rights),
+                    !entry.allows() || is_held(&Held::Rights),
+                ),
+                Change::Level(_) => (Some(Held::Rights), true),
+                Change::Reset(_) | Change::Listing(_) | Change::Secret(..) => (None, false),
+            };
+            if let Some(held) = held {
+                key.held.remove(&held);
+                key.held.extend(is_bound.then_some(held));
+            }
         }
         match change {
             Change::Pause => key.is_paused = true,

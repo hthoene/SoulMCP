@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 use soulkit_api::tools::{Class, Tool};
 
 use crate::doors::is_door;
+use crate::hide::line;
 use crate::node::FUNCTION;
 use crate::search::Index;
 
@@ -78,6 +79,17 @@ pub struct Function {
 }
 
 impl Function {
+    /// What it does, for people who are asked about it: its title, and the plugin it comes from.
+    pub fn title(&self) -> String {
+        /// Letters a plugin has for it.
+        const MOST: usize = 100;
+        let title = self.tool.title.as_deref().unwrap_or(&self.name);
+        match &self.plugin {
+            Some(plugin) => format!("{}, in the plugin {plugin}", line(title, MOST)),
+            None => title.to_owned(),
+        }
+    }
+
     /// The group: the plugin or the first part of the name.
     pub fn group(&self) -> &str {
         self.name.split('.').next().unwrap_or_default()

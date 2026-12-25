@@ -1,12 +1,13 @@
 //! The key of an agent.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
 use crate::net::Net;
 use crate::node::Entry;
-use crate::settings::Limits;
+use crate::settings::Settings;
 
 /// What a key asks a person for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,12 +62,15 @@ pub struct OwnLimits {
     pub questions: Option<u32>,
     /// New questions to people a minute.
     pub questions_a_minute: Option<u32>,
+    /// Megabytes in the log a day.
+    pub log_mb_a_day: Option<u32>,
 }
 
 impl OwnLimits {
     /// Whether one of these is wider than before, where those of the settings count for a key that has
     /// none of its own.
-    pub fn is_wider_than(self, before: Self, all: &Limits) -> bool {
+    pub fn is_wider_than(self, before: Self, settings: &Settings) -> bool {
+        let all = &settings.limits;
         // 0 is no limit.
         let width = |own: Option<u32>, all: u32| match own.unwrap_or(all) {
             0 => u32::MAX,
@@ -91,10 +95,28 @@ impl OwnLimits {
                 before.questions_a_minute,
                 all.questions_a_minute,
             ),
+            (
+                self.log_mb_a_day,
+                before.log_mb_a_day,
+                settings.log.key_mb_a_day,
+            ),
         ];
         let is_wider = |(new, old, all)| width(new, all) > width(old, all);
         pairs.into_iter().any(is_wider)
     }
+}
+
+/// What the console has set at a key that a player has made. Only the console loosens it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Held {
+    /// It rests.
+    Pause,
+    /// What it asks a person for.
+    Confirm,
+    /// Its limits.
+    Limits,
+    /// What it was denied, or its level.
+    Rights,
 }
 
 /// The hash of a secret.
@@ -116,6 +138,8 @@ pub struct Key {
     pub ceiling: Option<Vec<String>>,
     /// The player who has made it.
     pub by: Option<String>,
+    /// What only the console loosens although a player has made the key.
+    pub held: BTreeSet<Held>,
     /// The hash of its secret.
     pub hash: Hash,
     /// The hash of the secret before, and until when that still counts.

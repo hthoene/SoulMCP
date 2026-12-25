@@ -57,6 +57,10 @@ settings! {
         /// The private key without a password, such as privkey.pem of certbot. The user the server
         /// runs as has to be able to read it, and nobody else should.
         key: String = String::new() => Text,
+        /// New connections a second from one address (IPv6: a /56), since each costs the processor
+        /// about a millisecond. Addresses from which an agent has come in before, this machine and
+        /// trusted-proxies have no limit. 0 means no limit.
+        handshakes_a_second: u32 = 20 => Whole(0, 10_000),
     }
 }
 
@@ -89,6 +93,11 @@ settings! {
         /// Connections at the same time. One of eight is kept for addresses from which an agent has
         /// come in before, and one key never takes more than three of four.
         connections: usize = 32 => Whole(1, 256),
+        /// Connections from one address (IPv6: a /64) that have not shown a key yet; from a /56 twice
+        /// as many. One more cuts the oldest of them, as it does when no place is left at all: an
+        /// agent shows its key at once. This machine and trusted-proxies stand for many and have only
+        /// the limit of all places.
+        strangers: usize = 8 => Whole(1, 256),
         tls: Encryption,
     }
 }
@@ -180,7 +189,7 @@ settings! {
         /// (backup.keep in soulshale.toml), and a new one pushes the oldest out.
         backup_minutes: u32 = 10 => Whole(0, 1440),
         /// Wrong keys from an address within a minute until it is shut out for 10 minutes. A right
-        /// key opens all the same. Addresses of this machine are only slowed down.
+        /// key opens all the same. Addresses of this machine are never shut out; they only get a 429.
         wrong_keys: u32 = 10 => Whole(1, 1000),
     }
 }
@@ -201,8 +210,23 @@ settings! {
         days: u32 = 90 => Whole(1, 3650),
         /// Megabytes all of it takes at most. The oldest file goes first.
         size_mb: u64 = 1000 => Whole(1, 1_000_000),
+        /// Megabytes one key writes in a day. After that its lines are short ones for the rest of the
+        /// day: the function, what became of it, and only the hash of the input. So no agent pushes
+        /// out what the others have done. Never more than a twentieth of size-mb. 0 means no limit;
+        /// /soulmcp key limit has one for a single key.
+        key_mb_a_day: u32 = 20 => Whole(0, 100_000),
         /// Whether the console shows it as well, for servers that collect their log elsewhere.
         also_console: bool = false => Switch,
+    }
+}
+
+impl Log {
+    /// The bytes a key writes in a day before its lines get short, 0 for any number. What is set for
+    /// this key alone counts as it is.
+    pub fn share(&self, own: Option<u32>) -> u64 {
+        const MB: u64 = 1_000_000;
+        let usual = (u64::from(self.key_mb_a_day) * MB).min(self.size_mb * MB / 20);
+        own.map_or(usual, |own| u64::from(own) * MB)
     }
 }
 
@@ -272,6 +296,19 @@ mod tests {
     use soulkit::testing::check_settings;
 
     use super::*;
+
+    #[test]
+    fn a_small_log_has_small_shares() {
+        let log = |size_mb, key_mb_a_day| Log {
+            size_mb,
+            key_mb_a_day,
+            ..Log::default()
+        };
+        assert_eq!(Log::default().share(None), 20_000_000);
+        assert_eq!(log(10, 20).share(None), 500_000);
+        assert_eq!((log(10, 0).share(None), log(10, 20).share(Some(0))), (0, 0));
+        assert_eq!(log(10, 20).share(Some(7)), 7_000_000);
+    }
 
     #[test]
     fn every_setting_is_described_and_admits_its_default() {
