@@ -8,7 +8,9 @@ use soulmcp_core::core::Change;
 use super::super::{KeyName, SOULMCP, as_sender, refused};
 use super::create::CLIENTS;
 use super::{hand_over, name};
-use crate::state::{Client, new_secret, now};
+use soulmcp_core::gate::now;
+
+use crate::state::{Client, new_secret};
 use crate::{Command, SoulMcp};
 
 const HOUR: u64 = 3600;

@@ -10,7 +10,8 @@ use crate::settings::LevelSettings;
 
 /// The levels there always are, each with the one it builds on and what it adds.
 const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
-    ("none", None, &[]),
+    // What concerns only the key itself: without it nobody could fetch what a person has agreed to.
+    ("none", None, &["me", "jobs.wait"]),
     (
         "look",
         None,

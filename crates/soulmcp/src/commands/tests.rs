@@ -142,3 +142,61 @@ fn a_plugin_is_allowed_and_shut_out() {
         assert!(said.contains(part), "{line}: {said}");
     }
 }
+
+/// Lets the agent of a key ask for something dangerous.
+fn asks(state: &State, input: &str) {
+    use soulkit_api::sdk::calls::Data;
+    use soulmcp_core::jobs::Asked;
+
+    let id = state.core.keys().find("helper").unwrap().to_owned();
+    let asked = Asked {
+        id,
+        key: "helper".to_owned(),
+        function: "players.kick".to_owned(),
+        input: Data::from(input),
+        shown: serde_json::json!({ "why": input }),
+        text: "Kick".to_owned(),
+    };
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    state.gate.jobs.ask(asked, until, 9).unwrap();
+}
+
+#[test]
+fn people_answer_the_questions_of_agents() {
+    let state = state("questions");
+    let console = Somebody::console(Arc::clone(&state));
+    says(&console, "/soulmcp key create helper full");
+    asks(&state, "one");
+    asks(&state, "two");
+    asks(&state, "three");
+    let said = says(&console, "/soulmcp details 1");
+    assert!(
+        said.contains("helper waits for you: Kick (players.kick)"),
+        "{said}"
+    );
+    assert!(
+        said.contains("\"why\": \"one\"") && said.contains("[Yes, 1]"),
+        "{said}"
+    );
+    assert!(says(&console, "/soulmcp no 1 not today").contains("is told no"));
+    assert!(says(&console, "/soulmcp yes 1").contains("No question with the number 1"));
+    let kick = format!("{FUNCTION}players.kick");
+    let player = Somebody::player(Arc::clone(&state)).without(&kick);
+    let said = says(&player, "/soulmcp yes 2");
+    assert!(said.contains("yourself to agree"), "{said}");
+    assert!(says(&console, "/soulmcp yes 2 always").contains("60 minutes"));
+    assert!(says(&console, "/soulmcp yes 3").contains("may go on"));
+    assert_eq!(state.gate.jobs.questions().len(), 0);
+    state.close();
+}
+
+#[test]
+fn the_emergency_stop_outlives_a_restart() {
+    let state = state("stop");
+    let console = Somebody::console(Arc::clone(&state));
+    assert!(says(&console, "/soulmcp stop").contains("Stopped"));
+    assert!(state.gate.is_over() && crate::connection::is_stopped(&state));
+    assert!(says(&console, "/soulmcp").contains("emergency stop is on"));
+    assert!(says(&console, "/soulmcp start").contains("no key that counts"));
+    assert!(!state.gate.is_over() && !crate::connection::is_stopped(&state));
+}

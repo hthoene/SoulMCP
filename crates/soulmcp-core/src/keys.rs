@@ -12,6 +12,7 @@ use soulkit::files::Problem;
 use soulkit::message::{Message, Text};
 
 use crate::key::{Confirm, Hash, Key, Listing, OwnLimits, from_hex, hex};
+use crate::net::Net;
 use crate::node::Entry;
 use crate::settings::CONFIRMS;
 use crate::time;
@@ -34,7 +35,7 @@ const ABOUT: &str = "\
 #   confirm   asks a person before: danger, all, after-foreign-text, never
 #   list      how the agent sees its functions: auto, short, all
 #   ends      the day or time it ends: 2027-01-31
-#   addresses the only addresses it may come from
+#   addresses the only addresses it may come from: [\"10.0.0.5\", \"192.168.0.0/16\"]
 #   paused    true lets it rest
 #   limits    calls-a-minute, calls-at-once, pictures-a-minute
 ";
@@ -135,7 +136,7 @@ impl Written {
             confirm: Some(word(CONFIRMS, key.confirm).to_owned()),
             list: (key.listing != Listing::Auto).then(|| word(LISTINGS, key.listing).to_owned()),
             ends: key.ends.map(time::text),
-            addresses: key.addresses.clone(),
+            addresses: key.addresses.iter().map(Net::to_string).collect(),
             paused: key.is_paused,
             made: Some(time::text(key.made)),
             made_by: key.by.clone(),
@@ -173,6 +174,9 @@ impl Written {
             .as_ref()
             .map(|text| read_time("secret-before-until", text))
             .transpose()?;
+        let addresses = self.addresses.iter();
+        let addresses =
+            addresses.map(|text| Net::parse(text).ok_or_else(|| not("addresses", text)));
         let ends = self.ends.as_ref().map(|text| read_time("ends", text));
         let made = self.made.as_ref().map(|text| read_time("made", text));
         if let Some(world) = self
@@ -194,7 +198,7 @@ impl Written {
             before: before.zip(until),
             is_paused: self.paused,
             ends: ends.transpose()?,
-            addresses: self.addresses,
+            addresses: addresses.collect::<Result<_, _>>()?,
             confirm,
             listing,
             limits: OwnLimits {
@@ -377,7 +381,7 @@ mod tests {
             before: Some((hash("y"), 1_800_000_000)),
             is_paused: true,
             ends: Some(1_900_000_000),
-            addresses: vec!["10.0.0.1".to_owned()],
+            addresses: vec![Net::parse("10.0.0.1").unwrap()],
             confirm: Confirm::Never,
             listing: Listing::Short,
             limits: OwnLimits {

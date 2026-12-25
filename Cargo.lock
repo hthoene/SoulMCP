@@ -108,6 +108,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "httparse"
+version = "1.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
+
+[[package]]
 name = "id-arena"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -301,10 +307,12 @@ dependencies = [
 name = "soulmcp"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "soulkit",
  "soulkit-api",
  "soulkit-server",
  "soulmcp-core",
+ "soulmcp-http",
 ]
 
 [[package]]
@@ -318,6 +326,14 @@ dependencies = [
  "soulkit",
  "soulkit-api",
  "toml",
+]
+
+[[package]]
+name = "soulmcp-http"
+version = "0.1.0"
+dependencies = [
+ "httparse",
+ "soulkit",
 ]
 
 [[package]]

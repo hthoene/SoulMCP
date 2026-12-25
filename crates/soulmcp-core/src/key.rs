@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
+use crate::net::Net;
 use crate::node::Entry;
 
 /// What a key asks a person for.
@@ -71,7 +72,7 @@ pub struct Key {
     /// When it ends, in seconds since 1970.
     pub ends: Option<u64>,
     /// The only addresses it may come from.
-    pub addresses: Vec<String>,
+    pub addresses: Vec<Net>,
     /// What it asks a person for.
     pub confirm: Confirm,
     /// How the agent sees its functions.

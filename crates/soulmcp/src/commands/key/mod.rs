@@ -33,6 +33,7 @@ fn change(
     Outcome::later(move |caller| {
         let changed = as_sender(caller, |by| state.core.change(&id, change, by));
         changed.map_err(refused)?;
+        state.connection.update(&state);
         Ok(done(name(&state, &id)).into())
     })
 }

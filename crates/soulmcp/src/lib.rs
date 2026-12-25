@@ -5,7 +5,9 @@
 #![forbid(unsafe_code)]
 
 mod commands;
+mod connection;
 mod foreign;
+mod functions;
 #[cfg(test)]
 mod reference;
 mod state;
@@ -13,7 +15,7 @@ mod state;
 use std::sync::Arc;
 
 use soulkit::command::App;
-use soulkit_server::sdk::{self, data_dir, prelude::*};
+use soulkit_server::sdk::{self, data_dir, prelude::*, warn};
 use soulkit_server::{Act, Kit};
 
 use crate::foreign::Foreign;
@@ -47,16 +49,22 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         let own = Arc::clone(&state);
         let foreign = Foreign::new(move |others| own.offer(others));
         foreign.listen(load)?;
+        state.connect(foreign.clone(), Arc::clone(kit.texts()));
         Ok(Self { state, foreign })
     }
 
     fn enable(&self, ctx: &Ctx<'_>) -> Result<()> {
         self.foreign.look(ctx);
+        let state = Arc::clone(&self.state);
+        if connection::is_stopped(&state) {
+            state.gate.set_over(&state.core, true);
+            warn!("the emergency stop is on, so no agent can do anything: /soulmcp start");
+        }
+        scheduler::run_async(move || state.connection.update(&state))?;
         Ok(())
     }
 
     fn disable(&self, _: &Ctx<'_>) -> Result<()> {
-        self.foreign.close();
         self.state.close();
         Ok(())
     }

@@ -8,19 +8,33 @@
 //! | [`key`], [`keys`] | the keys of agents and their file |
 //! | [`view`] | what one key sees and may call |
 //! | [`core`](mod@core) | all of it together, and what a change reaches |
+//! | [`gate`] | what every request goes through |
+//! | [`protocol`] | the messages of MCP |
+//! | [`doors`] | how an agent sees its functions, and finds others |
+//! | [`usage`], [`guard`], [`net`] | limits, wrong keys, addresses |
+//! | [`jobs`], [`journal`], [`told`] | questions to people, the log, what an agent is told |
 //! | [`settings`] | the settings of the plugin |
 
 #![forbid(unsafe_code)]
 
 pub mod core;
+pub mod doors;
+pub mod gate;
+pub mod guard;
+pub mod jobs;
+pub mod journal;
 pub mod key;
 pub mod keys;
 pub mod level;
+pub mod net;
 pub mod node;
+pub mod protocol;
 pub mod register;
 pub mod rights;
 pub mod settings;
 pub mod time;
+pub mod told;
+pub mod usage;
 pub mod view;
 
 pub use crate::core::Core;

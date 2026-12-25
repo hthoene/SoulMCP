@@ -5,7 +5,8 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock};
+use std::time::Duration;
 
 use soulkit::config::Current;
 use soulkit::files::Problem;
@@ -91,6 +92,8 @@ pub struct Core {
     sources: Mutex<Vec<Source>>,
     /// Goes up with each change. A view of another number does not count any more.
     changes: AtomicU64,
+    /// Rings with each of them.
+    bell: (Mutex<()>, Condvar),
     views: Mutex<BTreeMap<String, (u64, Arc<View>)>>,
 }
 
@@ -122,6 +125,7 @@ impl Core {
             decided: RwLock::default(),
             sources: Mutex::default(),
             changes: AtomicU64::new(0),
+            bell: Default::default(),
             views: Mutex::default(),
         };
         problems.extend(core.decide().0);
@@ -220,14 +224,37 @@ impl Core {
         Arc::clone(&self.decided.read().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// From now on no view made before counts.
-    fn changed(&self) {
+    /// From now on no view made before counts, and whoever waits for a change looks again.
+    pub(crate) fn changed(&self) {
         self.changes.fetch_add(1, Ordering::AcqRel);
+        // Held for a moment, so that nobody is just between looking and waiting.
+        drop(locked(&self.bell.0));
+        self.bell.1.notify_all();
     }
 
     /// A number that goes up with each change of keys, settings or functions.
     pub fn changes(&self) -> u64 {
         self.changes.load(Ordering::Acquire)
+    }
+
+    /// Waits until the number is another one than `seen`, but not longer than `time`.
+    pub fn wait_change(&self, seen: u64, time: Duration) {
+        let quiet = self.bell.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.changes() == seen {
+            drop(self.bell.1.wait_timeout(quiet, time));
+        }
+    }
+
+    /// A key.
+    pub fn key(&self, id: &str) -> Option<Arc<Key>> {
+        locked(&self.keys).get(id).cloned()
+    }
+
+    /// Whether there is a key that counts now.
+    pub fn has_active_key(&self, now: u64) -> bool {
+        let keys = locked(&self.keys);
+        keys.iter()
+            .any(|(_, key)| !key.is_paused && !key.has_ended(now))
     }
 
     /// All functions.

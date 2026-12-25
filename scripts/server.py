@@ -5,7 +5,7 @@ usage: server.py run     starts it with its console; `stop` ends it
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA). SOULSHALE names another program of the server than
-the pinned release. `extensions.py` tries SoulMCP with another plugin.
+the pinned release. `agents.py` tries SoulMCP as an agent does, `extensions.py` with another plugin.
 """
 
 import hashlib
@@ -18,6 +18,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 
 from project import ID, ROOT, TARGET
@@ -76,11 +77,13 @@ def server_program():
 
 
 class Server:
-    """A running server; its console output is kept in console.log and in `lines`."""
+    """A running server; its console output is kept in console.log and in `lines`, and what did not
+    go as it should in `failed`."""
 
     def start(self, name, files, console=False, wait=START_SECONDS):
         """In a folder with this name; `files` says what is copied into which folder below it."""
         self.folder = TARGET / "server" / name
+        self.name, self.failed = name, []
         # Minecraft's data stays unpacked for the next start, everything else is new.
         for entry in self.folder.glob("*"):
             if entry.name != "cache":
@@ -138,11 +141,36 @@ class Server:
         tail = "\n".join(self.lines[-30:])
         sys.exit(f"no line like {pattern!r} within {seconds} s:\n{tail}")
 
-    def ask(self, command, pattern, seconds=10):
+    def say(self, command):
         start = len(self.lines)
         self.process.stdin.write(command + "\n")
         self.process.stdin.flush()
-        return self.wait_for(pattern, seconds, start)
+        return start
+
+    def expect(self, what, command, pattern, seconds=20):
+        """Types a command until its answer fits: a plugin may still be starting. Goes on after a
+        miss, so that one run shows all of them."""
+
+        def find():
+            return next((l for l in self.lines[start:] if re.search(pattern, l)), None)
+
+        end, first = time.monotonic() + seconds, len(self.lines)
+        while time.monotonic() < end:
+            start = self.say(command)
+            with self.news:
+                if line := self.news.wait_for(find, 1) and find():
+                    line = re.sub(r"^.*?(INFO|WARN|ERROR)\S*\s*", "", line)
+                    return report("ok ", f"{self.name}: {what}:", line)
+        self.failed.append(what)
+        said = "\n     ".join(self.lines[first:][-8:])
+        report("FAILED", f"{self.name}: {what}: no line like {pattern!r} in\n     {said}")
+
+    def check(self, what, is_right, seen):
+        """Something beside the console that has to be right."""
+        if is_right:
+            return report("ok ", f"{self.name}: {what}")
+        self.failed.append(what)
+        report("FAILED", f"{self.name}: {what}: {seen}")
 
     def stop(self):
         self.process.stdin.write("stop\n")
@@ -154,6 +182,27 @@ class Server:
             sys.exit(f"the server did not stop within {STOP_SECONDS} s")
         if code:
             sys.exit(f"the server ended with {code}, see {self.folder / 'console.log'}")
+
+
+def trials(run, names):
+    """Runs `run` for each name side by side; it gives back the server it tried. Ends the program if
+    something was not as it should."""
+    failed = []
+
+    def one(name):
+        try:
+            failed.extend(f"{name}: {what}" for what in run(name).failed)
+        except (SystemExit, Exception) as end:
+            failed.append(f"{name}: {type(end).__name__} {end}")
+
+    threads = [threading.Thread(target=one, args=(name,)) for name in names]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    if failed:
+        sys.exit("FAILED\n" + "\n".join(failed))
+    print("all well:", *names)
 
 
 def report(*words):

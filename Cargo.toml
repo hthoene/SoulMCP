@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 soulmcp-core = { path = "crates/soulmcp-core" }
+soulmcp-http = { path = "crates/soulmcp-http" }
 # What all plugins share. It brings the SDK of Soulshale along.
 soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "321f971735670855280624820034c801ef3fe485", default-features = false }
 soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "321f971735670855280624820034c801ef3fe485" }
@@ -24,6 +25,8 @@ toml = { version = "1.2.3", default-features = false, features = ["std", "parse"
 sha2 = { version = "0.10.9", default-features = false }
 # Random numbers of the system, for the secrets.
 getrandom = "0.3.4"
+# Splits the head of a request, and nothing more.
+httparse = "1.10.1"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

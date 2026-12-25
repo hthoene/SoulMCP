@@ -1,0 +1,239 @@
+//! The messages of MCP: a request in one form for all versions of the protocol, and its answer in
+//! that of the agent.
+//!
+//! There are two ways to begin. [`modern`] requests say in each one which version they speak;
+//! [`legacy`] ones agree on it first. Neither leaves anything behind that a later request needs,
+//! so an agent can come back after a restart as if nothing had been.
+
+pub mod legacy;
+pub mod modern;
+
+use serde_json::{Map, Value, json};
+
+/// Codes of errors, by JSON-RPC and MCP.
+pub mod code {
+    /// The body is no JSON.
+    pub const PARSE: i32 = -32700;
+    /// It is no request.
+    pub const REQUEST: i32 = -32600;
+    /// There is no such method.
+    pub const METHOD: i32 = -32601;
+    /// The parameters are wrong, or there is no such function.
+    pub const PARAMS: i32 = -32602;
+    /// The head says something else than the body.
+    pub const HEADER: i32 = -32020;
+    /// This version is not spoken here.
+    pub const VERSION: i32 = -32022;
+}
+
+/// All versions that are spoken, the best one first.
+pub const VERSIONS: [&str; 4] = [
+    modern::VERSION,
+    legacy::VERSIONS[0],
+    legacy::VERSIONS[1],
+    legacy::VERSIONS[2],
+];
+
+/// How an agent speaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Era {
+    /// Each request stands alone.
+    Modern,
+    /// It has begun with `initialize`.
+    Legacy,
+}
+
+/// What an agent wants.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Wish {
+    /// To know who we are.
+    Discover,
+    /// The same in the older versions, with the one it would like.
+    Initialize(String),
+    /// To know whether we are there.
+    Ping,
+    /// The list of its functions.
+    List,
+    /// To call a function.
+    Call {
+        /// Its name.
+        name: String,
+        /// Its fields.
+        input: Value,
+    },
+    /// To hear of changes; whether of those of its functions.
+    Listen(bool),
+}
+
+/// A request.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask {
+    /// Its number or text, which the answer repeats.
+    pub id: Value,
+    /// How it speaks.
+    pub era: Era,
+    /// What the program calls itself, if this request says so.
+    pub client: Option<String>,
+    /// What it wants.
+    pub wish: Wish,
+}
+
+/// Something that is wrong with a request.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wrong {
+    /// The status of HTTP.
+    pub status: u16,
+    /// The request it belongs to, if that can be said.
+    pub id: Value,
+    code: i32,
+    text: String,
+    data: Option<Value>,
+}
+
+impl Wrong {
+    /// An error with one of the [codes](code).
+    pub fn new(status: u16, code: i32, text: impl Into<String>) -> Self {
+        Self {
+            status,
+            id: Value::Null,
+            code,
+            text: text.into(),
+            data: None,
+        }
+    }
+
+    fn of(mut self, id: &Value) -> Self {
+        self.id = id.clone();
+        self
+    }
+
+    /// The error as a message.
+    pub fn message(&self) -> Value {
+        let mut error = json!({ "code": self.code, "message": self.text });
+        if let Some(data) = &self.data {
+            error["data"] = data.clone();
+        }
+        let mut message = json!({ "jsonrpc": "2.0", "error": error });
+        // Without a request there is no id, rather than an empty one.
+        if !self.id.is_null() {
+            message["id"] = self.id.clone();
+        }
+        message
+    }
+}
+
+impl Ask {
+    /// Reads a request. `head` answers the headers by their names in lower case. `None`: it is a
+    /// notice, which nobody waits for.
+    pub fn read<'h>(
+        head: impl Fn(&str) -> Option<&'h str>,
+        body: &[u8],
+    ) -> Result<Option<Self>, Wrong> {
+        let request = |text: &str| Wrong::new(400, code::REQUEST, text);
+        let message: Value = serde_json::from_slice(body)
+            .map_err(|_| Wrong::new(400, code::PARSE, "The body is no JSON."))?;
+        let Value::Object(message) = message else {
+            return Err(request("Send one request at a time."));
+        };
+        if message.get("jsonrpc") != Some(&json!("2.0")) {
+            return Err(request("jsonrpc has to be \"2.0\"."));
+        }
+        let Some(method) = message.get("method") else {
+            // An answer to something we have not asked. The older versions allow it.
+            let is_answer = message.contains_key("result") || message.contains_key("error");
+            let none = is_answer.then_some(None);
+            return none.ok_or_else(|| request("There is no method."));
+        };
+        let method = method
+            .as_str()
+            .ok_or_else(|| request("method has to be a text."))?;
+        let Some(id) = message.get("id") else {
+            return Ok(None);
+        };
+        let is_id = id.is_string() || id.is_i64() || id.is_u64();
+        if !is_id {
+            return Err(request("id has to be a text or a whole number."));
+        }
+        let params = match message.get("params") {
+            None => Map::new(),
+            Some(Value::Object(params)) => params.clone(),
+            Some(_) => {
+                let text = "params has to be an object.";
+                return Err(Wrong::new(400, code::PARAMS, text).of(id));
+            }
+        };
+        let is_modern = modern::is_said(&params)
+            || method != "initialize"
+                && head("mcp-protocol-version").is_some_and(|said| !legacy::is_one(said));
+        let read = if is_modern {
+            modern::read(&head, method, &params)
+        } else {
+            legacy::read(method, &params)
+        };
+        let (client, wish) = read.map_err(|wrong| wrong.of(id))?;
+        let era = if is_modern { Era::Modern } else { Era::Legacy };
+        let id = id.clone();
+        Ok(Some(Self {
+            id,
+            era,
+            client,
+            wish,
+        }))
+    }
+
+    /// An error that belongs to this request. A modern one gets the status, an older one 200, as
+    /// its version demands for everything that was understood.
+    pub fn wrong(&self, status: u16, code: i32, text: impl Into<String>) -> Wrong {
+        let status = if self.era == Era::Modern { status } else { 200 };
+        Wrong::new(status, code, text).of(&self.id)
+    }
+
+    /// The answer with this result. `ours` says who we are.
+    pub fn result(&self, mut result: Map<String, Value>, ours: &Value) -> Value {
+        if self.era == Era::Modern {
+            modern::complete(&mut result, ours);
+        }
+        json!({ "jsonrpc": "2.0", "id": self.id, "result": result })
+    }
+}
+
+/// `clientInfo` as one text.
+fn client(info: Option<&Value>) -> Option<String> {
+    let info = info?;
+    let name = info.get("name")?.as_str()?;
+    let version = info.get("version").and_then(Value::as_str);
+    Some(
+        format!("{name} {}", version.unwrap_or_default())
+            .trim_end()
+            .to_owned(),
+    )
+}
+
+/// `tools/call`.
+fn call(params: &Map<String, Value>) -> Result<Wish, Wrong> {
+    let wrong = |text| Wrong::new(400, code::PARAMS, text);
+    let name = params.get("name").and_then(Value::as_str);
+    let name = name.ok_or_else(|| wrong("name has to be the name of a function."))?;
+    let input = params.get("arguments").cloned().unwrap_or(json!({}));
+    if !input.is_object() {
+        return Err(wrong("arguments has to be an object."));
+    }
+    let name = name.to_owned();
+    Ok(Wish::Call { name, input })
+}
+
+/// `tools/list`. The list comes in one piece, so nobody can have a mark to go on from.
+fn list(params: &Map<String, Value>) -> Result<Wish, Wrong> {
+    if params.get("cursor").is_some_and(|cursor| !cursor.is_null()) {
+        return Err(Wrong::new(400, code::PARAMS, "This cursor is unknown."));
+    }
+    Ok(Wish::List)
+}
+
+fn unknown(method: &str) -> Wrong {
+    let method: String = method.chars().take(80).collect();
+    Wrong::new(404, code::METHOD, format!("There is no method {method}."))
+}
+
+#[cfg(test)]
+mod tests;

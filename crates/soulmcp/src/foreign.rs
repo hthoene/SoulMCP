@@ -96,10 +96,6 @@ impl Foreign {
     ///
     /// If a fault [is unclear](Fault::is_unclear), the function may have run. Whoever calls again
     /// then may do it twice.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "agents call it once they can connect")
-    )]
     pub fn call(&self, plugin: &str, function: &str, input: Data, by: By) -> Answered {
         let found = locked(&self.shared.found)
             .get(plugin)
