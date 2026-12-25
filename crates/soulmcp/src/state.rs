@@ -278,17 +278,7 @@ impl State {
     /// What the program of an agent wants to have, with a whole key.
     pub fn line(&self, client: Client, whole: &str) -> String {
         let settings = self.core.settings.get();
-        let listen = &settings.listen;
-        let address = match listen.address.as_str() {
-            "0.0.0.0" | "::" => "127.0.0.1",
-            address => address,
-        };
-        let host = if address.contains(':') {
-            format!("[{address}]")
-        } else {
-            address.to_owned()
-        };
-        let url = format!("http://{host}:{}/mcp", listen.port);
+        let url = self.connection.url_for(&settings.listen);
         match client {
             Client::Claude => format!(
                 "claude mcp add --transport http soulmcp {url} --header \"Authorization: Bearer {whole}\""

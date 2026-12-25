@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::key::{Listing, OwnLimits};
-use crate::settings::Limits;
+use crate::settings::{Limits, Settings};
 
 /// How long an agent counts as one that has read text of strangers.
 const FOREIGN: Duration = Duration::from_mins(30);
@@ -14,6 +14,10 @@ const FOREIGN: Duration = Duration::from_mins(30);
 const CONNECTED: Duration = Duration::from_hours(1);
 /// Programs with one key whose lists are remembered.
 const MOST_PROGRAMS: usize = 16;
+/// Streams a program needs no more than one of, and it may be connected twice.
+const STREAMS: u32 = 4;
+/// Connections a key has beside those of its calls and streams, for short requests.
+const SPARE: u32 = 2;
 /// Pictures right after each other.
 const PICTURES_IN_A_ROW: u32 = 5;
 
@@ -48,6 +52,8 @@ impl Bucket {
 struct Used {
     calls: Bucket,
     pictures: Bucket,
+    others: Bucket,
+    connections: usize,
     at_once: u32,
     listening: u32,
     foreign: Option<Instant>,
@@ -92,6 +98,8 @@ pub enum Full {
     AtOnce(u32),
     /// So many jobs run already.
     Jobs(u32),
+    /// Too many other requests a minute: again after this time.
+    Others(Duration),
     /// Too many pictures a minute: again after this time.
     Pictures(Duration),
 }
@@ -118,9 +126,50 @@ impl Drop for Running<'_> {
     }
 }
 
+/// A connection of a key. When it is dropped, there is room for another one.
+#[derive(Debug)]
+pub struct Connected(Arc<Usage>);
+
+impl Drop for Connected {
+    fn drop(&mut self) {
+        self.0.used().connections -= 1;
+    }
+}
+
 impl Usage {
     fn used(&self) -> MutexGuard<'_, Used> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes one of the connections of the key, or answers how many it has: enough for all it may
+    /// do at the same time, but never so many that no other key gets one. A request that hangs
+    /// has not begun a call yet, so no other limit counts it.
+    pub fn connect(
+        self: &Arc<Self>,
+        own: OwnLimits,
+        settings: &Settings,
+    ) -> Result<Connected, usize> {
+        let at_once = own.calls_at_once.unwrap_or(settings.limits.calls_at_once);
+        let all = settings.listen.connections;
+        let most = if at_once == 0 {
+            all
+        } else {
+            (at_once + STREAMS + SPARE) as usize
+        };
+        let most = most.min(all / 4 * 3).max(1);
+        let mut used = self.used();
+        if used.connections >= most {
+            return Err(most);
+        }
+        used.connections += 1;
+        Ok(Connected(Arc::clone(self)))
+    }
+
+    /// Takes a request that is no call, such as for the list of functions.
+    pub fn other(&self, limits: &Limits, now: Instant) -> Result<(), Full> {
+        let a_minute = limits.requests_a_minute;
+        let taken = self.used().others.take(a_minute, a_minute, now);
+        taken.map_err(Full::Others)
     }
 
     /// Begins a call.
@@ -148,10 +197,8 @@ impl Usage {
 
     /// Begins to listen; `None` if it does so in too many streams already.
     pub fn listen(&self) -> Option<Running<'_>> {
-        /// Streams a program needs no more than one of, and it may be connected twice.
-        const MOST: u32 = 4;
         let mut used = self.used();
-        let is_free = used.listening < MOST;
+        let is_free = used.listening < STREAMS;
         used.listening += u32::from(is_free);
         let is_listening = true;
         is_free.then_some(Running {
@@ -279,6 +326,32 @@ mod tests {
             ..own
         };
         assert!((0..100).all(|_| usage.begin(free, &limits, start).is_ok()));
+    }
+
+    #[test]
+    fn a_key_leaves_connections_for_others() {
+        let mut settings = Settings::default();
+        let all = |settings: &Settings, own: OwnLimits| {
+            let usage = Arc::new(Usage::default());
+            let held: Vec<_> = (0..256)
+                .map_while(|_| usage.connect(own, settings).ok())
+                .collect();
+            let count = held.len();
+            assert_eq!(usage.connect(own, settings).err(), Some(count));
+            drop(held);
+            assert!(usage.connect(own, settings).is_ok());
+            count
+        };
+        let own = |calls| OwnLimits {
+            calls_at_once: calls,
+            ..OwnLimits::default()
+        };
+        assert_eq!(all(&settings, own(None)), 10);
+        assert_eq!(all(&settings, own(Some(1))), 7);
+        assert_eq!(all(&settings, own(Some(0))), 24);
+        assert_eq!(all(&settings, own(Some(64))), 24);
+        settings.listen.connections = 1;
+        assert_eq!(all(&settings, own(None)), 1);
     }
 
     #[test]

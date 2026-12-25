@@ -90,7 +90,7 @@ flowchart TD
 |---|---|---|
 | Listener | while an active key exists and `stop` is not in force | accepts, checks the number of connections, hands over |
 | One for each connection, up to 32 | from the first byte to the answer | reads a request, runs the core, writes the answer; waits if the call waits |
-| Watcher | together with the listener | once a second: the file `STOP`, keys whose time is over, questions nobody has answered |
+| Watcher | together with the listener | once a second: the file `STOP`, keys whose time is over, questions nobody has answered, a new certificate |
 | Job | while a function runs that takes long, or that a person has agreed to | nobody may be connected for it any more |
 | Pictures | while one is made | section 9 |
 
@@ -104,13 +104,17 @@ Only what MCP needs: `POST /mcp`, and `GET`/`DELETE` answered with 405. HTTP/1.1
 
 | Rule | Reason |
 |---|---|
-| Head up to 16 kB, body up to 1 MB (8 MB for `files.write` and `plugins.install`), 10 s for the head, 30 s for the body | slow and huge requests |
+| Head up to 16 kB, body up to 1 MB (8 MB for `files.write` and `plugins.install`), 10 s for the head and the handshake before it, 30 s for the body | slow and huge requests |
 | The key is checked **after the head and before the body** | strangers make us read 16 kB at most |
 | `Content-Length` or `chunked`, never both; a repeated length, folded lines and spaces before the colon are refused | smuggling behind a proxy |
 | One request per connection, then closed (`Connection: close`) | simple and safe; costs one round trip, on TLS two. Keep-alive can follow if S1 measures that it matters |
 | `Origin` and `Host` checked | web pages that reach local services |
 | `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` have to match the body | demanded by MCP [R] |
-| The address of a client behind a proxy counts only from `trusted-proxies` | lockout and allowed addresses |
+| The address of a client behind a proxy counts only from `trusted-proxies`; a request from this machine with `X-Forwarded-For` or `Forwarded` whose sender is not in there is refused | lockout and allowed addresses |
+| 8 connections for each address (IPv6: each /64) of strangers, from the first byte of the handshake to the end of the line. Proxies and this machine stand for many and are exempt | one address takes all places |
+| Whoever is refused by the head has 0.1 s to read it, whoever is let in and sends something wrong 1 s | without any wait the answer is lost while they still send |
+| One key has as many connections as calls at the same time, and 6 more: 4 streams, 2 short requests; never more than three of four | heads whose bodies do not come |
+| One place of eight is kept for addresses from which a key was accepted since the port is open; the last 256 are remembered | strangers with many addresses |
 
 ### 3.3 Own code or a library
 
@@ -123,7 +127,7 @@ Only what MCP needs: `POST /mcp`, and `GET`/`DELETE` answered with 405. HTTP/1.1
 
 **Chosen: own code on `httparse`**, because the current MCP has no sessions any more: a request is a POST with a JSON object, an answer is a JSON object or a short stream. The conformance suite says whether we do it right, and a fuzzer whether it holds. **The trial decides (V1).** `soulmcp-core` does not see the difference: if we change to `rmcp`, only `soulmcp-http` and the messages are replaced.
 
-TLS: `rustls` with `ring`, which SoulEdit uses already; there it added about 1 MB to the package together with the HTTP client [T]. Certificate files are read again when they change. No ACME: a proxy does that better.
+TLS: `rustls` with `ring`, which SoulEdit uses already; there it added about 1 MB to the package together with the HTTP client [T]. It makes the package 0.6 MB larger, 2.95 instead of 2.33 MB [T]. Certificate files are read again when they change; the watcher looks once a second, and only if there are any. Each pair has its own configuration of `rustls`, so that no session outlives its certificate. `ring` has no key exchange that withstands quantum computers; `aws-lc-rs` has it, and brings a large build in C along for each of the five systems [A]. No ACME: a proxy does that better.
 
 ### 3.4 Protocol versions
 

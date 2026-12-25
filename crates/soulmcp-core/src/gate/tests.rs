@@ -198,7 +198,9 @@ impl Server {
                 .find(|(known, _)| *known == name)
                 .map(|(_, value)| *value)
         };
-        let admitted = self.gate.admit(&self.core, head, Some(bearer), from);
+        let is_certified = |name: &str| name == "mc.example.com";
+        let gate = &self.gate;
+        let admitted = gate.admit(&self.core, head, Some(bearer), from, is_certified);
         admitted.map_err(|closed| closed.status)
     }
 
@@ -292,6 +294,11 @@ fn only_a_key_opens() {
         );
     }
     assert!(server.admit(&[("host", "example.com")], &key, AWAY).is_ok());
+    // The name in our certificate, unless a proxy stands in between that nobody has told us of.
+    let certified = ("host", "mc.example.com:25590");
+    assert!(server.admit(&[certified], &key, HERE).is_ok());
+    let proxy = ("x-forwarded-for", "9.9.9.9");
+    assert_eq!(server.admit(&[certified, proxy], &key, HERE), Err(403));
 
     server.change(Change::Pause);
     assert_eq!(server.admit(&[here], &key, HERE), Err(403));
@@ -304,13 +311,86 @@ fn only_a_key_opens() {
 }
 
 #[test]
+fn a_proxy_on_this_machine_says_for_whom_it_asks() {
+    let server = server("proxy");
+    let why = |header: (&str, &str), from: &str| {
+        let headers = [("host", "127.0.0.1:25590"), header];
+        let head = |name: &str| {
+            headers
+                .iter()
+                .find(|(own, _)| *own == name)
+                .map(|own| own.1)
+        };
+        let key = server.bearer();
+        let from = from.parse().unwrap();
+        let admitted = server
+            .gate
+            .admit(&server.core, head, Some(&key), from, |_| false);
+        let closed = admitted.err()?;
+        assert_eq!(closed.status, 403);
+        closed.why
+    };
+    let (named, other) = (("x-forwarded-for", "9.9.9.9"), ("forwarded", "for=9.9.9.9"));
+    for from in ["127.0.0.1", "::1"] {
+        for header in [named, other] {
+            let why = why(header, from).unwrap();
+            assert!(
+                why.contains(&format!("trusted-proxies = [\"{from}\"]")),
+                "{why}"
+            );
+        }
+        assert_eq!(why(("accept", "*/*"), from), None);
+    }
+    // Whatever others say of themselves does not count anyway.
+    assert_eq!(why(named, "9.9.9.9"), None);
+
+    let settings = "[listen]\ntrusted-proxies = [\"127.0.0.1\"]\n";
+    fs::write(server.core.folder().join("config.toml"), settings).unwrap();
+    assert_eq!(server.core.reload(), []);
+    // An agent of this machine that takes the way through the proxy.
+    assert_eq!(why(("x-forwarded-for", "127.0.0.1"), "127.0.0.1"), None);
+    assert!(why(other, "127.0.0.1").unwrap().contains("X-Forwarded-For"));
+    assert!(why(named, "::1").is_some());
+}
+
+#[test]
+fn what_is_no_call_has_a_limit_too() {
+    let server = server("others");
+    let is_full = |answer: &Value| {
+        let text = answer["error"]["message"].as_str();
+        text.is_some_and(|text| text.starts_with("Too many requests."))
+    };
+    let methods = ["tools/list", "ping", "initialize"];
+    for number in 0..60 {
+        let answer = server.ask(
+            methods[number % 3],
+            &json!({ "protocolVersion": "2025-11-25" }),
+        );
+        assert!(!is_full(&answer), "{number}: {answer}");
+    }
+    for method in methods {
+        let answer = server.ask(method, &json!({ "protocolVersion": "2025-11-25" }));
+        assert!(is_full(&answer), "{method}: {answer}");
+    }
+    assert!(
+        server
+            .says(FIND, &json!({ "what": "number" }))
+            .starts_with("Too many requests.")
+    );
+    // The work itself goes on.
+    assert!(!is_full(&server.call("sample_reads", &json!({}))));
+}
+
+#[test]
 fn an_address_with_many_wrong_keys_is_shut_out() {
     let server = server("shut-out");
     let host = ("host", "example.com");
     let wrong = || server.admit(&[host], "soulmcp_a_b", AWAY);
     assert!((0..10).all(|_| wrong() == Err(401)));
     assert_eq!(wrong(), Err(429));
-    assert_eq!(server.admit(&[host], &server.bearer(), AWAY), Err(429));
+    assert_eq!(server.admit(&[host], "", AWAY), Err(429));
+    // The owner may have an old key in another program beside this one.
+    assert!(server.admit(&[host], &server.bearer(), AWAY).is_ok());
     assert!(
         server
             .admit(&[host], &server.bearer(), [8, 8, 8, 8].into())

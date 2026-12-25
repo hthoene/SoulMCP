@@ -12,9 +12,17 @@ use std::time::Duration;
 use crate::body::{End, Incoming};
 use crate::head::Head;
 use crate::line::{Answer, Line};
+use crate::places::{Places, Stranger};
+use crate::tls::Tls;
+use crate::wire::Wire;
 
-/// Connections from one address that may be there before they have shown who they are.
-const MOST_STRANGERS: usize = 8;
+/// How long whoever is let in may take to read why their request ended early.
+const PATIENCE: Duration = Duration::from_secs(1);
+/// The same for a stranger. Only what they still send has to arrive before the answer is lost.
+const LITTLE_PATIENCE: Duration = Duration::from_millis(100);
+/// The same for whoever has sent all of it. Nothing of it can be lost any more, apart from what some
+/// send behind it without need.
+const A_MOMENT: Duration = Duration::from_millis(10);
 const STACK: usize = 256 * 1024;
 
 /// What the server is told once.
@@ -26,7 +34,9 @@ pub struct Options {
     pub connections: usize,
     /// Proxies that are believed when they say whom they speak for.
     pub proxies: Vec<IpAddr>,
-    /// Time for the head.
+    /// What it encrypts with, if it does.
+    pub tls: Option<Arc<Tls>>,
+    /// Time for the head, and for the handshake before it.
     pub head_time: Duration,
     /// Time for the body.
     pub body_time: Duration,
@@ -35,12 +45,13 @@ pub struct Options {
 }
 
 impl Options {
-    /// The usual times and sizes.
+    /// The usual times and sizes, and nothing encrypted.
     pub const fn new(address: SocketAddr, connections: usize, proxies: Vec<IpAddr>) -> Self {
         Self {
             address,
             connections,
             proxies,
+            tls: None,
             head_time: Duration::from_secs(10),
             body_time: Duration::from_secs(30),
             most_body: 1024 * 1024,
@@ -50,7 +61,8 @@ impl Options {
 
 /// What stands behind the port. Every call is on the thread of its connection.
 pub trait Service: Send + Sync + 'static {
-    /// What is known of whoever may come in.
+    /// What is known of whoever may come in. It is dropped when their connection has ended, so it
+    /// can count them.
     type Pass;
 
     /// Whether a request may come in, by its head alone and before anything more of it is read.
@@ -60,7 +72,7 @@ pub trait Service: Send + Sync + 'static {
     /// end soon after [`Server::stop`] is called, which waits for it.
     fn answer(
         &self,
-        pass: Self::Pass,
+        pass: &Self::Pass,
         head: &Head,
         body: &[u8],
         line: &mut Line<'_>,
@@ -77,7 +89,7 @@ struct Shared<S> {
     service: Arc<S>,
     is_over: AtomicBool,
     connections: Mutex<BTreeMap<u64, Connection>>,
-    strangers: Mutex<BTreeMap<IpAddr, usize>>,
+    places: Arc<Places>,
 }
 
 /// A port that is open until [`Server::stop`].
@@ -105,11 +117,11 @@ impl<S: Service> Server<S> {
         let listener = TcpListener::bind(options.address)?;
         let address = listener.local_addr()?;
         let shared = Arc::new(Shared {
+            places: Places::new(options.connections),
             options,
             service,
             is_over: AtomicBool::new(false),
             connections: Mutex::default(),
-            strangers: Mutex::default(),
         });
         let own = Arc::clone(&shared);
         let thread = thread::Builder::new()
@@ -192,29 +204,38 @@ impl<S: Service> Shared<S> {
                 thread::sleep(Duration::from_millis(50));
                 continue;
             };
-            if self.is_over() || self.tidy() >= self.options.connections {
+            if self.is_over() {
                 continue;
             }
+            let from = from.ip().to_canonical();
+            // A proxy stands for many, and so does this machine, where a tunnel ends.
+            let is_many = from.is_loopback() || self.options.proxies.contains(&from);
+            let Some(stranger) = self.places.enter(from, is_many, self.tidy()) else {
+                continue;
+            };
             number += 1;
             // Without a place in the list nobody could cut it, so it ends here.
-            let _ = self.serve(number, stream, from.ip().to_canonical());
+            let _ = self.serve(number, stream, from, stranger);
         }
     }
 
-    fn serve(self: &Arc<Self>, number: u64, stream: TcpStream, from: IpAddr) -> io::Result<()> {
-        if !self.enter(from) {
-            return Ok(());
-        }
+    fn serve(
+        self: &Arc<Self>,
+        number: u64,
+        stream: TcpStream,
+        from: IpAddr,
+        stranger: Stranger,
+    ) -> io::Result<()> {
         let own = Arc::clone(self);
         let thread = thread::Builder::new()
             .name("soulmcp-agent".to_owned())
             .stack_size(STACK);
         let connection = Connection {
-            stream: stream.try_clone().inspect_err(|_| self.leave(from))?,
+            stream: stream.try_clone()?,
             thread: None,
         };
         locked(&self.connections).insert(number, connection);
-        let thread = thread.spawn(move || own.talk(&stream, from));
+        let thread = thread.spawn(move || own.talk(&stream, from, stranger));
         let mut connections = locked(&self.connections);
         match thread {
             Ok(thread) => {
@@ -225,63 +246,64 @@ impl<S: Service> Shared<S> {
             }
             Err(error) => {
                 connections.remove(&number);
-                self.leave(from);
                 Err(error)
             }
         }
     }
 
-    /// Counts a stranger, unless there are too many of this address. A proxy stands for many, and
-    /// so does this machine, where a tunnel ends.
-    fn enter(&self, from: IpAddr) -> bool {
-        let mut strangers = locked(&self.strangers);
-        let count = strangers.entry(from).or_default();
-        let is_many = from.is_loopback() || self.options.proxies.contains(&from);
-        let is_free = is_many || *count < MOST_STRANGERS;
-        *count += usize::from(is_free);
-        is_free
-    }
-
-    fn leave(&self, from: IpAddr) {
-        let mut strangers = locked(&self.strangers);
-        if let Some(count) = strangers.get_mut(&from) {
-            *count -= 1;
-            if *count == 0 {
-                strangers.remove(&from);
-            }
-        }
-    }
-
-    fn talk(&self, stream: &TcpStream, from: IpAddr) {
+    /// `stranger` counts until the connection has ended, or until they have shown who they are.
+    fn talk(&self, stream: &TcpStream, from: IpAddr, stranger: Stranger) {
         // Answers are written in one go.
         let _ = stream.set_nodelay(true);
         let _ = stream.set_write_timeout(Some(self.options.head_time));
-        let answered = self.answer(stream, from);
-        if let Some(answer) = answered.unwrap_or_else(|end| end) {
-            let _ = answer.send(stream);
-        }
-        self.finish(stream);
+        let wire = match &self.options.tls {
+            None => Wire::plain(stream),
+            Some(tls) => match Wire::encrypted(stream, tls) {
+                Ok(wire) => wire,
+                // It would be for a certificate that is refused when it is read.
+                Err(_) => return,
+            },
+        };
+        let mut incoming = Incoming::new(&wire, self.options.head_time);
+        let send = |answered: Result<Option<Answer>, End>| {
+            if let Some(answer) = answered.unwrap_or_else(|end| end) {
+                let _ = answer.send(&wire);
+            }
+        };
+        let (head, pass) = match self.admit(&mut incoming, from) {
+            Ok(admitted) => admitted,
+            Err(end) => {
+                send(Err(end));
+                return self.finish(&wire, LITTLE_PATIENCE);
+            }
+        };
+        stranger.comes_in();
+        let body = incoming.body(&head, self.options.most_body, self.options.body_time);
+        let patience = if body.is_ok() { A_MOMENT } else { PATIENCE };
+        send(body.map(|body| {
+            let mut line = Line::new(&wire);
+            self.service.answer(&pass, &head, &body, &mut line)
+        }));
+        self.finish(&wire, patience);
     }
 
     /// Ends the connection so that the answer arrives: whoever still sends would get an error
     /// before it.
-    fn finish(&self, stream: &TcpStream) {
-        let _ = stream.shutdown(Shutdown::Write);
-        let mut rest = Incoming::new(stream, Duration::from_secs(1).min(self.options.head_time));
+    fn finish(&self, wire: &Wire<'_>, patience: Duration) {
+        wire.end();
+        // Nobody decrypts what nobody wants.
+        let rest = Wire::plain(wire.tcp());
+        let mut rest = Incoming::new(&rest, patience.min(self.options.head_time));
         rest.skip(256 * 1024);
-        let _ = stream.shutdown(Shutdown::Both);
+        let _ = wire.tcp().shutdown(Shutdown::Both);
     }
 
-    fn answer(&self, stream: &TcpStream, from: IpAddr) -> Result<Option<Answer>, End> {
-        let mut incoming = Incoming::new(stream, self.options.head_time);
-        let head = incoming.head();
-        self.leave(from);
-        let head = head?;
+    /// Who it is by the head, and whether they may come in.
+    fn admit(&self, incoming: &mut Incoming<'_>, from: IpAddr) -> Result<(Head, S::Pass), End> {
+        let head = incoming.head()?;
         let from = self.speaks_for(&head, from);
         let pass = self.service.admit(&head, from).map_err(Some)?;
-        let body = incoming.body(&head, self.options.most_body, self.options.body_time)?;
-        let mut line = Line::new(stream);
-        Ok(self.service.answer(pass, &head, &body, &mut line))
+        Ok((head, pass))
     }
 
     /// The address of the agent. What a proxy says counts only if we know the proxy, and from
@@ -308,3 +330,5 @@ impl<S: Service> Shared<S> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tls_tests;
