@@ -1,15 +1,19 @@
 //! Reading a request from a connection, with an end for whoever takes too long.
 
-use std::io::{ErrorKind, Read, Write};
-use std::net::TcpStream;
+use std::io::ErrorKind;
 use std::time::{Duration, Instant};
 
 use crate::head::{Framing, Head, MOST_HEAD};
 use crate::line::Answer;
+use crate::wire::Wire;
+
+/// For whoever has typed `http` where it has to be `https`.
+const NOT_ENCRYPTED: &[u8] =
+    br#"{"error":"This port is encrypted. The address has to begin with https://"}"#;
 
 /// What was read and not yet used, and until when more may come.
 pub(crate) struct Incoming<'a> {
-    stream: &'a TcpStream,
+    wire: &'a Wire<'a>,
     buffer: Vec<u8>,
     until: Instant,
 }
@@ -18,31 +22,36 @@ pub(crate) struct Incoming<'a> {
 pub(crate) type End = Option<Answer>;
 
 impl<'a> Incoming<'a> {
-    pub(crate) fn new(stream: &'a TcpStream, time: Duration) -> Self {
+    pub(crate) fn new(wire: &'a Wire<'a>, time: Duration) -> Self {
         Self {
-            stream,
+            wire,
             buffer: Vec::new(),
             until: Instant::now() + time,
         }
     }
 
-    /// Reads more, which is at least one byte.
+    /// Reads more, which can be nothing at all if the connection is encrypted.
     fn more(&mut self) -> Result<(), End> {
         let left = self.until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(Some(Answer::empty(408)));
         }
-        self.stream.set_read_timeout(Some(left)).map_err(|_| None)?;
+        let tcp = self.wire.tcp();
+        tcp.set_read_timeout(Some(left)).map_err(|_| None)?;
         let mut piece = [0; 4096];
-        match self.stream.read(&mut piece) {
-            Ok(0) => Err(None),
-            Ok(count) => {
+        match self.wire.read(&mut piece) {
+            Ok(None) => Ok(()),
+            Ok(Some(0)) => Err(None),
+            Ok(Some(count)) => {
                 self.buffer.extend(piece.iter().take(count));
                 Ok(())
             }
             Err(error) if error.kind() == ErrorKind::Interrupted => Ok(()),
             Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                 Err(Some(Answer::empty(408)))
+            }
+            Err(error) if error.kind() == ErrorKind::Unsupported => {
+                Err(Some(Answer::json(400, NOT_ENCRYPTED.to_vec())))
             }
             Err(_) => Err(None),
         }
@@ -79,7 +88,7 @@ impl<'a> Incoming<'a> {
         let asks = head.get("expect");
         if asks.is_some_and(|asks| asks.eq_ignore_ascii_case("100-continue")) {
             let go_on = b"HTTP/1.1 100 Continue\r\n\r\n";
-            self.stream.write_all(go_on).map_err(|_| None)?;
+            self.wire.write(go_on).map_err(|_| None)?;
         }
         match framing {
             Framing::Length(length) => self.take(length),

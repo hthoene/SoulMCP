@@ -1,27 +1,36 @@
 use std::io::{Read, Write};
+use std::net::UdpSocket;
+use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
 use soulkit::testing::Rng;
 
 use super::*;
 
-/// Lets in whoever has the key `k`, and answers with what came.
-struct Echo;
+/// Lets in whoever has the key `k`, and answers with what came. Only 3 at the same time may ask for
+/// `/few`.
+#[derive(Default)]
+pub(super) struct Echo {
+    there: Arc<()>,
+}
 
 impl Service for Echo {
-    type Pass = IpAddr;
+    type Pass = (IpAddr, Arc<()>);
 
-    fn admit(&self, head: &Head, from: IpAddr) -> Result<IpAddr, Answer> {
-        if head.bearer() == Some("k") {
-            Ok(from)
-        } else {
-            Err(Answer::empty(401))
+    fn admit(&self, head: &Head, from: IpAddr) -> Result<Self::Pass, Answer> {
+        if head.bearer() != Some("k") {
+            return Err(Answer::empty(401));
         }
+        let there = Arc::clone(&self.there);
+        if head.path == "/few" && Arc::strong_count(&there) > 4 {
+            return Err(Answer::empty(429));
+        }
+        Ok((from, there))
     }
 
     fn answer(
         &self,
-        from: IpAddr,
+        (from, _): &Self::Pass,
         head: &Head,
         body: &[u8],
         line: &mut Line<'_>,
@@ -38,17 +47,17 @@ impl Service for Echo {
     }
 }
 
-fn server(change: impl FnOnce(&mut Options)) -> Server<Echo> {
+pub(super) fn server(change: impl FnOnce(&mut Options)) -> Server<Echo> {
     let address = SocketAddr::from(([127, 0, 0, 1], 0));
     let mut options = Options::new(address, 8, Vec::new());
     options.head_time = Duration::from_millis(300);
     options.body_time = Duration::from_millis(300);
     options.most_body = 2000;
     change(&mut options);
-    Server::start(options, Arc::new(Echo)).unwrap()
+    Server::start(options, Arc::new(Echo::default())).unwrap()
 }
 
-fn connect(server: &Server<Echo>) -> TcpStream {
+pub(super) fn connect(server: &Server<Echo>) -> TcpStream {
     let stream = TcpStream::connect(server.address()).unwrap();
     let time = Some(Duration::from_secs(5));
     stream.set_read_timeout(time).unwrap();
@@ -56,7 +65,7 @@ fn connect(server: &Server<Echo>) -> TcpStream {
 }
 
 /// Sends bytes and answers all that comes back.
-fn ask(server: &Server<Echo>, bytes: &[u8]) -> String {
+pub(super) fn ask(server: &Server<Echo>, bytes: &[u8]) -> String {
     let mut stream = connect(server);
     let _ = stream.write_all(bytes);
     let mut answer = Vec::new();
@@ -64,11 +73,11 @@ fn ask(server: &Server<Echo>, bytes: &[u8]) -> String {
     String::from_utf8_lossy(&answer).into_owned()
 }
 
-fn status(answer: &str) -> &str {
+pub(super) fn status(answer: &str) -> &str {
     answer.split(' ').nth(1).unwrap_or("none")
 }
 
-const HEAD: &str = "POST /mcp HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n";
+pub(super) const HEAD: &str = "POST /mcp HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n";
 
 #[test]
 fn requests_are_answered() {
@@ -198,6 +207,97 @@ fn an_agent_that_hangs_up_is_noticed() {
         assert!(start.elapsed() < Duration::from_secs(5));
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// An address of this machine that is not only for itself, since strangers have no limit there;
+/// `None` without a network. Nothing is sent.
+fn own_address() -> Option<IpAddr> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let address = socket.local_addr().ok()?.ip();
+    (!address.is_loopback()).then_some(address)
+}
+
+/// Opens lines from one address that is a stranger's, does `speak` on each, and tells how many the
+/// server had at the same time.
+pub(super) fn strangers(
+    change: impl FnOnce(&mut Options),
+    speak: impl Fn(&mut TcpStream) + Sync,
+) -> Option<usize> {
+    let own = own_address()?;
+    let server = server(|options| {
+        options.address = SocketAddr::from(([0, 0, 0, 0], 0));
+        options.connections = 32;
+        change(options);
+    });
+    let address = SocketAddr::new(own, server.address().port());
+    let (is_over, most) = (AtomicBool::new(false), AtomicUsize::new(0));
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_over.load(Ordering::Acquire) {
+                most.fetch_max(server.connections(), Ordering::AcqRel);
+            }
+        });
+        let speak = &speak;
+        let lines: Vec<_> = (0..20)
+            .map(|_| {
+                scope.spawn(move || {
+                    let mut stream = TcpStream::connect(address).unwrap();
+                    let time = Some(Duration::from_secs(5));
+                    stream.set_read_timeout(time).unwrap();
+                    speak(&mut stream);
+                    thread::sleep(Duration::from_millis(200));
+                })
+            })
+            .collect();
+        for line in lines {
+            line.join().unwrap();
+        }
+        is_over.store(true, Ordering::Release);
+    });
+    Some(most.into_inner())
+}
+
+#[test]
+fn a_stranger_counts_until_the_line_has_ended() {
+    let refused = |stream: &mut TcpStream| {
+        let _ = stream.write_all(b"POST /mcp HTTP/1.1\r\nHost: a\r\n\r\n");
+    };
+    let slow = |stream: &mut TcpStream| {
+        let _ = stream.write_all(b"POST");
+    };
+    let most = [strangers(|_| (), refused), strangers(|_| (), slow)];
+    assert!(most.iter().flatten().all(|most| *most <= 8), "{most:?}");
+}
+
+#[test]
+fn somebody_let_in_counts_until_the_line_has_ended() {
+    let server = server(|_| ());
+    let head = "POST /few HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n";
+    let whole = format!("{head}Content-Length: 0\r\n\r\n");
+    // One whose body does not come, and two that are refused and do not hang up.
+    let held = [
+        "Content-Length: 9",
+        "Content-Length: 9999",
+        "Content-Length: 9999",
+    ];
+    let held: Vec<_> = held
+        .iter()
+        .map(|length| {
+            let mut stream = connect(&server);
+            write!(stream, "{head}{length}\r\n\r\n").unwrap();
+            stream
+        })
+        .collect();
+    let start = Instant::now();
+    while status(&ask(&server, whole.as_bytes())) != "429" {
+        assert!(start.elapsed() < Duration::from_millis(250));
+    }
+    // They end by themselves, and nobody has to do anything for it.
+    while status(&ask(&server, whole.as_bytes())) != "200" {
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
+    drop(held);
 }
 
 #[test]

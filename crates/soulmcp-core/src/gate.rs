@@ -1,6 +1,7 @@
 //! What every request goes through: who may come in, what the agent wants, whether this key may do
 //! it now, whether a person has to agree, and what is written down of it.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io;
@@ -24,7 +25,7 @@ use crate::journal::{Journal, Line, What, shown};
 use crate::key::{Confirm, Key, hash, split};
 use crate::protocol::{Ask, Era, VERSIONS, Wish, Wrong, code, legacy, modern};
 use crate::register::{Function, Register};
-use crate::settings::Settings;
+use crate::settings::{Listen, Settings};
 use crate::told::{Done, Stop, Told};
 use crate::undo::{New, NoRoom, Undos, Whose};
 use crate::usage::{Full, Seen, Usage};
@@ -232,15 +233,15 @@ pub struct Closed {
     /// The status of HTTP.
     pub status: u16,
     /// Why, for whoever may know.
-    pub why: Option<&'static str>,
+    pub why: Option<Cow<'static, str>>,
     /// Seconds after which it makes sense to come back.
     pub again_after: Option<u64>,
 }
 
-const fn closed(status: u16, why: Option<&'static str>) -> Closed {
+fn closed(status: u16, why: Option<&'static str>) -> Closed {
     Closed {
         status,
-        why,
+        why: why.map(Cow::Borrowed),
         again_after: None,
     }
 }
@@ -320,13 +321,15 @@ impl Gate {
     }
 
     /// Whether a request may come in, by its head alone. `head` answers the headers by their names
-    /// in lower case. Who has no key learns nothing.
+    /// in lower case, and `is_certified` whether our certificate is for a name. Who has no key
+    /// learns nothing.
     pub fn admit<'h>(
         &self,
         core: &Core,
         head: impl Fn(&str) -> Option<&'h str>,
         bearer: Option<&str>,
         from: IpAddr,
+        is_certified: impl Fn(&str) -> bool,
     ) -> Result<Visitor, Closed> {
         let settings = core.settings.get();
         if self.is_over() {
@@ -335,7 +338,7 @@ impl Gate {
         // A web page in the browser of somebody who can reach us. One of this very machine may.
         let is_ours = |origin: &str| {
             let host = origin.split_once("://").map(|(_, host)| host);
-            from.is_loopback() && host.is_some_and(is_this_machine)
+            from.is_loopback() && host.is_some_and(|host| is_this_machine(bare(host)))
         };
         if let Some(origin) = head("origin")
             && !settings.listen.origins.iter().any(|known| known == origin)
@@ -343,18 +346,21 @@ impl Gate {
         {
             return Err(closed(403, None));
         }
-        if from.is_loopback() && !head("host").is_some_and(is_this_machine) {
+        proxied(&settings.listen, &head, from).map_err(|why| Closed {
+            why: Some(why),
+            ..closed(403, None)
+        })?;
+        // A web page can give itself our address under a name of its own, but no certificate.
+        let is_known = |host: &str| {
+            let is_ours = || head("x-forwarded-for").is_none() && is_certified(bare(host));
+            is_this_machine(bare(host)) || is_ours()
+        };
+        if from.is_loopback() && !head("host").is_some_and(is_known) {
             let why = "The header Host names another machine. A proxy in front of SoulMCP has to \
                 be in listen.trusted-proxies.";
             return Err(closed(403, Some(why)));
         }
         let time = Instant::now();
-        if let Some(left) = self.guard.shut_out(from, time) {
-            return Err(Closed {
-                again_after: Some(left.as_secs() + 1),
-                ..closed(429, None)
-            });
-        }
         let known = bearer.and_then(split).and_then(|(id, secret)| {
             let key = core.key(id);
             let is_opened = |key: &Arc<Key>| key.is_opened_by(secret, now());
@@ -366,6 +372,13 @@ impl Gate {
             key.filter(is_opened).map(|key| (id.to_owned(), key))
         });
         let Some((id, key)) = known else {
+            // Asked only now: whoever has a key does not answer for others at their address.
+            if let Some(left) = self.guard.shut_out(from, time) {
+                return Err(Closed {
+                    again_after: Some(left.as_secs() + 1),
+                    ..closed(429, None)
+                });
+            }
             let most = settings.limits.wrong_keys;
             let is_many = bearer.is_some() && self.guard.wrong(from, most, time) >= most;
             if is_many && from.is_loopback() {
@@ -406,6 +419,11 @@ impl Gate {
         // The older versions say who they are only once, and their head says it always.
         let client = ask.client.clone().or(agent);
         usage.see(Seen { at, from }, client.as_deref());
+        if !matches!(ask.wish, Wish::Call { .. })
+            && let Err(full) = usage.other(&core.settings.get().limits, Instant::now())
+        {
+            return failed(ask.wrong(429, code::REQUEST, too_much(full)));
+        }
         let result = match &ask.wish {
             Wish::Discover => discover(&view),
             Wish::Initialize(version) => initialize(&view, version, &self.ours),
@@ -507,6 +525,9 @@ impl Gate {
             let Some(what) = text("what") else {
                 return Ok(Told::error("what has to say what you want to do."));
             };
+            if let Err(full) = usage.other(&core.settings.get().limits, Instant::now()) {
+                return Ok(Told::error(too_much(full)));
+            }
             return Ok(Told::fields(doors::find(view, what, text("group"))));
         }
         let door = DOORS.iter().find(|(door, _)| *door == name);
@@ -982,13 +1003,17 @@ fn counts(key: &Key) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Whether a `Host` names the machine it is on, with any port.
-fn is_this_machine(host: &str) -> bool {
+/// A `Host` without its port.
+fn bare(host: &str) -> &str {
     let name = match host.strip_prefix('[') {
         Some(rest) => rest.split(']').next(),
         None => host.split(':').next(),
     };
-    let name = name.unwrap_or_default();
+    name.unwrap_or_default()
+}
+
+/// Whether a name is that of the machine it is used on.
+fn is_this_machine(name: &str) -> bool {
     let address = name.parse::<IpAddr>();
     name.eq_ignore_ascii_case("localhost") || address.is_ok_and(|address| address.is_loopback())
 }
@@ -1010,6 +1035,33 @@ fn line<'a>(what: What, view: &'a View, visitor: &'a Visitor, function: &'a str)
     }
 }
 
+/// Refuses what a proxy on this machine passes on as if it came from here: then all strangers would
+/// be programs of this machine.
+fn proxied<'h>(
+    listen: &Listen,
+    head: impl Fn(&str) -> Option<&'h str>,
+    from: IpAddr,
+) -> Result<(), Cow<'static, str>> {
+    let names = head("x-forwarded-for").is_some();
+    if !from.is_loopback() || !names && head("forwarded").is_none() {
+        return Ok(());
+    }
+    let mut proxies = listen.trusted_proxies.iter();
+    if !proxies.any(|proxy| proxy.parse() == Ok(from)) {
+        return Err(format!(
+            "A proxy on this machine has passed this on, and SoulMCP does not know it. Enter its \
+             address in the settings of SoulMCP, under [listen]: trusted-proxies = [\"{from}\"]"
+        )
+        .into());
+    }
+    if names {
+        return Ok(());
+    }
+    Err("The proxy in front of SoulMCP has to say who asks in the header X-Forwarded-For. It sends \
+         only Forwarded, which SoulMCP does not read."
+        .into())
+}
+
 fn too_much(full: Full) -> String {
     let seconds = |time: Duration| time.as_secs() + 1;
     match full {
@@ -1017,6 +1069,9 @@ fn too_much(full: Full) -> String {
             "Too many calls. Nothing has happened; try again in {} seconds.",
             seconds(time)
         ),
+        Full::Others(time) => {
+            format!("Too many requests. Try again in {} seconds.", seconds(time))
+        }
         Full::Pictures(time) => {
             format!("Too many pictures. Try again in {} seconds.", seconds(time))
         }
