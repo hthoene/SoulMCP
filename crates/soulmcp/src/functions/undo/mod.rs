@@ -16,7 +16,6 @@ use soulmcp_core::undo::Undo;
 
 use super::Entry;
 
-#[allow(unused_imports, reason = "for the functions that change something")]
 pub use again::again;
 pub use world::{KEPT, world};
 

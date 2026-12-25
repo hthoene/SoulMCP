@@ -5,7 +5,7 @@ brought back, also by a server that is killed meanwhile.
 
 usage: agents.py [trial]...
 
-Without a word all of them, side by side: connection, looks, paused, deletes, killed.
+Without a word all of them, side by side: connection, looks, paused, deletes, killed, sets.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
@@ -303,6 +303,52 @@ def deletes(name):
     return server
 
 
+def sets(name):
+    """An agent changes values of worlds, and takes it back."""
+    server = Place()
+    server.begin(name)
+    agent, check = server.agent("weatherman", "build"), server.check
+
+    def call(what, function, is_right=lambda told: True, **given):
+        well, told = agent.call(function, **given)
+        check(what, well and is_right(told), str(told)[:1500])
+        return told if well else {}
+
+    values = ("spawn", "border", "weather", "difficulty")
+    before = call("before", "worlds_get")
+    told = call("all at once", "worlds_set", lambda told: told["undo"] == 1, time=18000, day=5, weather="thunder",
+                **{"weather-seconds": 600}, border={"x": 100, "width": 500}, spawn=[7, 70, -9],
+                difficulty="hard", rules={"keep_inventory": "true", "random_tick_speed": "9"})  # fmt: skip
+    check("shared by all", set(told["in-other-worlds"]) == {"weather", "difficulty", "rules"}, told)
+    call("after", "worlds_get", lambda now: (now["day"], now["time"] // 100) == (5, 180) and now["weather"] == "thunder"
+         and now["border"] == {"x": 100, "z": 0, "width": 500} and now["spawn"] == [7, 70, -9]
+         and now["difficulty"] == "hard" and now["rules"]["random_tick_speed"] == "9")  # fmt: skip
+    server.expect("the game says so", "gamerule keep_inventory", "true")
+    call("back", "undo_run", lambda told: told["undo"] == 2, number=1)
+    after = call("as before", "worlds_get", lambda now: now["day"] == before["day"])
+    check("every value", all(after[value] == before[value] for value in values), (before, after))
+    check("every rule", after["rules"] == before["rules"], after["rules"])
+    call("forth again", "undo_run", number=2)
+    call("it is", "worlds_get", lambda now: now["difficulty"] == "hard" and now["border"]["width"] == 500)
+    for what, given, why in (
+        ("nothing", {}, "nothing to change"),
+        ("a rule", {"rules": {"flying_pigs": "true"}}, "no game rule flying_pigs"),
+        ("a value", {"rules": {"keep_inventory": "yes"}}, "true or false"),
+        ("a time", {"time": 25000}, "0 to 23999"),
+        ("a weather", {"weather": "snow"}, "clear, rain or thunder"),
+        ("a time in the nether", {"world": "world_nether", "time": 5}, "no time of day"),
+    ):
+        well, told = agent.call("worlds_set", **given)
+        check(f"wrong: {what}", not well and why in told, told)
+    server.expect("less worlds", "soulmcp key deny weatherman soulmcp.world.world_nether", "")
+    well, told = agent.call("worlds_set", weather="clear")
+    check("not for worlds it may not touch", not well and "share" in told, told)
+    call("but its own border", "worlds_set", border={"width": 90, "seconds": 5})
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
 def killed(name):
     """The server is killed while a world is deleted or brought back. It is whole in one place then."""
     worlds = Worlds(name)
@@ -350,7 +396,7 @@ def killed(name):
     return server
 
 
-TRIALS = {"connection": test, "looks": looks, "paused": paused, "deletes": deletes, "killed": killed}
+TRIALS = {"connection": test, "looks": looks, "paused": paused, "deletes": deletes, "killed": killed, "sets": sets}
 
 
 if __name__ == "__main__":

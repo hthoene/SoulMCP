@@ -11,6 +11,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - Every call is a line in `plugins/soulmcp/log/`.
 - What agents have done can be taken back: `undo.list` and `undo.run` for the agent, `/soulmcp undo` for people. `[undo]` in the settings says how long and how much is kept.
 - `worlds.load` loads and unloads worlds. `worlds.delete` deletes one after a person has agreed, and keeps it for `undo.run`.
+- `worlds.set` changes time, weather, border, spawn, difficulty and game rules of a world, and `undo.run` puts the old values back.
 - Functions that look at the server: `server.status`, `server.crowded`, `players.list`, `worlds.list`, `worlds.get`, and `world.map`, a picture of the world from above. They take at most 2 ms of a tick on average, and answer while an empty server pauses, too.
 - `/soulmcp log [key]` shows the last calls.
 - Messages follow the common design of our plugins; `[messages]` and `[colors]` in the settings change it.

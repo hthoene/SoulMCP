@@ -52,9 +52,9 @@ impl Own for Delete {
     type Output = Answer;
 
     fn tool() -> Tool {
-        let text = "Deletes a world, loaded or not: players in it go to the main world, and its \
-            folder is kept for a while, so that undo.run brings it back whole. The main world with \
-            its nether and end cannot be deleted. A person has to agree.";
+        let text = "Deletes a world with everything in it. Players go to the main world. Its folder is \
+            kept for a while, so that undo.run brings it back whole. The main world with its nether \
+            and end cannot be deleted. A person has to agree.";
         Tool::danger("worlds.delete", text)
             .title("Delete a world")
             .preview()

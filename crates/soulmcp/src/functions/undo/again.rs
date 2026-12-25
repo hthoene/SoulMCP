@@ -12,7 +12,6 @@ use super::Way;
 pub const WAY: Way = Way { kind: "call", back };
 
 /// Taken back by calling a function of ours with this input.
-#[allow(dead_code, reason = "for the functions that change something")]
 pub fn again(function: &str, input: impl Fields) -> How {
     How {
         kind: WAY.kind.to_owned(),
