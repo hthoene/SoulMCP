@@ -278,6 +278,38 @@ fn a_plugin_counts_only_if_somebody_lets_it() {
 }
 
 #[test]
+fn from_afar_nobody_does_what_only_the_console_may() {
+    let core = open("core-remote");
+    let refuses = |id: &str, change, why| {
+        let refused = core.change(id, change, By::Remote).unwrap_err();
+        assert_eq!(refused.key, why);
+    };
+    let refused = core.create("b", "full", hash("x"), 0, By::Remote);
+    assert_eq!(refused.unwrap_err().key, "key.only-console");
+    let id = core.create("a", "look", hash("x"), 0, By::Remote).unwrap();
+    // As on the console: a key without the bounds of a player.
+    assert_eq!(core.key(&id).unwrap().ceiling, None);
+    for change in [right("*"), Change::Level("operate".to_owned())] {
+        core.change(&id, change, By::Remote).unwrap();
+    }
+    let lift = || Change::Lift(vec![crate::lock::Lock::Secrets]);
+    refuses(&id, lift(), "key.only-console-lifts");
+    refuses(&id, Change::Confirm(Confirm::Never), "key.only-console");
+    refuses(&id, Change::Level("full".to_owned()), "key.only-console");
+    // The same as lifting a lock.
+    refuses(&id, right("soulmcp.see.private"), "key.only-console-lifts");
+    // Nor gets anybody there the secret of a key that has more, or widens it.
+    for more in [lift(), Change::Level("full".to_owned())] {
+        core.change(&id, more, By::Console).unwrap();
+        refuses(&id, Change::Secret(hash("y"), None), "key.of-console");
+        refuses(&id, right("shop.*"), "key.of-console");
+        core.change(&id, right("-shop.*"), By::Remote).unwrap();
+        let back = Change::PutBack(vec![crate::lock::Lock::Secrets]);
+        core.change(&id, back, By::Remote).unwrap();
+    }
+}
+
+#[test]
 fn only_the_console_lifts_locks_and_all_can_be_put_back() {
     use crate::lock::LOCKS;
 

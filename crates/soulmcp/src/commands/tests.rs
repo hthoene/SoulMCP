@@ -77,6 +77,10 @@ fn a_key_of_the_console_goes_through_all_that_can_happen_to_it() {
             "/soulmcp key lock helper all",
             "questions, secrets, private, limits",
         ),
+        ("/soulmcp key create free full claude unlocked", ""),
+        ("/soulmcp key rights free", "limits is lifted"),
+        ("/soulmcp log free", "key.create · changed"),
+        ("/soulmcp key remove free", "removed"),
         ("/soulmcp key pause helper", "rests"),
         ("/soulmcp", "1 keys, 0 of them not paused. 2 functions."),
         ("/soulmcp key list", "helper · look · paused"),
@@ -133,6 +137,10 @@ fn a_player_gives_only_what_they_have() {
     assert!(said.contains("whoever made the key"), "{said}");
     let said = says(&player, "/soulmcp key unlock mine all");
     assert!(said.contains("Only the console"), "{said}");
+    let said = says(&player, "/soulmcp key create other look claude unlocked");
+    assert!(said.contains("Only the console"), "{said}");
+    let said = says(&player, "/soulmcp key rights other");
+    assert!(said.contains("no key other"), "{said}");
     let said = says(&player, "/soulmcp key confirm mine never");
     assert!(said.contains("Only the console"), "{said}");
 }

@@ -365,7 +365,7 @@ Decided on 2026-12-25, after V1 to V7 (specification 20.5): **SoulMCP is built b
 - `worlds.delete` comes first in MC7, as a function of its own.
 - MC5 to MC8 are built side by side on `main`, with Soulshale 0.1.0-beta.39. What needs a later Soulshale waits for its release and holds nothing else up.
 - The check of a call before a person is asked lands before the rest of MC5, because the other packages fill it in.
-- The runs with models are repeated before the first version goes out.
+- The runs with models are repeated before the first version goes out. Done on 2026-12-25: a world was deleted in 7 of 7 runs, with the yes of a person (specification 20.5).
 
 ### What the runs with models ask of the packages
 
@@ -381,6 +381,7 @@ Seven runs of a model at `scripts/bench.py` (specification 20.5). The planned fu
 | **MC7** `world.blocks` | count exactly the box that was asked for, both corners included |
 | **MC8** log, backups | `log.read` with a level answers only this one and worse ones. `backups.create` says what is in the backup and what is not (settings, plugins), since people say "everything" |
 | **MC8** performance | `server.status` and `server.memory` take their figures from the same place and say which memory they mean. `server.lag` gives the tick time of each world; until then causes are concluded from numbers of animals and blocks, which all runs said themselves. Soulshale measures it, but only as text of a command (G5) |
+| **MC10** settings | `config.set` says that `server.set` changes what counts at once. In five of seven runs the planned one was taken for the view distance |
 | **MC10** files | `files.delete` and `files.move` refuse the folder of a world and name `worlds.delete`; they refuse a path that does not exist before anybody is asked |
 | **MC17** commands, schedule | `command.run` and `command.help` are not in the list of a key that may run no command. `schedule.add` answers when it runs next, in the time of the server and in UTC, and `schedule.list` has it at once |
 | **S3** `audit.read` | show the calls of the same conversation, too, as `/soulmcp log` does |
@@ -428,7 +429,8 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 | **G17** | calls without `unsafe` for banned addresses, for the switch of the whitelist and with the name of a player who has never been here; the names on the whitelist | `players.ban`, `players.whitelist` without `unsafe` | middle | not asked yet |
 | **G18** | reading a recipe in the SDK, which can only make one | `game.lookup` | low; one file reads the record of the ABI with `unsafe` | reported |
 | **G19** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup` finds things by their ids only | low | reported |
-| **G20** | whether a line of the console was typed there (`attended`, which Soulshale has inside), for commands and `ServerCommand` | lifting locks and other things only the console may do: scheduled tasks, RCON and other plugins look the same today | high | asked through the manager |
+| **G20** | whether a line of the console was typed there (`attended`, which Soulshale has inside), for commands and `ServerCommand` | lifting locks and other things only the console may do: scheduled tasks and other plugins look like somebody who types. RCON and the control socket are told apart today, by `ServerCommand` | high | asked through the manager |
+| **G21** | `Invocation` of the SDK does not hand on `Sender::answer` of the ABI, with which a plugin knows a remote line in the command itself and answers it later | answers of our commands reach an RCON client; the event is not needed to refuse a remote line | middle | text ready |
 
 Events to agents (MC12) need nothing new: an answer written bit by bit works on today's port, with a line at least every 30 seconds.
 

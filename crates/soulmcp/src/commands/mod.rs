@@ -9,6 +9,7 @@ use soulkit::uuid;
 use soulmcp_core::core::By;
 use soulmcp_core::node::Entry;
 
+use crate::heard::is_line_remote;
 use crate::{Command, SoulMcp};
 
 soulkit::area! { Command: allow_plugin, functions, log, reload, start, status, stop, test, undo, version }
@@ -18,12 +19,41 @@ pub const ALL: Commands<SoulMcp> = &[COMMANDS, key::COMMANDS, question::COMMANDS
 
 const SOULMCP: Group<SoulMcp> = Group::new(&["soulmcp"]).alone("status");
 
-/// Does something as whoever typed the command: the console may give everything, a player only
-/// what they may do themself.
-fn as_sender<T>(caller: &dyn Caller<SoulMcp>, run: impl FnOnce(By<'_>) -> T) -> T {
-    let id = match caller.sender() {
-        Sender::Console => return run(By::Console),
-        Sender::Player(id) => uuid::write(id),
+/// How a command has come. Taken in the command itself, since it is not known later.
+#[derive(Clone, Copy, Debug)]
+enum From {
+    /// Typed here, by a player or on the console.
+    Here,
+    /// Over RCON or the control socket.
+    Afar,
+}
+
+impl From {
+    fn now() -> Self {
+        if is_line_remote() {
+            Self::Afar
+        } else {
+            Self::Here
+        }
+    }
+
+    /// What the console is called in the log.
+    fn console(self) -> String {
+        let name = match self {
+            Self::Here => "console",
+            Self::Afar => "console, from afar",
+        };
+        name.to_owned()
+    }
+}
+
+/// Does something as whoever typed the command: the console may give everything, from afar all but
+/// what only the console may, a player only what they may do themself.
+fn as_sender<T>(caller: &dyn Caller<SoulMcp>, from: From, run: impl FnOnce(By<'_>) -> T) -> T {
+    let id = match (caller.sender(), from) {
+        (Sender::Console, From::Here) => return run(By::Console),
+        (Sender::Console, From::Afar) => return run(By::Remote),
+        (Sender::Player(id), _) => uuid::write(id),
         // Not served at all; if they were, they could give nothing.
         _ => String::new(),
     };

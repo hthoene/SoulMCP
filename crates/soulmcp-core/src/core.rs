@@ -30,8 +30,11 @@ const ID_LETTERS: usize = 8;
 /// Somebody who changes keys.
 #[derive(Clone, Copy)]
 pub enum By<'a> {
-    /// The console, which may give everything.
+    /// Somebody who types on the console, which may give everything.
     Console,
+    /// The console from afar, over RCON or the control socket: as the console, but what only the
+    /// console may do it may not.
+    Remote,
     /// A player, who gives only what they may do themself.
     Player {
         /// Their UUID.
@@ -45,6 +48,7 @@ impl fmt::Debug for By<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Console => f.write_str("Console"),
+            Self::Remote => f.write_str("Remote"),
             Self::Player { id, .. } => f.debug_tuple("Player").field(id).finish(),
         }
     }
@@ -357,6 +361,18 @@ impl Core {
         now: u64,
         by: By<'_>,
     ) -> Result<String, Text> {
+        self.create_lifted(name, level, Vec::new(), (hash, now), by)
+    }
+
+    /// Makes a key for which these locks are lifted from the beginning. Only the console can.
+    pub fn create_lifted(
+        &self,
+        name: &str,
+        level: &str,
+        lifted: Vec<Lock>,
+        (hash, now): (key::Hash, u64),
+        by: By<'_>,
+    ) -> Result<String, Text> {
         let valid = |c: char| c.is_alphanumeric() || "_-.".contains(c);
         let letters = name.chars().count();
         if letters == 0 || letters > MOST_LETTERS || !name.chars().all(valid) {
@@ -394,6 +410,9 @@ impl Core {
             key.by = Some(id.to_owned());
         }
         self.apply(&mut key, Change::Level(level.to_owned()), by)?;
+        if !lifted.is_empty() {
+            self.apply(&mut key, Change::Lift(lifted), by)?;
+        }
         let id = loop {
             let id = random_id()?;
             if keys.get(&id).is_none() {
@@ -456,7 +475,11 @@ impl Core {
         {
             return Err(text("key.of-console", key.name.clone()));
         }
-        if matches!(by, By::Console) && key.ceiling.is_some() {
+        let is_more = looser.is_some() || matches!(change, Change::Secret(..));
+        if matches!(by, By::Remote) && is_more && (key.level == FULL || self.has_lifted(key)) {
+            return Err(text("key.of-console", key.name.clone()));
+        }
+        if !matches!(by, By::Player { .. }) && key.ceiling.is_some() {
             let (held, is_bound) = match &change {
                 Change::Pause => (Some(Held::Pause), true),
                 Change::Resume => (Some(Held::Pause), false),
@@ -564,7 +587,19 @@ impl Core {
                 key.hash = hash;
             }
         }
+        // A right or a level can open the same as a lifted lock.
+        if matches!(by, By::Remote) && is_more && self.has_lifted(key) {
+            return Err(text("key.only-console-lifts", key.name.clone()));
+        }
         Ok(())
+    }
+
+    /// Whether a lock is lifted for a key.
+    fn has_lifted(&self, key: &Key) -> bool {
+        self.view_of(Arc::new(key.clone()))
+            .lifted()
+            .next()
+            .is_some()
     }
 
     /// Lets a key that a player has widened have only what they may do themself: functions they
