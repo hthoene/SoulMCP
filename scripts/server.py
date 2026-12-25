@@ -8,12 +8,15 @@ Minecraft's EULA (https://aka.ms/MinecraftEULA). SOULSHALE names another program
 the pinned release. `agents.py` tries SoulMCP as an agent does, `extensions.py` with another plugin.
 """
 
+import atexit
+import fcntl
 import hashlib
 import os
 import pathlib
 import platform
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -76,14 +79,33 @@ def server_program():
     return fetch(url, name, sha256)
 
 
+STARTED = []
+
+
+@atexit.register
+def end_servers():
+    """Left behind, one would go on saving into the folder of the next one, whose own save fails."""
+    for server in STARTED:
+        server.process.kill()
+    for server in STARTED:
+        server.process.wait(5)
+
+
+def end_by_signal(number, _):
+    end_servers()
+    # At once: the other threads would go on with their trials first.
+    os._exit(128 + number)
+
+
 class Server:
-    """A running server; its console output is kept in console.log and in `lines`, and what did not
-    go as it should in `failed`."""
+    """A running server; its console output is kept in console.log and, since the last start, in
+    `lines`, and what did not go as it should in `failed`."""
 
     def start(self, name, files, console=False, wait=START_SECONDS):
         """In a folder with this name; `files` says what is copied into which folder below it."""
         self.folder = TARGET / "server" / name
-        self.name, self.failed = name, []
+        self.name, self.failed, self.trial = name, [], threading.current_thread()
+        self.claim().close()
         # Minecraft's data stays unpacked for the next start, everything else is new.
         for entry in self.folder.glob("*"):
             if entry.name != "cache":
@@ -102,10 +124,23 @@ class Server:
         (self.folder / "server.properties").write_text(f"server-port={port}\n{SETTINGS}")
         self.run(console, wait)
 
+    def claim(self):
+        """The lock of the folder. The server inherits it, so that it lasts as long as the server
+        does, even if this program is killed. The server's own lock lies in the folder we clear."""
+        self.folder.parent.mkdir(parents=True, exist_ok=True)
+        lock = open(self.folder.with_name(f"{self.folder.name}.lock"), "a+")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            lock.seek(0)
+            sys.exit(f"process {lock.read()} is a server that still runs in {self.folder}: end it first")
+        return lock
+
     def run(self, console=False, wait=START_SECONDS):
         """Starts the program, again after a stop, with everything as it was left."""
         self.lines = []
         self.news = threading.Condition()
+        lock = self.claim()
         self.process = subprocess.Popen(
             [server_program()],
             cwd=self.folder,
@@ -114,13 +149,19 @@ class Server:
             stderr=None if console else subprocess.STDOUT,
             text=True,
             errors="replace",
+            pass_fds=[lock.fileno()],
         )
+        lock.truncate(0)
+        lock.write(str(self.process.pid))
+        lock.close()
         if not console:
+            if self not in STARTED:
+                STARTED.append(self)
             threading.Thread(target=self.read, daemon=True).start()
             self.wait_for(r"Done \(", wait)
 
     def read(self):
-        with open(self.folder / "console.log", "w") as log:
+        with open(self.folder / "console.log", "a") as log:
             for line in self.process.stdout:
                 line = re.sub(r"\x1b\[[0-9;]*m", "", line.rstrip())
                 print(line, file=log, flush=True)
@@ -184,16 +225,31 @@ class Server:
             sys.exit(f"the server ended with {code}, see {self.folder / 'console.log'}")
 
 
+def keep_logs():
+    """Copies what the servers of this trial have said to where the next run does not clear it."""
+    for server in STARTED:
+        log = server.folder / "console.log"
+        if server.trial is threading.current_thread() and log.exists():
+            kept = TARGET / "server/failed" / f"{server.folder.name}-{time.strftime('%Y%m%d-%H%M%S')}.log"
+            kept.parent.mkdir(exist_ok=True)
+            shutil.copy(log, kept)
+            report("the whole log:", kept)
+
+
 def trials(run, names):
     """Runs `run` for each name side by side; it gives back the server it tried. Ends the program if
     something was not as it should."""
     failed = []
+    signal.signal(signal.SIGTERM, end_by_signal)
 
     def one(name):
         try:
-            failed.extend(f"{name}: {what}" for what in run(name).failed)
+            wrong = [f"{name}: {what}" for what in run(name).failed]
         except (SystemExit, Exception) as end:
-            failed.append(f"{name}: {type(end).__name__} {end}")
+            wrong = [f"{name}: {type(end).__name__} {end}"]
+        if wrong:
+            keep_logs()
+            failed.extend(wrong)
 
     threads = [threading.Thread(target=one, args=(name,)) for name in names]
     for thread in threads:
