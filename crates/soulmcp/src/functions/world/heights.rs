@@ -6,7 +6,7 @@ use soulkit_server::sdk::abi::data::block_state_flag;
 use soulkit_server::sdk::abi::worlds::environment;
 use soulkit_server::sdk::{BlockPos, BlockState, Key, World, raw, tag_entries};
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 
 use super::super::places::find;
 use super::super::tick::failed;
@@ -170,7 +170,7 @@ impl Own for Heights {
             .long()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         find(call, input.world.as_deref())?;
         let [width, _, depth] = Area::new(input.from, input.to).size();
         if width.max(depth) > LONGEST {

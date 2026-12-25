@@ -8,7 +8,7 @@ use soulmcp_core::gate::{Call, now};
 use soulmcp_core::hide::is_invisible;
 use soulmcp_core::restart::{Planned, Restarts, Worked};
 use soulmcp_core::time;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 
 use super::super::operator::{expect_plan, plan, wait};
 use super::super::tick::failed;
@@ -100,10 +100,6 @@ pub fn last() -> Option<Last> {
     })
 }
 
-fn left() -> Option<u64> {
-    plan().map(|plan| plan.due.saturating_sub(now()))
-}
-
 fn reason(input: &Input) -> String {
     let reason = input.reason.as_deref().unwrap_or_default().trim();
     let is_shown = |c: &char| !is_invisible(*c) && *c != '§';
@@ -134,13 +130,18 @@ impl Own for Restart {
         Tool::danger("server.restart", text).title("Restart the server")
     }
 
-    fn check(_: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
-        let planned = left();
+    fn check(_: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
+        let planned = plan();
+        // Another one may be planned until somebody agrees, and they have not read of that.
+        let fact = planned
+            .iter()
+            .map(|plan| format!("restart {}", plan.number));
+        let fact = fact.collect::<Vec<_>>();
+        let left = planned.map(|plan| plan.due.saturating_sub(now()));
         if input.cancel {
-            let left = planned.ok_or_else(|| Stop::refused("No restart is planned."))?;
-            return Ok(Some(format!(
-                "Call off the restart that is planned in {left} seconds."
-            )));
+            let left = left.ok_or_else(|| Stop::refused("No restart is planned."))?;
+            let text = format!("Call off the restart that is planned in {left} seconds.");
+            return Ok(Some(Question::from(text).with_facts(fact)));
         }
         let seconds = input.seconds;
         if !(SHORTEST..=LONGEST).contains(&seconds) {
@@ -155,7 +156,7 @@ impl Own for Restart {
             )));
         }
         let mut text = vec![format!("Restart the server in {seconds} seconds.")];
-        if let Some(left) = planned {
+        if let Some(left) = left {
             text.push(format!(
                 "It replaces the restart that is planned in {left} seconds."
             ));
@@ -163,9 +164,10 @@ impl Own for Restart {
         let online = server::stats().map_err(failed)?.online;
         text.push(format!("Players in the game: {online}."));
         if !reason.is_empty() {
-            text.push(format!("They read: {reason}"));
+            text.push("They read the reason below.".to_owned());
         }
-        Ok(Some(text.join(" ")))
+        let question = Question::from(text.join(" ")).with_words(&reason);
+        Ok(Some(question.with_facts(fact)))
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {

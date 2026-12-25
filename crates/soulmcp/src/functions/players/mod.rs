@@ -20,7 +20,7 @@ use soulmcp_core::told::Stop;
 use super::Entry;
 
 pub use teleport::go;
-pub use who::{Known, in_game, listed, names};
+pub use who::{Known, ids, in_game, listed, names, question};
 
 pub const GROUP: &[Entry] = &[
     Entry::of::<ban::BanThem>(),
@@ -48,11 +48,10 @@ fn part(
         Err(why) if !has_begun => Err(why),
         Err(why) => {
             let number = kept.has_happened();
-            let (Stop::Refused(why) | Stop::Failed(why) | Stop::Unclear(why) | Stop::Ask(why)) =
-                why;
             Err(Stop::Failed(format!(
-                "It broke off. It is done for {}, which undo.run {number} takes back. {why}",
-                listed(names)
+                "It broke off. It is done for {}, which undo.run {number} takes back. {}",
+                listed(names),
+                why.why()
             )))
         }
     }

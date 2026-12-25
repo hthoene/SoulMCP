@@ -15,11 +15,11 @@ use super::{
 use crate::core::Core;
 use crate::doors;
 use crate::jobs::{Asked, Job, State};
-use crate::journal::{Line, What};
+use crate::journal::{Line, Shown, What};
+use crate::key::Hash;
 use crate::register::Function;
 use crate::time;
-use crate::told::{Picture, Stop, Told};
-use crate::usage::Full;
+use crate::told::{Picture, Question, Stop, Told};
 
 /// How long an agent waits for long work before it gets the number of the job instead.
 pub(super) const QUICK: Duration = Duration::from_secs(5);
@@ -115,23 +115,25 @@ impl Gate {
         function: &Function,
         run: Run<'_>,
     ) -> Result<Told, String> {
-        let text = {
+        let question = {
             let undo = std::cell::Cell::new(None);
             let call = self.handed(core, runner, function, &run, false, &undo);
             let is_confirmed = call.is_confirmed;
             match safely(|| runner.check(call)) {
-                Ok(text) => text,
-                Err(Stop::Ask(text)) if is_confirmed => Some(text),
-                Err(Stop::Ask(text)) => return Ok(self.ask(core, runner, function, run, text)),
+                Ok(question) => question,
+                Err(Stop::Ask(question)) if is_confirmed => Some(question),
+                Err(Stop::Ask(question)) => {
+                    return Ok(self.ask(core, runner, function, &run, question));
+                }
                 Err(Stop::Refused(why) | Stop::Failed(why) | Stop::Unclear(why)) => {
                     return Err(why);
                 }
             }
         };
         let title = function.tool.title.as_deref().unwrap_or(&function.name);
-        let text = text.unwrap_or_else(|| match in_words(run.shown) {
-            input if input.is_empty() => title.to_owned(),
-            input => format!("{title}: {input}"),
+        let question = question.unwrap_or_else(|| match in_words(run.shown.value()) {
+            input if input.is_empty() => title.into(),
+            input => format!("{title}: {input}").into(),
         });
         let settings = core.settings.get();
         let most = run.view.key.limits.jobs_at_once;
@@ -143,12 +145,12 @@ impl Gate {
             function: function.name.clone(),
             input: run.input,
             shown: run.shown.clone(),
-            text,
+            question,
         };
-        let started = self
-            .jobs
-            .start(asked, usize::try_from(most).unwrap_or(usize::MAX));
-        let (job, is_new) = started.ok_or_else(|| too_much(Full::Jobs(most)))?;
+        let (job, is_new) = self.jobs.start(asked, most).map_err(too_much)?;
+        if is_new {
+            self.journal.numbered(job.number);
+        }
         if is_new && let Err(error) = runner.beside(&job) {
             self.jobs.forget(job.number);
             return Err(format!("Nothing has happened: it cannot begin. {error}"));
@@ -166,10 +168,11 @@ impl Gate {
         }
         if function.tool.class == Class::Read && is_new {
             // The others stand there already. Without this nobody would know of it after a crash.
+            let about = job.asked.question.to_string();
             let line = Line {
                 input: Some(run.shown),
                 job: Some(job.number),
-                about: Some(&job.asked.text),
+                about: Some(&about),
                 ..line(What::Begins, run.view, run.visitor, &function.name)
             };
             let _ = self.write(core, runner, &line);
@@ -184,9 +187,10 @@ impl Gate {
         let view = core
             .view(&job.asked.id)
             .filter(|view| counts(&view.key).is_ok());
-        let function = view
-            .as_ref()
-            .and_then(|view| view.function(&job.asked.function));
+        let function = view.as_ref().and_then(|view| {
+            let function = view.function(&job.asked.function)?;
+            lacks(view, function).is_none().then_some(function)
+        });
         let told = if let (Some(view), Some(function)) = (&view, function) {
             let usage = self.usage(&job.asked.id);
             let from = usage
@@ -195,6 +199,7 @@ impl Gate {
             let visitor = Visitor {
                 id: job.asked.id.clone(),
                 from,
+                hash: Hash::default(),
             };
             let run = Run {
                 view,
@@ -207,7 +212,7 @@ impl Gate {
                 person,
                 is_gone: &|| false,
             };
-            self.run(core, runner, function, run)
+            self.run(core, runner, function, &run)
         } else {
             let why = "your key may not do this any more, so nothing has happened";
             self.write_job(core, runner, job, person, why);
@@ -261,16 +266,16 @@ impl Gate {
             let at = time::parse(&text("time")).unwrap_or_default();
             if at + TOLD > now() && core.key(&id).is_some() {
                 let asked = Asked {
-                    text: if about.is_empty() {
+                    question: Question::from(if about.is_empty() {
                         function.clone()
                     } else {
                         about
-                    },
+                    }),
                     id,
                     key,
                     function,
                     input: Data::Null,
-                    shown: line["input"].clone(),
+                    shown: Shown::of(&line["input"]),
                 };
                 cut_off.push((number, at, asked, Told::error(why)));
             }
@@ -355,7 +360,7 @@ impl Far {
         Self {
             job: number,
             function: job.asked.function.clone(),
-            what: job.asked.text.clone(),
+            what: job.asked.question.to_string(),
             state,
             at: job.at,
             share: job.share.filter(|_| runs),

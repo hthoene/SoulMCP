@@ -4,7 +4,7 @@ use soulkit::command::players::NoPlayer;
 use soulkit_server::sdk::{OfflinePlayer, Player, Uuid};
 use soulkit_server::who;
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 
 use super::super::tick::failed;
 
@@ -208,13 +208,25 @@ pub fn names(players: &[Known]) -> Vec<String> {
     players.iter().map(|who| who.name.clone()).collect()
 }
 
-/// The question for something that is done to so many players at once: a person has to agree if
-/// there are more than the settings allow.
-pub fn question(call: &Call<'_>, count: usize, text: String) -> Result<Option<String>, Stop> {
-    if count > call.settings().confirm.players as usize {
-        return Err(Stop::Ask(text));
+/// Their ids as text.
+pub fn ids(players: &[Known]) -> Vec<String> {
+    let id = |who: &Known| soulkit::uuid::write(who.id.to_u128());
+    players.iter().map(id).collect()
+}
+
+/// The question for something that is done to these players, each by their id: a person has to agree
+/// if there are more than the settings allow. A yes counts for them and nobody else.
+pub fn question(
+    call: &Call<'_>,
+    players: Vec<String>,
+    question: Question,
+) -> Result<Option<Question>, Stop> {
+    let is_many = players.len() > call.settings().confirm.players as usize;
+    let question = question.with_facts(players);
+    if is_many {
+        return Err(Stop::Ask(question));
     }
-    Ok(Some(text))
+    Ok(Some(question))
 }
 
 #[cfg(test)]

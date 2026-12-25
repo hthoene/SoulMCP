@@ -4,7 +4,7 @@ use std::fs;
 
 use serde_json::{Value, json};
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::{How, Undo};
 
 use super::super::worlds::extra::{self, Extra, alone};
@@ -12,6 +12,7 @@ use super::Way;
 
 pub const WAY: Way = Way {
     kind: "world",
+    check,
     back,
 };
 
@@ -30,6 +31,15 @@ pub fn world(extra: &Extra) -> How {
             "loaded": extra.world.is_some(),
         }),
     }
+}
+
+fn check(call: &Call<'_>, data: &Value) -> Result<Option<Question>, Stop> {
+    let name = data["name"].as_str().unwrap_or_default();
+    if !call.view.rights.may_touch(name) {
+        let why = format!("Your key may not touch the world {name} any more.");
+        return Err(Stop::Refused(why));
+    }
+    Ok(None)
 }
 
 fn back(call: &Call<'_>, undo: &Undo, data: &Value) -> Result<Option<String>, Stop> {
@@ -56,7 +66,7 @@ fn back(call: &Call<'_>, undo: &Undo, data: &Value) -> Result<Option<String>, St
     // From here on the world is back, whatever else happens.
     let loaded = extra::load(call, &extra);
     Ok(loaded.err().map(|why| {
-        let (Stop::Refused(why) | Stop::Failed(why) | Stop::Unclear(why) | Stop::Ask(why)) = why;
+        let why = why.why();
         format!("The world is back on the disk, but not loaded: worlds.load loads it. {why}")
     }))
 }

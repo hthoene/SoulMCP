@@ -4,7 +4,7 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulkit_server::sdk::{BlockPos, BlockState, World};
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 
 use super::super::places::{find, plain};
 use super::super::{Own, Reply};
@@ -105,7 +105,7 @@ impl Own for Blocks {
             .long()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let (world, _) = find(call, input.world.as_deref())?;
         let area = Area::new(input.from, input.to);
         area.is_in(world)?;

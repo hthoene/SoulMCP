@@ -5,7 +5,7 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulkit_server::sdk::{BlockPos, Location, Player, Vec3, World};
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::New;
 
 use super::super::places::{find, key};
@@ -192,15 +192,15 @@ impl Own for Teleport {
             .undo()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let plan = plan(call, input)?;
         let to = match &plan.goal {
             Goal::Player(to, _) => to.name.clone(),
             Goal::Place(at) => format!("{} {} {} in {}", at.x, at.y, at.z, plan.name),
             Goal::Spawn => format!("the spawn of {}", plan.name),
         };
-        let text = format!("Move {} to {to}", listed(&names(&plan.players)));
-        who::question(call, plan.players.len(), text)
+        let text = format!("Move {} to {to}.", listed(&names(&plan.players)));
+        who::question(call, who::ids(&plan.players), text.into())
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {

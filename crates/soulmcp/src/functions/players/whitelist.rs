@@ -5,13 +5,13 @@ use soulkit_api::tools::Tool;
 use soulkit_api::{record, words};
 use soulkit_server::sdk::OfflinePlayer;
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::New;
 
 use super::super::undo::again;
 use super::super::{Own, Reply};
 use super::access;
-use super::who::{self, Known, listed, names};
+use super::who::{self, Known, ids, listed, names};
 
 words! {
     /// What to do with the whitelist.
@@ -196,7 +196,7 @@ impl Own for Whitelist {
             .undo()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let plan = plan(input)?;
         let Some(mut text) = plan.about(&input.action) else {
             return Ok(None);
@@ -205,10 +205,15 @@ impl Own for Whitelist {
             let leaving = listed(&names(&plan.leaving));
             let _ = write!(text, ". Has to leave the game now: {leaving}");
         }
+        text.push('.');
         if plan.switch == Some(false) {
-            return Err(Stop::Ask(text));
+            return Err(Stop::Ask(text.into()));
         }
-        who::question(call, plan.leaving.len().max(plan.players.len()), text)
+        let mut whom = ids(&plan.players);
+        whom.extend(ids(&plan.leaving));
+        whom.sort();
+        whom.dedup();
+        who::question(call, whom, text.into())
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
@@ -231,13 +236,9 @@ impl Own for Whitelist {
                 (Action::Add, None) => Action::Remove,
                 (_, None) => Action::Add,
             };
-            let ids = plan
-                .players
-                .iter()
-                .map(|who| soulkit::uuid::write(who.id.to_u128()));
             let back = Input {
                 action,
-                players: ids.collect(),
+                players: ids(&plan.players),
                 limit: 1,
                 after: None,
             };

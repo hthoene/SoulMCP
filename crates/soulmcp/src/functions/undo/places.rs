@@ -12,6 +12,8 @@ use super::Way;
 
 pub const WAY: Way = Way {
     kind: "places",
+    // Each world is looked at in `back`, before anybody is moved.
+    check: |_, _| Ok(None),
     back,
 };
 

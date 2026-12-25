@@ -147,18 +147,20 @@ fn a_plugin_is_allowed_and_shut_out() {
 fn asks(state: &State, input: &str) {
     use soulkit_api::sdk::calls::Data;
     use soulmcp_core::jobs::Asked;
+    use soulmcp_core::journal::Shown;
+    use soulmcp_core::told::Question;
 
     let id = state.core.keys().find("helper").unwrap().to_owned();
     let asked = Asked {
         id,
         key: "helper".to_owned(),
         function: "players.kick".to_owned(),
-        input: Data::from(input),
-        shown: serde_json::json!({ "why": input }),
-        text: "Kick".to_owned(),
+        input: Data::Fields([("why".to_owned(), Data::from(input))].into()),
+        shown: Shown::of(&serde_json::json!({ "why": input })),
+        question: Question::from("Kick").with_words(&input[..3]),
     };
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    state.gate.jobs.ask(asked, until, 9).unwrap();
+    state.gate.jobs.ask(asked, until, 9, || Ok(())).unwrap();
 }
 
 #[test]
@@ -168,16 +170,22 @@ fn people_answer_the_questions_of_agents() {
     says(&console, "/soulmcp key create helper full");
     asks(&state, "one");
     asks(&state, "two");
-    asks(&state, "three");
+    let names: Vec<_> = (0..700).map(|number| format!("name-{number}")).collect();
+    asks(&state, &names.join(" "));
     let said = says(&console, "/soulmcp details 1");
     assert!(
         said.contains("helper waits for you: Kick (players.kick)"),
         "{said}"
     );
     assert!(
-        said.contains("\"why\": \"one\"") && said.contains("yes, 1 · no · details"),
+        said.contains("The agent writes: \"one\"")
+            && said.contains("why: \"one\"")
+            && said.contains("yes, 1 · no · details"),
         "{said}"
     );
+    let details = |page| says(&console, &format!("/soulmcp details 3 -p {page}"));
+    assert!(details(1).contains("name-9 ") && !details(1).contains("name-699"));
+    assert!((1..9).any(|page| details(page).contains("name-699")));
     assert!(says(&console, "/soulmcp no 1 not today").contains("is told no"));
     assert!(says(&console, "/soulmcp yes 1").contains("No question with the number 1"));
     let kick = format!("{FUNCTION}players.kick");
@@ -213,7 +221,7 @@ fn people_see_what_can_be_taken_back() {
     };
     let now = soulmcp_core::gate::now();
     let settings = state.core.settings.get();
-    let number = state.gate.undos.begin(whose, new, now, &settings.undo);
+    let number = state.gate.undos.begin(whose, new, &[], now, &settings.undo);
     state.gate.undos.has_happened(number.unwrap());
     let said = says(&console, "/soulmcp undo");
     assert!(

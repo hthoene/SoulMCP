@@ -132,9 +132,9 @@ One key for each agent. Nothing else opens SoulMCP.
 | Compared | in constant time |
 | Shown | exactly once. In the game as a button that copies it, never as readable text in the chat; on the console as a file `new-key.txt` (mode 0600) that is deleted after 10 minutes, because consoles are written to the log |
 | Has | name, level, rights (section 6), confirmation (section 7), limits (section 8); if wanted an end date, allowed addresses, allowed worlds, an area |
-| Paused | `/soulmcp key pause`; the next request gets "403", running work of the key is cancelled |
+| Paused | `/soulmcp key pause`; the next request gets "403", also one whose body was still on its way, and running work of the key is cancelled |
 | Withdrawn | `/soulmcp key remove`; final, at once |
-| Renewed | `/soulmcp key renew`; new secret, same rights; the old one stays valid for an hour if wanted |
+| Renewed | `/soulmcp key renew`; new secret, same rights; the old one stays valid for an hour if wanted. If not, requests and streams with it end, and what somebody has agreed to with `always` is forgotten |
 | Last used | `/soulmcp key list` shows when and from which address |
 
 **Who may create keys**
@@ -284,12 +284,13 @@ A **change** becomes a **danger** when it is big: an edit above `confirm.blocks`
 ### 7.2 How it goes
 
 1. The agent calls `backups_restore`. It gets back: waiting for a person, number 12.
-2. SoulMCP checks first whether the call can work: what does not exist or cannot be done is refused at once, and nobody is asked. Everybody online with `soulmcp.confirm` and the console see: *Agent "helper" wants to restore the backup nightly-12-23. This restarts the server and replaces the world.* with the buttons Yes, No, Details. Details show all arguments, unshortened.
+2. SoulMCP checks first whether the call can work: what does not exist or cannot be done is refused at once, and nobody is asked. Everybody online with `soulmcp.confirm` and the console see: *Agent "helper" wants to restore the backup nightly-12-23. This restarts the server and replaces the world.* with the buttons Yes, No, Details. Details show all arguments, unshortened and in pages; only secrets are blanked.
 3. `/soulmcp yes 12` runs it. `/soulmcp no 12 [reason]` tells the agent the reason.
 4. Without an answer it ends after 10 minutes with "nobody answered".
 
-- **The yes counts for exactly these arguments**, once. It is given for what is shown, not for a name.
-- What matters is shown first, control characters and formatting of the agent are removed, so that an agent cannot dress up its request.
+- **The yes counts for exactly these arguments and for what is shown**, once. Right before it runs, the function looks again. If it would do something now that did not stand in the question, such as send away somebody else, push another world out of `undo/`, or call off another restart, nothing happens and people are asked again under a new number. If less would happen, the yes counts.
+- What matters is shown first and in our own words. What the agent has written, such as a reason, comes last on a line of its own: *The agent writes: "…"*. Quotation marks, control characters and formatting in it are removed, so that an agent cannot dress up its request.
+- After the yes the rights of the key are looked at once more, also the further ones of 6.5.
 - A person who creates a key in the game cannot confirm more than they may do themself.
 - `/soulmcp yes 12 always` allows the same function for this key for one hour (setting), not for ever.
 
@@ -319,7 +320,7 @@ Functions of the class danger and all bulk edits take `preview: true`. Then noth
 
 ### 8.1 Log
 
-Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash), who confirmed, result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Kept 90 days, at most 1 GB.
+Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash, all of them together to 4 kB, of a refused call to 1 kB), who confirmed, result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Calls over the limit of 8.4 share one line a minute, with their number and without arguments. Kept 90 days, at most 1 GB: a day is split into files, `<date>.2.jsonl` and so on, and while the log is written the oldest file goes when the next one begins. So no agent can fill the disk. `/soulmcp log <key>` searches back up to 256 MB, so that it does not push the trace of another one out of sight either.
 
 `/soulmcp log [key] [page]` shows it in the game. Agents with `soulmcp.fn.audit.read` can read it; no function deletes or changes it.
 
@@ -334,10 +335,10 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 | Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
 | Ban, whitelist, rights, scoreboard, time, weather, game rules | the old value is put back | |
 | Restored backup | Soulshale keeps the state before it [R] | needs space and another restart |
-| Deleted world | its folder moves whole into `undo/`, and back again | as files. One that alone is larger than the limit is not deleted; the question names older ones that have to go for it |
+| Deleted world | its folder moves whole into `undo/`, and back again | as files. One that alone is larger than the limit is not deleted; the question names older ones that have to go for it, and no other ever goes |
 | **Commands, messages, kicks, restarts, functions of other plugins** | **not possible**, unless the plugin offers it | the answer and the confirmation say so |
 
-`undo.list` and `undo.run <number>` for the agent (only its own work), `/soulmcp undo [number]` for people (everybody's). The number stands in the answer of the function and in the log, and is never given twice. Whoever has lost a function cannot use its undo either.
+`undo.list` and `undo.run <number>` for the agent (only its own work), `/soulmcp undo [number]` for people (everybody's). The number stands in the answer of the function and in the log, and is never given twice. Whoever has lost a function, or the world it was used in, cannot use its undo either, nor can anybody while it is switched off in the settings. The question for an undo says what comes of it beside, such as who would have to leave.
 
 How to take something back is written down before it happens. After a crash the folder of the entry decides: if what should be kept is not there, nothing has happened. At most 1,000 changes without files are kept; they never push out a world. The limits are settings (`[undo]`).
 
@@ -358,6 +359,7 @@ It does not take back what happened before; for that there is 8.2.
 | Pictures | 20 a minute, one at a time for the server | |
 | Files | 1 MB a call, 100 MB a day written | |
 | Waiting questions to people | 5 | nobody shall click away a hundred questions |
+| New questions to people | 6 a minute | also if the agent takes each of them back |
 | Other requests | 60 a minute | the list of functions, the search in it, the start of a connection; the same for all keys |
 | Connections | as many as calls at the same time, and 6 more | the calls that hang count here, too; never more than three quarters of all |
 | Wrong keys from an address | 10 in a minute, then 10 minutes no more | a right key is let in all the same: with 256 random bits nobody guesses it, and an old key beside it shall not lock out the owner. Addresses of the own machine are only slowed down |

@@ -2,7 +2,7 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulmcp_core::gate::Call;
 use soulmcp_core::players::{Ban, Banned};
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::New;
 
 use super::super::undo;
@@ -87,17 +87,18 @@ impl Own for Unban {
             .undo()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let (bans, _) = plan(input)?;
         if bans.is_empty() {
             return Ok(None);
         }
         let names: Vec<_> = bans.iter().map(name).collect();
-        who::question(
-            call,
-            names.len(),
-            format!("Lift the ban of {}", listed(&names)),
-        )
+        let whom = bans.iter().map(|ban| match &ban.who {
+            Banned::Player { id, .. } => soulkit::uuid::write(*id),
+            Banned::Address(address) => address.clone(),
+        });
+        let question = format!("Lift the ban of {}.", listed(&names)).into();
+        who::question(call, whom.collect(), question)
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {

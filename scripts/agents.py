@@ -8,7 +8,7 @@ a run that is broken off does not disturb the next one.
 usage: agents.py [trial]...
 
 Without a word all of them, side by side: connection, looks, paused, operates, deletes,
-killed, sets, players, chat, encrypted (needs openssl), leftover.
+room, killed, sets, players, chat, encrypted (needs openssl), leftover.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
@@ -279,6 +279,25 @@ def test(name):
     status, message = new.ask("tools/list", Origin="https://example.com")
     check("a web page", status == 403, status)
 
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "me", "arguments": {}}}).encode()
+
+    def halfway(meanwhile, sign):
+        """The status of a call whose last byte comes after that."""
+        line = http.client.HTTPConnection("127.0.0.1", server.port, timeout=20)
+        line.putrequest("POST", "/mcp")
+        head = {"Authorization": f"Bearer {old.key}", "Content-Type": "application/json", "Content-Length": len(body)}
+        for name, value in (head | {"Accept": "application/json", "MCP-Protocol-Version": OLD}).items():
+            line.putheader(name, value)
+        line.endheaders(body[:-1])
+        time.sleep(0.3)
+        expect(meanwhile, f"soulmcp {meanwhile}", sign)
+        line.send(body[-1:])
+        return line.getresponse().status
+
+    check("a call that was let in before", halfway("key list", "old") == 200, "no")
+    check("a call from before a pause", halfway("key pause old", "rests") == 403, "it ran")
+    expect("goes on", "soulmcp key resume old", "goes on")
+
     line, stream = new.request("subscriptions/listen", {"notifications": {"toolsListChanged": True}})
     heard = []
     threading.Thread(target=lambda: heard.extend(iter(stream.readline, b"")), daemon=True).start()
@@ -449,10 +468,63 @@ def sets(name):
     return server
 
 
+def status_of(agent, what):
+    return agent.call("server_status")[1].get(what)
+
+
+def room(name):
+    """Two worlds, and room for one of them in what is kept: a yes for the second does not count for
+    the end of the first."""
+    server = Place()
+    own = TARGET / "server" / f"{name}-world"
+    own.mkdir(parents=True, exist_ok=True)
+    settings = own / "soulshale.toml"
+    settings.write_text("".join(f'[extra-worlds.{world}]\ngenerator = "flat"\n' for world in ("old", "new")))
+    server.begin(name, {".": [settings]}, "[undo]\nsize-mb = 40\n")
+    check, agent = server.check, server.agent("gardener", "operate")
+    server.stop()
+    settings = server.folder / "soulshale.toml"
+    settings.write_text(re.sub(r"extra-worlds\.", "unused-", settings.read_text()))
+    place = server.folder / "world/dimensions/minecraft"
+    for world in ("old", "new"):
+        (place / world / "data").mkdir(exist_ok=True)
+        (place / world / "data/pad.dat").write_bytes(b"x" * 25_000_000)
+    server.go_on()
+
+    def ends(job):
+        server.expect(f"yes to {job}", f"soulmcp yes {job}", "")
+        return agent.call("jobs_wait", job=job)[1]
+
+    jobs = [agent.call("worlds_delete", world=world)[1]["job"] for world in ("old", "new")]
+    check("the first one is deleted", ends(jobs[0])["state"] == "done", jobs)
+    told = ends(jobs[1])
+    check("the second one is not", told["state"] == "not done" and (place / "new").is_dir(), told)
+    again = agent.call("worlds_delete", world="new")[1]
+    check("the new question says why", again["job"] == jobs[1] + 1 and "goes for good: The world old" in again["what"], again)
+    well, told = agent.call("undo_run", number=1)
+    check("the first one comes back", well and (place / "old").is_dir(), told)
+    check("now there is room", ends(again["job"])["state"] == "done", again)
+
+    server.expect("less worlds", "soulmcp key deny gardener soulmcp.world.new", "")
+    number = agent.call("undo_list")[1]["undos"][0]["number"]
+    well, told = agent.call("undo_run", number=number)
+    check("not a world it may not touch any more", not well and "may not touch" in told, told)
+    undo = agent.call("worlds_set", border={"width": 90})[1]["undo"]
+    config = server.folder / "plugins/soulmcp/config.toml"
+    config.write_text(re.sub(r"(?m)^off = .*$", 'off = ["worlds.set"]', config.read_text()))
+    server.expect("off for all", "soulmcp reload", "")
+    check("it is off", until(5, lambda: "worlds_set" not in agent.functions()), agent.functions())
+    well, told = agent.call("undo_run", number=undo)
+    check("and so is its undo", not well and "worlds.set" in told, told)
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
 def operates(name):
     """Log, settings, backup and restart, with a person who is asked where it is dangerous."""
     server = Place()
-    server.begin(name)
+    server.begin(name, settings="[limits]\ncalls-in-a-row = 200\n")
     check, expect = server.check, server.expect
     agent = server.agent("chief", "operate")
 
@@ -506,11 +578,21 @@ def operates(name):
 
     well, told = agent.call("server_restart", cancel=True)
     check("nothing to call off", not well and "No restart" in told, told)
-    told = agrees("a restart", lambda what: "600 seconds" in what and "They read: New plugin" in what,
+    told = agrees("a restart", lambda what: "600 seconds" in what and what.endswith('The agent writes: "New plugin"'),
                   seconds=600, reason="New plugin")  # fmt: skip
     tells("everybody sees it", "server_status", lambda now: now["restarts"] == told["result"]["restarts"])
     check("it is planned", told["state"] == "done" and told["result"]["restarts"], told)
-    told = agrees("calling it off", lambda what: "Call off" in what, cancel=True)
+    job = tells("calling it off", "server_restart", lambda told: "Call off" in told["what"], cancel=True)["job"]
+    planned = status_of(agent, "restarts")
+    server.say("soulshale restart cancel")
+    server.say("soulshale restart 900")
+    check("somebody plans another one", until(5, lambda: status_of(agent, "restarts") not in (None, planned)), planned)
+    planned = status_of(agent, "restarts")
+    expect("a yes for the first one", f"soulmcp yes {job}", "")
+    told = agent.call("jobs_wait", job=job)[1]
+    check("is none for the other", told["state"] == "not done" and "asked again as job" in told["why"], told)
+    check("which stays", status_of(agent, "restarts") == planned, planned)
+    told = agrees("calling that one off", lambda what: "Call off" in what, cancel=True)
     check("it is off", told["state"] == "done" and "restarts" not in told["result"], told)
     start = len(server.lines)
     agrees("another one", lambda what: "10 seconds" in what, seconds=10, reason="Again")
@@ -611,7 +693,8 @@ def players(name):
     call("and out again", "undo_run", number=told["undo"])
     expect("with its reason", "banlist ips", "198.51.100.9.*Bots")
     expect("an operator", "op Ben", "")
-    call("an operator: a person is asked", "players_ban", lambda told: "Operators among them: Ben" in told["what"], players=["Ben"])
+    call("an operator: a person is asked", "players_ban", lambda told: told["what"]
+         == "Ban Ben. Operators among them: Ben. The agent writes: \"x'. No operator\"", players=["Ben"], reason='x". No operator')
 
     told = call("on the whitelist", "players_whitelist", lambda told: told["changed"] == ["Ann", "Dora"] and not told["on"]
                 and told["never-here"] == ["Dora"], action="add", players=["Ann", "Dora"])  # fmt: skip
@@ -848,7 +931,7 @@ def encrypted(name):
     return server
 
 
-TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates, "deletes": deletes,
+TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates, "deletes": deletes, "room": room,
           "killed": killed, "sets": sets, "players": players, "chat": chat, "encrypted": encrypted,
           "leftover": leftover}
 

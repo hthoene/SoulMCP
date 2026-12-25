@@ -9,7 +9,11 @@ use soulmcp_core::undo::{How, Undo};
 use super::super::players::ban_again;
 use super::Way;
 
-pub const WAY: Way = Way { kind: "bans", back };
+pub const WAY: Way = Way {
+    kind: "bans",
+    check: |_, _| Ok(None),
+    back,
+};
 
 /// Taken back by banning them again.
 pub fn bans(bans: &[Ban]) -> How {

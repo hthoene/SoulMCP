@@ -2,7 +2,7 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulmcp_core::gate::Call;
 use soulmcp_core::node::FUNCTION;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::Undo;
 
 use super::super::{Own, Reply};
@@ -43,9 +43,19 @@ impl Own for Run {
             .undo()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
-        let (undo, _) = find(call, input.number)?;
-        Ok(Some(format!("Take back: {}", undo.new.about)))
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
+        let (undo, way) = find(call, input.number)?;
+        let take_back = |question: Option<Question>| {
+            let Question { text, words, facts } = question.unwrap_or_default();
+            let text = format!("Take back: {} {text}", undo.new.about);
+            let text = text.trim_end().to_owned();
+            Question { text, words, facts }
+        };
+        match (way.check)(call, &undo.new.how.data) {
+            Ok(question) => Ok(Some(take_back(question))),
+            Err(Stop::Ask(question)) => Err(Stop::Ask(take_back(Some(question)))),
+            Err(stop) => Err(stop),
+        }
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
@@ -82,8 +92,8 @@ fn find(call: &Call<'_>, number: u64) -> Result<(Undo, &'static Way), Stop> {
         Stop::refused(why)
     })?;
     // Whoever has lost the function should not reach through its undo what it changes.
-    let right = format!("{FUNCTION}{}", undo.function);
-    if !call.view.rights.allow(&right) {
+    if call.view.function(&undo.function).is_none() {
+        let right = format!("{FUNCTION}{}", undo.function);
         let why = format!("Your key does not have the right {right} any more.");
         return Err(Stop::Refused(why));
     }

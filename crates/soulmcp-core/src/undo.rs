@@ -17,6 +17,7 @@ use soulkit::files::Problem;
 
 use crate::keys::write_private;
 use crate::settings::Undoing;
+use crate::share::who_gives_way;
 
 const FOLDER: &str = "undo";
 /// The highest number there was, if its entry is gone. An old number in an answer or in the log
@@ -80,6 +81,8 @@ pub struct Whose<'a> {
 pub enum NoRoom {
     /// It alone is larger than everything may be together.
     TooLarge,
+    /// Something would go for good that nobody has named.
+    Unnamed,
     /// The files.
     Failed(io::Error),
 }
@@ -205,12 +208,14 @@ impl Undos {
     }
 
     /// Writes an entry before its work begins, and answers its number. Its folder is there and
-    /// empty then. Old ones go if there are too many: those that keep nothing by their number,
-    /// the others by their size, so that many small changes never push out a world.
+    /// empty then. Old ones go if there are too many: those that keep nothing by their number, first
+    /// of the key that has the most, the others by their size, so that many small changes never push out a world. Of those with a
+    /// size only the `named` ones may go.
     pub fn begin(
         &self,
         whose: Whose<'_>,
         new: New,
+        named: &[u64],
         now: u64,
         settings: &Undoing,
     ) -> Result<u64, NoRoom> {
@@ -221,15 +226,23 @@ impl Undos {
             Some(bytes) => self.makes_room(bytes, settings)?,
             None => Vec::new(),
         };
+        if going.iter().any(|old| !named.contains(&old.number)) {
+            return Err(NoRoom::Unnamed);
+        }
         self.place().map_err(NoRoom::Failed)?;
         let mut inner = self.inner();
         if new.kept_bytes.is_none() {
             let small = inner.all.values();
             let small = small
                 .filter(|(state, undo)| *state == State::Kept && undo.new.kept_bytes.is_none());
-            let small: Vec<_> = small.map(|(_, undo)| undo.clone()).collect();
-            let more = (small.len() + 1).saturating_sub(settings.entries);
-            going.extend(small.into_iter().take(more));
+            let mut small: BTreeMap<_, _> = small.map(|(_, undo)| (undo.number, undo)).collect();
+            while small.len() >= settings.entries.max(1) {
+                let all = small.values().map(|undo| (undo.id.as_str(), undo.number));
+                let Some(oldest) = who_gives_way(all, whose.id) else {
+                    break;
+                };
+                going.extend(small.remove(&oldest).cloned());
+            }
         }
         inner.last += 1;
         let undo = Undo {
@@ -435,7 +448,7 @@ mod tests {
     /// Begins and ends an entry, with a file in its folder if it keeps something.
     fn done(undos: &Undos, kept_bytes: Option<u64>, at: u64) -> u64 {
         let number = undos
-            .begin(WHOSE, new(kept_bytes), at, &settings(3))
+            .begin(WHOSE, new(kept_bytes), &[1], at, &settings(3))
             .unwrap();
         if kept_bytes.is_some() {
             fs::write(undos.folder(number).join("a"), "kept").unwrap();
@@ -474,8 +487,12 @@ mod tests {
         let folder = folder("undo-crash");
         let undos = Undos::open(&folder);
         // Neither the first nor the second was ended; only the second has moved something.
-        undos.begin(WHOSE, new(Some(9)), 5, &settings(9)).unwrap();
-        undos.begin(WHOSE, new(Some(9)), 5, &settings(9)).unwrap();
+        undos
+            .begin(WHOSE, new(Some(9)), &[], 5, &settings(9))
+            .unwrap();
+        undos
+            .begin(WHOSE, new(Some(9)), &[], 5, &settings(9))
+            .unwrap();
         fs::write(undos.folder(2).join("a"), "kept").unwrap();
         assert_eq!(numbers(&undos), [] as [u64; 0]);
         assert_eq!(numbers(&Undos::open(&folder)), [2]);
@@ -508,8 +525,17 @@ mod tests {
             undos.makes_room(1_000_001, &settings(3)),
             Err(NoRoom::TooLarge)
         ));
+        let other = Whose { id: "k2", ..WHOSE };
+        // Those of the key that has more go first.
+        let number = undos.begin(other, new(None), &[], 5, &settings(3)).unwrap();
+        undos.has_happened(number);
+        done(&undos, None, 5);
+        done(&undos, None, 5);
+        assert_eq!(undos.list(Some("k2")).len(), 1);
+        let unnamed = undos.begin(WHOSE, new(Some(500_000)), &[2], 5, &settings(3));
+        assert!(matches!(unnamed, Err(NoRoom::Unnamed)) && undos.folder(1).exists());
         done(&undos, Some(500_000), 5);
-        assert_eq!(numbers(&undos), [6, 5, 4, 3]);
+        assert_eq!(numbers(&undos), [9, 8, 7, 6]);
         assert!(!undos.folder(1).exists());
     }
 
