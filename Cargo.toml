@@ -82,6 +82,12 @@ strip = "debuginfo"
 inherits = "release"
 lto = "thin"
 
+# The package waits for these one after the other.
+[profile.checks.package.soulmcp-core]
+codegen-units = 16
+[profile.checks.package.soulmcp]
+codegen-units = 16
+
 # For trying a package out: after an edit it is ready in a fraction of the time.
 [profile.trial]
 inherits = "release"
