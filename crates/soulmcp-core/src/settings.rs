@@ -83,10 +83,11 @@ settings! {
         allow_plain: bool = false => Switch,
         /// Web pages that may call SoulMCP, such as "https://example.com". All others are refused.
         origins: Vec<String> = Vec::new() => List(Text, 100),
-        /// Addresses of proxies in front of SoulMCP. Only from them the header X-Forwarded-For
-        /// says who an agent is.
+        /// Addresses of proxies in front of SoulMCP, ["127.0.0.1"] for one on this machine. Only
+        /// from them the header X-Forwarded-For says who an agent is, and they have to send it.
         trusted_proxies: Vec<String> = Vec::new() => List(Text, 100),
-        /// Connections at the same time.
+        /// Connections at the same time. One of eight is kept for addresses from which an agent has
+        /// come in before, and one key never takes more than three of four.
         connections: usize = 32 => Whole(1, 256),
         tls: Encryption,
     }
@@ -152,6 +153,9 @@ settings! {
         calls_in_a_row: u32 = 20 => Whole(1, 10_000),
         /// Calls at the same time.
         calls_at_once: u32 = 4 => Whole(0, 64),
+        /// Other requests a minute, which call nothing: the list of functions, the search in it, the start
+        /// of a connection. The same for all keys.
+        requests_a_minute: u32 = 60 => Whole(0, 100_000),
         /// Jobs that run at the same time: work that takes long, such as a backup.
         jobs_at_once: u32 = 4 => Whole(0, 64),
         /// Pictures a minute.
@@ -160,8 +164,8 @@ settings! {
         questions: u32 = 5 => Whole(0, 64),
         /// Milliseconds of a tick that all agents together may take on average for looking at worlds.
         tick_ms: u32 = 2 => Whole(0, 50),
-        /// Wrong keys from an address within a minute until it is shut out for 10 minutes.
-        /// Addresses of this machine are only slowed down.
+        /// Wrong keys from an address within a minute until it is shut out for 10 minutes. A right
+        /// key opens all the same. Addresses of this machine are only slowed down.
         wrong_keys: u32 = 10 => Whole(1, 1000),
     }
 }

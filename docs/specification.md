@@ -103,6 +103,7 @@ How each is set up: [remote.md](remote.md).
 - **Each mistake has its own message:** a file that cannot be read, no certificate or no key in it, a damaged one, a key with a password, a key of another certificate, only one of the two settings. What is in the key is never shown.
 - The handshake counts as part of the head: the same 10 seconds, the same number of connections. A plain request on the encrypted port gets a 400 that says so.
 - `/soulmcp key create`, `/soulmcp` and the console name the address with `https` and a name of the certificate; what it does not say stands there as `YOUR-SERVER`.
+- **A proxy on this machine that is not in `trusted-proxies` is refused** (403) as soon as it sends `X-Forwarded-For` or `Forwarded`; the message says what to enter. Otherwise all strangers would be programs of this machine. A proxy has to send `X-Forwarded-For`.
 - In Docker the plugin has to listen on `0.0.0.0` inside the container; the example in the settings file maps it with `-p 127.0.0.1:25590:25590`.
 - SoulMCP opens no connection to the outside by itself. There is no cloud service of ours.
 - A request with an `Origin` that is not allowed is refused (403), as MCP demands, so that no web page in a browser reaches a local SoulMCP. Pages of the very machine, such as a tool a developer runs on `localhost`, may ask from there; they need a key like everybody. `Host` is checked as well when the request comes from this machine: it has to name this machine, or a name in our certificate, which no foreign page has.
@@ -357,10 +358,12 @@ It does not take back what happened before; for that there is 8.2.
 | Pictures | 20 a minute, one at a time for the server | |
 | Files | 1 MB a call, 100 MB a day written | |
 | Waiting questions to people | 5 | nobody shall click away a hundred questions |
-| Wrong keys from an address | 10 in a minute, then 10 minutes nothing | addresses of the own machine are only slowed down |
+| Other requests | 60 a minute | the list of functions, the search in it, the start of a connection; the same for all keys |
+| Connections | as many as calls at the same time, and 6 more | the calls that hang count here, too; never more than three quarters of all |
+| Wrong keys from an address | 10 in a minute, then 10 minutes no more | a right key is let in all the same: with 256 random bits nobody guesses it, and an old key beside it shall not lock out the owner. Addresses of the own machine are only slowed down |
 | Share of the tick | 2 ms for all agents together | more work waits for the next tick |
 
-All are settings, for all and, except the last two, for each key; 0 switches one off, except for wrong keys. Those for blocks and files come with the functions that use them.
+All are settings, for all and, except the last four, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. Those for blocks and files come with the functions that use them.
 
 ## 9. Text written by strangers
 

@@ -17,6 +17,7 @@
 mod body;
 pub mod head;
 mod line;
+mod places;
 mod server;
 mod tls;
 mod wire;

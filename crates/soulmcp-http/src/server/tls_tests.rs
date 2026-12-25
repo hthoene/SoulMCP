@@ -14,7 +14,7 @@ use rustls::{
 };
 use soulkit::testing::{Rng, folder};
 
-use super::tests::{Echo, HEAD, ask, connect, server, status};
+use super::tests::{Echo, HEAD, ask, connect, server, status, strangers};
 use super::*;
 use crate::tls::{Files, TlsError};
 
@@ -58,12 +58,8 @@ fn encrypted(
     (server, tls)
 }
 
-/// Connects as somebody who trusts only this certificate.
-fn trusting(
-    server: &Server<Echo>,
-    certificate: &str,
-    version: &'static SupportedProtocolVersion,
-) -> Client {
+/// Somebody who trusts only this certificate.
+fn client(certificate: &str, version: &'static SupportedProtocolVersion) -> ClientConnection {
     let mut roots = RootCertStore::empty();
     let certificate = CertificateDer::from_pem_slice(certificate.as_bytes());
     roots.add(certificate.unwrap()).unwrap();
@@ -73,8 +69,16 @@ fn trusting(
         .with_root_certificates(roots)
         .with_no_client_auth();
     let name = ServerName::try_from("localhost").unwrap();
-    let client = ClientConnection::new(Arc::new(config), name).unwrap();
-    StreamOwned::new(client, connect(server))
+    ClientConnection::new(Arc::new(config), name).unwrap()
+}
+
+/// Connects as somebody who trusts only this certificate.
+fn trusting(
+    server: &Server<Echo>,
+    certificate: &str,
+    version: &'static SupportedProtocolVersion,
+) -> Client {
+    StreamOwned::new(client(certificate, version), connect(server))
 }
 
 fn asks(client: &mut Client, bytes: &[u8]) -> io::Result<String> {
@@ -291,6 +295,26 @@ fn nobody_holds_a_thread_who_does_not_shake_hands() {
     let mut client = trusting(&server, &pair.0, &TLS13);
     assert!(asks(&mut client, format!("{HEAD}\r\n").as_bytes()).is_err());
     drop(held);
+}
+
+#[test]
+fn an_encrypted_stranger_counts_from_the_first_byte_to_the_end() {
+    let pair = pair(&["localhost"]);
+    let files = files("strangers");
+    write(&files, &pair);
+    let tls = Arc::new(Tls::open(files).unwrap());
+    let encrypts = |options: &mut Options| options.tls = Some(Arc::clone(&tls));
+    let quiet = strangers(encrypts, |_| ());
+    let half = strangers(encrypts, |stream| {
+        let _ = stream.write_all(&[22, 3, 1, 2, 0, 1]);
+    });
+    let refused = strangers(encrypts, |stream| {
+        let mut client = client(&pair.0, &TLS13);
+        let mut line = rustls::Stream::new(&mut client, stream);
+        let _ = line.write_all(b"POST /mcp HTTP/1.1\r\nHost: a\r\n\r\n");
+    });
+    let most = [quiet, half, refused];
+    assert!(most.iter().flatten().all(|most| *most <= 8), "{most:?}");
 }
 
 /// Handshakes and records with damaged bytes end the connection, and nothing else.

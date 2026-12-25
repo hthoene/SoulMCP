@@ -15,6 +15,7 @@ use soulkit_server::sdk::{error, info, scheduler, warn};
 use soulmcp_core::gate::{Visitor, Way, now};
 use soulmcp_core::protocol::{Wrong, code};
 use soulmcp_core::settings::Listen;
+use soulmcp_core::usage::Connected;
 use soulmcp_http::{Answer, Files, Head, Line, Options, Server, Service, Tls, TlsError};
 
 use crate::functions;
@@ -373,35 +374,45 @@ impl Way for LineWay<'_, '_> {
     }
 }
 
-impl Service for Desk {
-    type Pass = Visitor;
+/// An answer that says why somebody is not let in.
+fn refused(status: u16, why: impl Into<String>) -> Answer {
+    let wrong = Wrong::new(status, code::REQUEST, why);
+    Answer::json(status, wrong.message().to_string().into_bytes())
+}
 
-    fn admit(&self, head: &Head, from: IpAddr) -> Result<Visitor, Answer> {
+impl Service for Desk {
+    type Pass = (Visitor, Connected);
+
+    fn admit(&self, head: &Head, from: IpAddr) -> Result<Self::Pass, Answer> {
         let State { core, gate, .. } = &*self.state;
         let is_certified = |name: &str| self.tls.as_ref().is_some_and(|tls| tls.is_for(name));
         let header = |name: &str| head.get(name);
         let admitted = gate.admit(core, header, head.bearer(), from, is_certified);
         let visitor = admitted.map_err(|closed| {
-            let message = closed
-                .why
-                .map(|why| Wrong::new(closed.status, code::REQUEST, why));
-            let body = message.map(|wrong| wrong.message().to_string().into_bytes());
+            let message = closed.why.map(|why| refused(closed.status, why));
             Answer {
-                status: closed.status,
-                body: body.unwrap_or_default(),
                 again_after: closed.again_after,
+                ..message.unwrap_or_else(|| Answer::empty(closed.status))
             }
         })?;
         match (head.path.as_str(), head.method.as_str()) {
-            ("/mcp", "POST") => Ok(visitor),
-            ("/mcp", _) => Err(Answer::empty(405)),
-            _ => Err(Answer::empty(404)),
+            ("/mcp", "POST") => {}
+            ("/mcp", _) => return Err(Answer::empty(405)),
+            _ => return Err(Answer::empty(404)),
         }
+        let own = core.key(&visitor.id).map(|key| key.limits);
+        let usage = gate.usage(&visitor.id);
+        let connected = usage.connect(own.unwrap_or_default(), &core.settings.get());
+        let connected = connected.map_err(|most| {
+            let why = format!("This key has {most} connections already, and may not have more.");
+            refused(429, why)
+        })?;
+        Ok((visitor, connected))
     }
 
     fn answer(
         &self,
-        visitor: Visitor,
+        (visitor, _): &Self::Pass,
         head: &Head,
         body: &[u8],
         line: &mut Line<'_>,
@@ -411,7 +422,7 @@ impl Service for Desk {
         let way = &mut LineWay(line);
         let answer = state
             .gate
-            .answer(&state.core, state, &visitor, head, body, way);
+            .answer(&state.core, state, visitor, head, body, way);
         let (status, message) = answer?;
         let body = message.map(|message| message.to_string().into_bytes());
         Some(Answer::json(status, body.unwrap_or_default()))

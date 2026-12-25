@@ -37,12 +37,18 @@ Not `0.0.0.0`: that would open the port to the internet, too, without encryption
 
 ## Reverse proxy
 
-The proxy has the certificate, and SoulMCP stays on `127.0.0.1`. It has to know the proxy, or else it takes all agents for programs of this machine:
+The proxy has the certificate, and SoulMCP stays on `127.0.0.1`. It has to know the proxy, or else it would take all agents for programs of this machine:
 
 ```toml
 [listen]
 trusted-proxies = ["127.0.0.1"]
 ```
+
+The proxy has to send the header **`X-Forwarded-For`** with the address of the agent. Caddy and cloudflared do so by themselves, nginx only with the line below. `Forwarded` alone is not enough. SoulMCP needs the address for the lockout after wrong keys and for keys that only count from some addresses.
+
+- **403, "SoulMCP does not know it":** a proxy on this machine sends the header, but is not in `trusted-proxies`. The message names the address to enter; it can be `::1`.
+- **A proxy on another machine or in another container** gets no such message. Enter the address SoulMCP sees it under: without it, all agents share the address of the proxy.
+- **A proxy that sends neither header** cannot be told from a program on this machine: nobody is locked out then, and all agents have the address of the proxy.
 
 For Caddy, which fetches and renews the certificate itself:
 

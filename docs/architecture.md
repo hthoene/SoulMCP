@@ -110,7 +110,11 @@ Only what MCP needs: `POST /mcp`, and `GET`/`DELETE` answered with 405. HTTP/1.1
 | One request per connection, then closed (`Connection: close`) | simple and safe; costs one round trip, on TLS two. Keep-alive can follow if S1 measures that it matters |
 | `Origin` and `Host` checked | web pages that reach local services |
 | `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` have to match the body | demanded by MCP [R] |
-| The address of a client behind a proxy counts only from `trusted-proxies` | lockout and allowed addresses |
+| The address of a client behind a proxy counts only from `trusted-proxies`; a request from this machine with `X-Forwarded-For` or `Forwarded` whose sender is not in there is refused | lockout and allowed addresses |
+| 8 connections for each address (IPv6: each /64) of strangers, from the first byte of the handshake to the end of the line. Proxies and this machine stand for many and are exempt | one address takes all places |
+| Whoever is refused by the head has 0.1 s to read it, whoever is let in and sends something wrong 1 s | without any wait the answer is lost while they still send |
+| One key has as many connections as calls at the same time, and 6 more: 4 streams, 2 short requests; never more than three of four | heads whose bodies do not come |
+| One place of eight is kept for addresses from which a key was accepted since the port is open; the last 256 are remembered | strangers with many addresses |
 
 ### 3.3 Own code or a library
 

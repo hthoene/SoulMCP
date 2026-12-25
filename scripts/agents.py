@@ -8,8 +8,7 @@ a run that is broken off does not disturb the next one.
 usage: agents.py [trial]...
 
 Without a word all of them, side by side: connection, looks, paused, operates, deletes,
-killed, sets, players, chat, encrypted (needs openssl),
-leftover.
+killed, sets, players, chat, encrypted (needs openssl), leftover.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
@@ -308,6 +307,20 @@ def test(name):
     codes = {stranger.ask("tools/list")[0] for _ in range(12)}
     check("wrong keys", codes <= {401, 429} and 401 in codes, codes)
     check("which do not shut out agents of this machine", "me" in old.functions(), "no")
+    status, message = old.ask("tools/list", **{"X-Forwarded-For": "9.9.9.9"})
+    check("an unknown proxy", status == 403 and '["127.0.0.1"]' in message["error"]["message"], message)
+    held = [socket.create_connection(("127.0.0.1", server.port), 5) for _ in range(40)]
+    for one in held:
+        with contextlib.suppress(OSError):
+            one.sendall(f"POST /mcp HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {new.key}\r\n"
+                        "Content-Length: 1000\r\n\r\n".encode())  # fmt: skip
+    # Those that are refused are still there for a moment.
+    time.sleep(1)
+    status = new.ask("tools/list")[0]
+    check("too many lines of one key", status == 429, status)
+    check("leave room for others", "me" in old.functions(), "no")
+    for one in held:
+        one.close()
     expect("no key", "soulmcp key remove old", "")
     expect("no key at all", "soulmcp key remove new", "")
     check("closed without a key", until(5, lambda: not server.is_open()), "still open")
