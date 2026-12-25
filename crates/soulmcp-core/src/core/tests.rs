@@ -148,6 +148,30 @@ fn a_player_gives_only_what_they_may_do_themself() {
         );
     }
     core.change(&strong, right("-files.*"), ann).unwrap();
+    // Tighter is always possible, looser again only on the console.
+    let limits = |calls| {
+        Change::Limits(key::OwnLimits {
+            calls_a_minute: calls,
+            ..key::OwnLimits::default()
+        })
+    };
+    let steps = [
+        (Change::Pause, Change::Resume),
+        (
+            Change::Confirm(Confirm::All),
+            Change::Confirm(Confirm::Danger),
+        ),
+        (limits(Some(5)), limits(Some(0))),
+        (limits(Some(5)), limits(None)),
+    ];
+    for (tighter, looser) in steps {
+        core.change(&strong, tighter, ann).unwrap();
+        let refused = core.change(&strong, looser.clone(), ann).unwrap_err();
+        assert_eq!(refused.key, "key.of-console");
+        core.change(&strong, looser.clone(), By::Console).unwrap();
+        // A key of their own they may loosen.
+        core.change(&id, looser, ann).unwrap();
+    }
     assert!(!names(&core, &strong).contains(&"files.read".to_owned()));
 }
 

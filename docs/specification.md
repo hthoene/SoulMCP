@@ -144,7 +144,7 @@ One key for each agent. Nothing else opens SoulMCP.
 | Console | everything |
 | In the game, with `soulmcp.key.create` | only functions the person holds as a right themself (`soulmcp.fn.…`), never `full`, never without questions |
 
-So nobody makes themself stronger with a key. An agent can never create, change or read keys through a function; there is none for it.
+A key of the console, once paused, asked for more or limited, is loosened again only on the console; to tighten it, the right for the command is enough. So nobody makes themself stronger with a key. An agent can never create, change or read keys through a function; there is none for it.
 
 **OAuth** (a login page instead of a copied key) is needed only for ChatGPT in the browser. It means a public login page, consent, tokens and their renewal: as much attack surface as everything else together. It comes last (S7), if wanted at all.
 
@@ -270,7 +270,7 @@ Every function belongs to one class:
 | **change** | can be undone, or does little harm | `souledit.set`, `worlds.set`, `chat.say`, `players.ban` for one player |
 | **danger** | destroys, stops, or gives power | free commands, operator, `files.write`, `plugins.install` and loading, `backups.restore`, `server.restart`, deleting worlds, bans of many |
 
-A **change** becomes a **danger** when it is big: an edit above `confirm.blocks` (default 1,000,000), more than `confirm.players` people at once (default 5) in `players.kick`, `players.ban`, `players.unban`, `players.teleport` and `players.whitelist`, where those count who would have to leave. Banning an address or an operator and switching the whitelist off always ask. Messages never do, however many read them, and nobody is asked when there is nothing to do.
+A **change** becomes a **danger** when it is big: an edit above `confirm.blocks` (default 1,000,000), more than `confirm.players` people (default 5) in `players.kick`, `players.ban`, `players.unban`, `players.teleport`, `players.whitelist` and `worlds.load`, where those count who would have to leave. All of them count together for each key, everybody once, over `confirm.players-minutes` (default 10), so that many small calls ask like a large one; whom a person has agreed to does not count. Banning an address or an operator and switching the whitelist off always ask. Messages never do, however many read them, and nobody is asked when there is nothing to do.
 
 | `confirm` of the key | Asks for |
 |---|---|
@@ -758,7 +758,7 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 | `[messages]`, `[colors]` | the common entries of all our plugins (SoulKit, docs/chat-design.md) |
 | `[levels.<name>]` | `based-on`, `rights` |
 | `[commands]` | `free` (false), `nested` (the commands that run others) |
-| `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `commands` |
+| `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `players-minutes` (10), `commands` |
 | `[limits]` | section 8.4 |
 | `[answers]` | `size-kb` (20), `most-kb` (60) |
 | `[private]` | `hide-names` (patterns for secret names), `chat-lines` (2000) |

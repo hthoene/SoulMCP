@@ -46,10 +46,10 @@ impl Own for Run {
     fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let (undo, way) = find(call, input.number)?;
         let take_back = |question: Option<Question>| {
-            let Question { text, words, facts } = question.unwrap_or_default();
-            let text = format!("Take back: {} {text}", undo.new.about);
+            let question = question.unwrap_or_default();
+            let text = format!("Take back: {} {}", undo.new.about, question.text);
             let text = text.trim_end().to_owned();
-            Question { text, words, facts }
+            Question { text, ..question }
         };
         match (way.check)(call, &undo.new.how.data) {
             Ok(question) => Ok(Some(take_back(question))),

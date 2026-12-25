@@ -53,7 +53,7 @@
   "soulmcp.key.none": "There are no keys yet. Make one with `/soulmcp key create <name> <level>`.",
   "soulmcp.key.not-handed-over": "The key exists, but cannot be written into a file for you: %s. Use `/soulmcp key renew`.",
   "soulmcp.key.not-held": "You need %s yourself to give it to a key.",
-  "soulmcp.key.of-console": "%s is a key of the console. Only the console can give it more.",
+  "soulmcp.key.of-console": "%s is a key of the console. Only the console can give it more or loosen its bounds.",
   "soulmcp.key.only-console": "Only the console can choose %s.",
   "soulmcp.key.pause.help": "Lets a key rest: the agent gets nothing until /soulmcp key resume.",
   "soulmcp.key.paused": "%s rests. `/soulmcp key resume` lets it go on.",

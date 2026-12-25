@@ -139,8 +139,11 @@ settings! {
         wait_minutes: u32 = 10 => Whole(1, 1440),
         /// Minutes for which "always" agrees to the same function for the same key.
         always_minutes: u32 = 60 => Whole(1, 1440),
-        /// Players an agent may kick, ban or move at once without a question. 0 asks for each.
+        /// Players an agent may kick, ban, let in, move or put on the whitelist without a question,
+        /// in one call or in several within players-minutes. 0 asks for each.
         players: u32 = 5 => Whole(0, 1000),
+        /// Minutes for which these players are counted.
+        players_minutes: u32 = 10 => Whole(1, 1440),
     }
 }
 

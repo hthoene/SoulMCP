@@ -56,6 +56,8 @@ struct Used {
     foreign: Option<Instant>,
     /// Functions a person has agreed to for a while.
     always: BTreeMap<String, Instant>,
+    /// Players the agent has reached without a question, each by their id, and when that was.
+    reached: BTreeMap<String, Instant>,
     refused: Option<Refused>,
     questions: Bucket,
     seen: Option<Seen>,
@@ -251,6 +253,30 @@ impl Usage {
         Some((std::mem::take(&mut refused.count), refused.function.clone()))
     }
 
+    /// How many players the agent has reached without a question within this time, with these.
+    pub fn reaches(&self, players: &[String], time: Duration, now: Instant) -> usize {
+        let mut used = self.used();
+        let is_recent = |at: &Instant| now.saturating_duration_since(*at) < time;
+        used.reached.retain(|_, at| is_recent(at));
+        let is_new = |who: &&String| !used.reached.contains_key(*who);
+        used.reached.len() + players.iter().filter(is_new).count()
+    }
+
+    /// Notes that the agent reaches these players without a question. Not if there are more than
+    /// `most` with those from before.
+    pub fn reach(&self, players: &[String], most: u32, time: Duration, now: Instant) -> bool {
+        // Looked at again under the lock, for calls that run at the same moment.
+        let mut used = self.used();
+        let mut reached = used.reached.clone();
+        reached.retain(|_, at| now.saturating_duration_since(*at) < time);
+        reached.extend(players.iter().map(|who| (who.clone(), now)));
+        let is_free = reached.len() <= most as usize;
+        if is_free {
+            used.reached = reached;
+        }
+        is_free
+    }
+
     /// Notes that the agent has read text of strangers.
     pub fn has_read_foreign(&self, now: Instant) {
         self.used().foreign = Some(now);
@@ -360,6 +386,22 @@ mod tests {
         assert_eq!(all(&settings, own(Some(64))), 24);
         settings.listen.connections = 1;
         assert_eq!(all(&settings, own(None)), 1);
+    }
+
+    #[test]
+    fn players_count_over_several_calls() {
+        let (usage, start) = (Usage::default(), Instant::now());
+        let time = Duration::from_secs(600);
+        let ids = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect::<Vec<_>>();
+        assert!(usage.reach(&ids(&["a", "b"]), 3, time, start));
+        // The same ones again are no more.
+        assert!(usage.reach(&ids(&["b", "a"]), 3, time, start));
+        assert_eq!(usage.reaches(&ids(&["b", "c", "d"]), time, start), 4);
+        assert!(!usage.reach(&ids(&["c", "d"]), 3, time, start));
+        assert!(usage.reach(&ids(&["c"]), 3, time, start));
+        assert!(!usage.reach(&ids(&["d"]), 3, time, start));
+        assert!(usage.reach(&ids(&["d"]), 3, time, start + time));
+        assert!(!usage.reach(&ids(&["e"]), 0, time, start + 2 * time));
     }
 
     #[test]
