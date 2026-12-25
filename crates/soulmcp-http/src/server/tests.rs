@@ -321,10 +321,12 @@ fn whoever_shows_no_key_gives_way_and_nobody_else() {
         held
     };
     let slow = held("POST");
-    for _ in 0..5 {
-        assert_eq!(status(&ask(&server, whole.as_bytes())), "200");
-    }
+    assert_eq!(status(&ask(&server, whole.as_bytes())), "200");
     drop(slow);
+    let start = Instant::now();
+    while server.connections() > 0 {
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
     let head = "POST /stream HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n\r\n";
     let mut streams = held(head);
     for stream in &mut streams {

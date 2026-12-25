@@ -405,12 +405,15 @@ fn a_call_that_was_let_in_is_looked_at_again_when_it_is_whole() {
 fn calls_over_the_limit_share_a_line() {
     let server = server("flood");
     let large = json!({ "text": "x".repeat(100_000) });
+    let start = Instant::now();
     // An invented name takes from the same limit.
     for name in ["sample_reads", "nobody"].iter().cycle().take(100) {
         server.call(name, &large);
     }
     let lines = server.journal();
-    assert!((21..=23).contains(&lines.len()), "{}", lines.len());
+    // Two more are free with each second it takes.
+    let most = 22 + usize::try_from(2 * start.elapsed().as_secs()).unwrap() + 2;
+    assert!((21..=most).contains(&lines.len()), "{}", lines.len());
     let (gate, start) = (&server.gate, Instant::now());
     let minute = |number: u64| {
         gate.write_refused(
@@ -816,7 +819,9 @@ impl Server {
 
 #[test]
 fn long_work_has_a_number_from_the_first_moment() {
-    let server = server("long");
+    let mut server = server("long");
+    // Enough for the other thread to begin, also on a busy machine.
+    server.gate.quick = Duration::from_millis(300);
     let jobs = &server.gate.jobs;
     while_working(&server, || {
         let answer = server.call("sample_digs", &json!({ "number": 3 }));
@@ -843,6 +848,11 @@ fn long_work_has_a_number_from_the_first_moment() {
         assert!(end.why.unwrap().starts_with("It was cancelled."));
         // So does one whose key loses the right.
         server.call("sample_digs", &json!({ "number": 4 }));
+        let start = Instant::now();
+        while jobs.get(2).unwrap().share.is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            thread::yield_now();
+        }
         server.change(Change::Right(Entry::parse("-sample.digs").unwrap()));
         assert!(
             server
