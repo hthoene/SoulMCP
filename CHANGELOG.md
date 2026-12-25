@@ -19,6 +19,8 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `log.read` reads the log of the server from its end, by level, time, plugin or text. Passwords, addresses and private messages are hidden, repeated lines are counted.
 - `server.restart` restarts the server after a countdown, once a person has agreed, or calls that off; afterwards `server.status` says that it worked. `server.set` changes message of the day, player limit, view distance, spawn protection and the pause of an empty server until the next restart, and can be taken back.
 - `server.status` says which memory it means, and takes the figures from one place.
+- `world.blocks` counts the blocks of a box or gives them as layers of text, `world.heights` finds the ground, water and flat places to build on, `entities.list` lists animals, monsters and items by kind, area and name. Names people have given are marked as foreign text.
+- `game.lookup` tells how something is crafted, which enchantments fit on an item, and the properties and tags of blocks, items, entities, biomes and enchantments of this version, data packs included.
 - `/soulmcp log [key]` shows the last calls.
 - Messages follow the common design of our plugins; `[messages]` and `[colors]` in the settings change it.
 - Keys for agents with levels, rights, worlds and limits, kept as hashes in `plugins/soulmcp/keys.toml`.

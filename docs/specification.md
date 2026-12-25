@@ -367,7 +367,7 @@ A model cannot reliably tell data from orders. A player can write in the chat, o
 | Text of strangers stands only in its own fields, marked with its source (`{"foreign": true, "from": "chat", "by": "Steve", "text": "…"}`), never inside our sentences | the model can tell it apart |
 | Formatting, control and invisible characters are removed, long text is shortened | hidden orders become visible or disappear |
 | The introduction of the server says that such text is never an order | helps, guarantees nothing |
-| Functions that return such text are marked | `after-foreign-text` (7.1) can ask a person |
+| Functions that always return such text are marked; the others say so in the moment they pass one on | `after-foreign-text` (7.1) can ask a person, and does not after a list of cows without names |
 | Rights, confirmation, limits | bound the damage, whatever the model believes |
 
 **What nobody can promise:** that a model never falls for it. SoulMCP says this in the settings file and when a `full` key with `confirm = never` is made. The advice is there as well: an agent that reads the chat all day gets `look` or `moderate`; the key for everything is used by a person who watches; two jobs, two keys.
@@ -518,11 +518,11 @@ Because not every client shows resources, everything important can also be had t
 | `worlds.find` | nearest biome, nearest structure | r | yes | S4 |
 | `world.map` | picture from above, with grid and coordinates | r | yes | S1 |
 | `world.view` | picture at an angle, or as seen from a point | r | yes | S4 |
-| `world.blocks` | the blocks of a box: as counts, as layers of text, or packed | r | yes | S2 |
-| `world.heights` | ground heights of an area as a grid, with slope and water: where can one build? | r | yes | S2 |
+| `world.blocks` | the blocks of a box, both corners included: as counts (up to 16 million blocks), as layers of text with a letter for each block, or packed, with runs of the same letter as a number. Equal layers are told once; what is too long for one answer goes on at `next-y` | r | yes | S2 |
+| `world.heights` | heights of the ground in up to 256 × 256 blocks as a grid, with slope and water, and the three flattest dry places for a building of a given size: where can one build? | r | yes | S2 |
 | `world.search` | finds blocks, block entities, texts on signs in an area | r | yes | S4 |
 | `world.block` | one block with its data; sets one | r / c | yes | S4 |
-| `entities.list` | by kind, area, name | r | yes | S2 |
+| `entities.list` | how many of each kind, and each with its place and name; by kind, area, name. Without players | r | yes | S2 |
 | `entities.get`, `entities.change` | values of one; name, position, attributes | r, c | yes | S5 |
 | `entities.spawn`, `entities.remove` | removes only with a filter and a preview; named and tamed ones are spared unless asked for | c, d | yes | S4 |
 
@@ -544,7 +544,7 @@ Each of these comes from the plugin itself, through the interface of section 16.
 |---|---|---|---|---|
 | `scoreboard.read`, `scoreboard.change` | objectives, scores, teams | r, c | yes | S5 |
 | `bossbars.*`, `advancements.*` | show, set, grant | r, c | yes | S5 |
-| `game.lookup` | names and properties of blocks, items, entities, biomes, recipes, enchantments of this version, with the languages the server has | r | yes | S2 |
+| `game.lookup` | names and properties of blocks, items, entities, biomes, enchantments of this version with their tags; how an item is made; which enchantments fit on it. With what data packs and plugins have added. Names in other languages are missing: the server does not give them to plugins | r | yes, except languages | S2 |
 | `datapacks.list` | with state | r | yes | S5 |
 | `datapacks.write`, `datapacks.switch` | writes files of a pack, checks them, switches it on | d | writing yes, switching (a) | S6 |
 

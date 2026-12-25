@@ -93,6 +93,11 @@ pub fn at(at: Vec3) -> BlockPos {
     }
 }
 
+/// Without the name space of the game.
+pub fn plain(id: &str) -> String {
+    id.strip_prefix("minecraft:").unwrap_or(id).to_owned()
+}
+
 /// A number with one digit behind the point: more tell an agent nothing and cost words.
 pub fn short(number: f64) -> f64 {
     (number * 10.0).round() / 10.0

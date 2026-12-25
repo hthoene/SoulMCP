@@ -211,6 +211,8 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `server.status` | read | How the server is doing: whether it keeps up, memory, processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
 | `undo.list` | read | What you have done here and can take back, the newest first. undo.run does it. |  |  | yes | yes | yes | yes |
 | `undo.run` | change | Takes back something you have done, such as a deleted world or a changed game rule, by its number. What others have changed since then in the same place is lost. |  |  | yes | yes | yes | yes |
+| `world.blocks` | read | The blocks of a box: how many of each kind, or each block layer by layer. world.map shows a place faster, world.heights finds one to build. |  | yes | yes | yes | yes | yes |
+| `world.heights` | read | The height of the ground in an area as a grid, with slope and water, and its flattest places: where can one build a house? |  | yes | yes | yes | yes | yes |
 | `world.map` | read | A picture of the ground from above, north at the top, with coordinates and players. Look here before you choose a place, and again after you have built. Darker water is deeper; brighter ground rises to the south. |  | yes | yes | yes | yes | yes |
 | `worlds.delete` | danger | Deletes a world with everything in it. Players go to the main world. Its folder is kept for a while, so that undo.run brings it back whole. The main world with its nether and end cannot be deleted. A person has to agree. |  |  |  |  | yes | yes |
 | `worlds.get` | read | Everything about one world: size, spawn, border, time, weather, difficulty and game rules. |  | yes | yes | yes | yes | yes |

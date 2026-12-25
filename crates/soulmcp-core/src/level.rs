@@ -21,6 +21,8 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
         None,
         &[
             "soulmcp.world.*",
+            "entities.list",
+            "game.lookup",
             "jobs.cancel",
             "jobs.list",
             "jobs.wait",
@@ -29,6 +31,8 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "players.list",
             "server.crowded",
             "server.status",
+            "world.blocks",
+            "world.heights",
             "world.map",
             "worlds.get",
             "worlds.list",
