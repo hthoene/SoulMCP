@@ -83,8 +83,7 @@ impl Own for List {
     type Output = Answer;
 
     fn tool() -> Tool {
-        let text =
-            "Who is in the game: world, position, mode, health and how fast their connection is.";
+        let text = "Who is online: world, position, mode, health and how fast their connection is.";
         Tool::read("players.list", text).title("Players in the game")
     }
 

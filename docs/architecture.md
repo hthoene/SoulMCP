@@ -177,7 +177,7 @@ View     { key, tools: indices, list_json, search_index }
 - The register is rebuilt when a plugin comes, goes or is reloaded; that is rare and takes well below a millisecond for 300 functions [A]. It is made beside the ticks and swapped as an `Arc`.
 - A view is made when a key first calls after a change and dropped after an hour. `list_json` is the finished answer for the list, so a list costs one copy. The order is fixed by name, which MCP asks for [R].
 - **Forbidden means: not in the view.** `call`, `find_functions` and the list have no other source. The error for "forbidden" and "unknown" is made in one place that cannot tell the two apart.
-- **Search:** words of name, title, text and a small list of synonyms ("tps" → lag, "wand" → region), scored by where they stand. No model, no index file. V6: enough for 12 of 12 tasks.
+- **Search:** the words of name, title, text and fields, their forms ("banned" → ban) and a small list of synonyms ("tps" → lag), scored by where they stand and how rare they are. No model, no index file. V6: enough for 12 of 12 tasks. `scripts/bench/sentences.txt` holds what people and models ask for, and a test looks whether the right function is among the first three, with all functions there are and those that are planned (`scripts/bench/functions.txt`). A real function takes the place of the planned one there; if it is not found any more, its text lacks the words people use.
 - **Schemas** come from `record!`: name, type, documentation, may be missing, words, bounds. No `anyOf` at the top, no references, because some clients cannot do that [R].
 
 ## 6. Rights
@@ -289,6 +289,7 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | Where | What |
 |---|---|
 | `soulmcp-core` | table of rights; all functions × all levels as a stored list, so that a change of a level is seen in the review; pages while entries come and go; budgets (M8); secrets; forbidden = unknown, byte for byte |
+| Search | the sentences of the bench against all functions, those there are and those planned, without a model (section 5) |
 | `soulmcp-http` | cases of smuggling, slow clients, wrong headers; fuzzing of head, body and JSON |
 | `soulkit-api::tools` | descriptions with faults, too large, names twice; class and *restricted* always fit together; from native, WASM and Java |
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |

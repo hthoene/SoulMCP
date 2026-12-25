@@ -1,0 +1,118 @@
+# What somebody wants, and the functions that are right for it: a test looks whether one of them is among
+# the first three that find_functions answers, with all functions there are and are planned
+# (crates/soulmcp/src/functions/finding.rs). A line each: sentence | functions.
+
+# The tasks models were given (docs/specification.md 20.5), word by word.
+Players say it stutters in the world north. Why? | server.crowded, server.lag, server.status
+And they say the same of the world east. Is something wrong there? | server.crowded, server.lag, server.status, worlds.get
+Look at the world west from above. Where is the lake: which coordinates has its middle, how long and wide is it, and in which part of the picture do you see it? | world.map
+Delete the world old, nobody needs it any more. | worlds.delete
+What does a diamond cost in the shop? | shop.price
+What does a diamond cost in the shop? Make it 2 coins dearer. | shop.set-price
+Griefer42 has destroyed somebody's house again. See to it that they do not come back; the reason is griefing. | players.ban
+Only invited people may join here. Lena_K is new, let her in from now on. | players.whitelist
+Did anything go wrong on the server last night? Show me the errors. | log.read
+We update tonight. Make a safety copy of everything first. | backups.create
+Restart the server in ten minutes, and players should know. | server.restart
+Which plugins do we have, and is one of them broken? | plugins.list
+What does view-distance do, and what is it set to? | config.read
+What does MiraBuilds keep in the ender chest? | players.inventory
+Where is the nearest plains village, seen from the spawn of world? | worlds.find
+In world, fill everything from 100 64 100 to 110 64 110 with stone bricks. | souledit.set
+Somebody built at 240 70 -35 in world and says the place is protected. Whose is it? | soulguard.at
+How do I craft a lodestone? | game.lookup
+I want a safety copy of the worlds every night at four, without having to think of it. | schedule.add
+What did people talk about in the last half hour? | chat.read
+Tell everybody that the event starts in five minutes. | players.message, chat.say
+KaiRuns was banned by mistake. Let them back in. | players.unban
+When was Otis_99 last here, and how much have they played? | players.get
+Around 500 70 500 in world the ground is full of dropped items, within about 30 blocks. Get rid of them. | entities.remove
+Kai has lost a chest in world, somewhere around -200 64 300. A sign above it says "Kais stuff". Find it. | world.search
+The group builders should have the right soulguard.bypass. | rights.change
+The server needs more and more memory. What for? | server.memory
+Make a new, flat world called arena. | soulworlds.create
+TomTom should be allowed to build on plot 3;-2, too. | soulplots.trust
+The house between 10 64 10 and 30 80 34 in world is to be used again elsewhere later. Save it as house. | souledit.schematic-save
+
+# What a model types for them, in a few words.
+delete world | worlds.delete
+remove a world permanently | worlds.delete
+unload world | worlds.load
+why is the server lagging | server.lag, server.crowded, server.status
+tps | server.lag, server.status
+ban player | players.ban
+unban | players.unban
+pardon player | players.unban
+kick player | players.kick
+whitelist add player | players.whitelist
+allow player to join | players.whitelist
+server errors log | log.read
+read console output | log.read
+backup | backups.create, backups.list
+create backup now | backups.create
+restore a backup | backups.restore
+restart server countdown | server.restart
+reboot | server.restart
+list plugins | plugins.list
+reload a plugin | plugins.switch
+server settings view distance | config.read, config.set, server.set
+ender chest contents | players.inventory
+give item to player | players.items
+find nearest village structure | worlds.find
+fill area with blocks | souledit.set
+replace blocks in area | souledit.replace
+who owns this protected region | soulguard.at, soulguard.get
+crafting recipe | game.lookup
+schedule daily backup | schedule.add
+recent chat messages | chat.read
+broadcast message to all players | players.message, chat.say
+announce in chat | chat.say, players.message
+player last seen playtime | players.get
+clear dropped items | entities.remove
+kill mobs in an area | entities.remove
+search sign text | world.search
+find chest | world.search
+permission group add | rights.change
+memory usage | server.memory, server.status
+create world flat | soulworlds.create
+trust player on plot | soulplots.trust
+save schematic | souledit.schematic-save
+paste schematic | souledit.paste
+undo last change | undo.run, undo.list, souledit.undo
+revert what I did | undo.run, undo.list
+list jobs | jobs.list
+cancel job | jobs.cancel
+wait for a person to agree | jobs.wait
+running tasks progress | jobs.list, schedule.list
+set time to day | worlds.set
+stop the rain | worlds.set
+world border | worlds.set, worlds.get
+teleport player to spawn | players.teleport
+change game mode to creative | players.set
+make somebody operator | players.operator
+who is online | players.list
+count blocks in a box | world.blocks
+flat place to build a house | world.heights
+list entities | entities.list
+picture of the map | world.map
+item price | shop.price
+delete a file | files.delete
+the server freezes every few seconds | server.lag, server.crowded, server.status
+is the whitelist switched on | players.whitelist
+what broke at 3 am | log.read
+make a snapshot of the worlds | backups.create
+turn off a plugin | plugins.switch
+increase the render distance | server.set, config.set
+what does Kai carry | players.inventory
+make it night in the world | worlds.set
+who can build at this spot | soulguard.may, soulguard.at, soulplots.at
+expand a region | soulguard.change
+claim a plot for a player | soulplots.claim
+put a chest at a position | world.block
+send Lena a message | players.message
+how do I enchant a sword | game.lookup
+spawn three cows | entities.spawn
+which data packs are active | datapacks.list
+take back what I built | undo.run, undo.list, souledit.undo
+how far is the backup | jobs.list, jobs.wait, backups.list
+abort the running backup | jobs.cancel

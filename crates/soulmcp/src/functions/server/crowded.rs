@@ -174,7 +174,8 @@ impl Own for Crowded {
 
     fn tool() -> Tool {
         let text = "The loaded chunks with the most entities and blocks with data, such as hoppers, \
-            and what they are. Farms and heaps of items that slow a server down show up here.";
+            and what they are. If players say that it lags or stutters, farms and heaps of items that slow \
+            the server down show up here.";
         Tool::read("server.crowded", text)
             .title("Crowded chunks")
             .long()
