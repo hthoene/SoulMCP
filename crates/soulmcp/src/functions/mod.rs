@@ -17,7 +17,7 @@ mod jobs;
 mod log;
 mod me;
 pub mod operator;
-mod places;
+pub mod places;
 mod players;
 pub mod plugins;
 pub mod server;

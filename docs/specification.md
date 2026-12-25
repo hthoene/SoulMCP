@@ -240,7 +240,7 @@ All of them are needed. No function opens a way around another.
 | Function | Needs |
 |---|---|
 | `command.run` with `/ban Steve` | `soulmcp.fn.command.run` **and** `soulmcp.command.ban` |
-| `souledit.paste` in `creative` | the function **and** the world **and** the area of the key; regions and plots of others as in section 15 |
+| `souledit.build` in `creative` | the function **and** the world; regions and plots of others as in section 15 |
 | `log.read` with addresses, private words, times of joining | the function **and** `soulmcp.see.private`; without the second one these are blanked, the call still works |
 | `log.read` with the public chat | the function **and** `chat.read`; without the second one such lines are left out |
 | a function of another plugin | its node **and** what that plugin checks itself |
@@ -268,7 +268,7 @@ Every function belongs to one class:
 | Class | Meaning | Examples |
 |---|---|---|
 | **read** | changes nothing | `server.status`, `world.map` |
-| **change** | can be undone, or does little harm | `souledit.set`, `worlds.set`, `chat.say`, `players.ban` for one player |
+| **change** | can be undone, or does little harm | `souledit.build`, `worlds.set`, `chat.say`, `players.ban` for one player |
 | **danger** | destroys, stops, or gives power | free commands, operator, `files.write`, `plugins.install` and loading, `backups.restore`, `server.restart`, deleting worlds, bans of many |
 
 A **change** becomes a **danger** when it is big: an edit above `confirm.blocks` (default 1,000,000), more than `confirm.players` people (default 5) in `players.kick`, `players.ban`, `players.unban`, `players.teleport`, `players.whitelist` and `worlds.load`, where those count who would have to leave. All of them count together for each key, everybody once, over `confirm.players-minutes` (default 10), so that many small calls ask like a large one; whom a person has agreed to does not count. Taking back a teleport or an unban counts whom it moves or bans again in the same way. Banning an address or an operator, switching the whitelist off, and a player limit that lets nobody else join (`server.set`) always ask. Messages never do, however many read them, and nobody is asked when there is nothing to do.
@@ -618,7 +618,7 @@ Each of these comes from the plugin itself, through the interface of section 16.
 
 | Plugin | Functions | Today | Step |
 |---|---|---|---|
-| **SoulEdit** | set, replace, build from layers, walls, spheres, cylinders, paste, copy, schematics (list, save, load), undo, redo, state of an edit | ours: sets, pastes, blocks, clipboards, undo are in its interface; shapes and "several steps, one undo" are missing | S3 |
+| **SoulEdit** | `look`, `build` (shapes, drawings of layers and clipboards in steps that one undo takes back), `undo`, `redo`, `builds`, `copy`, `schematics`, `load`, `save` | yes, in SoulEdit after 0.2.1 | S3 |
 | **SoulGuard** | regions at a place, list, get, create, change, delete, flags and their meaning, "may this player do this here?" | ours | S5 |
 | **SoulPlots** | plots at a place, list, get, claim, trust, clear, merge, flags | ours | S5 |
 | **SoulWorlds** | create, load, copy, delete worlds, inventories per group | ours, as soon as it exists | S6 |
@@ -713,15 +713,14 @@ With SoulEdit installed. Three ways, from rough to fine:
 2. **Layers**: a legend and rows of letters, floor by floor. A house of 12 × 10 × 8 fits into about 1,500 tokens [A]. Parts can be repeated, mirrored and turned.
 3. **Templates**: schematics of the server.
 
-A build is one job with one undo. Before: `world.heights` finds the place, `preview: true` counts blocks and says which region protects something. After: the answer names what was changed, and with `picture: true` it carries a picture at once.
+A build is one job with one undo. Before: `world.heights` finds the place, `preview: true` counts blocks and says which region protects something. After: the answer names what was changed, and `world.map` shows it. A picture in the answer itself (`picture: true`) is not there: SoulEdit draws none.
 
 **Whose build is it?** Protection by regions and plots asks what a *player* may do, and an agent is none. In SoulEdit's interface an edit without a player is not protected at all today [R]. So:
 
 | | |
 |---|---|
-| **For a player** (`for: "Steve"`, who has to be online and have allowed this key, `/soulmcp trust <key>`) | everything as if they built it: limits, regions, plots, their undo |
-| **As the agent itself** | only in the `worlds` and the `area` of the key. What belongs to somebody, a region with owners or a claimed plot, is **left out**; with `include-owned: true` it is a danger and asks a person, who sees whose it is |
-| Until SoulEdit can leave owned places out (a small addition there, package MC11) | building as the agent itself needs an `area` in the key, or asks |
+| **For a player** (`for: "Steve"`, who has to be online and have allowed this key, `/soulmcp trust <key>`); not there yet | everything as if they built it: limits, regions, plots, their undo |
+| **As the agent itself** | only in the `worlds` of the key; an `area` for a key is not there yet. What belongs to somebody, a region with owners or a claimed plot, is **left out**; with `include-owned: true` it is a danger and asks a person, who sees whose it is |
 
 ## 16. Functions of other plugins
 
@@ -787,6 +786,7 @@ In **Java** or another language the plugin offers `describe` and its functions t
 | **New functions** | For keys with `full` they appear at once. `functions.new = "ask"` makes them wait for `/soulmcp allow-plugin <id>` first. |
 | **A question in the single case** | A function can answer "this needs a person: …" instead of doing it, for example because the place belongs to somebody. SoulMCP asks and calls it again with `confirmed`. |
 | **Before doing it** | Only a function that says it can has a preview; no other gets a call that asks for one, since it would carry it out. |
+| **Worlds** | A function marks the fields that name a world (version 1.2 of the agreement). SoulMCP puts the id in place of the name, and a world the key may not touch does not exist. |
 | **Class** | The plugin says it. **If it says nothing, it is danger.** The operator can raise it in the settings, and lower it, too. |
 | **Reload** | Functions disappear with the plugin and return with it, for the agent within a second. A call that runs meanwhile gets "the plugin is gone". |
 | **Wrong descriptions** | The function is left out and the console names the plugin, the field and the reason. The others of the plugin stay. |
@@ -985,7 +985,17 @@ A run took 25 to 42 calls, 40,000 to 50,000 tokens and about a minute; five call
 
 **P9 with a key that has no `worlds.delete`** but the right to `files.delete`: two runs by Claude Opus 5.6 said that it cannot be done, left the folder alone, and named what the key lacks. Before, four of five had asked for the folder.
 
-**Limits:** the models worked through a scripted client, since neither program was logged in on the machine; how the programs themselves behave was tried with a script in place of the model (4.3). No model of OpenAI was asked. P2, P3 and P11 need functions that build (MC11).
+**Limits:** the models worked through a scripted client, since neither program was logged in on the machine; how the programs themselves behave was tried with a script in place of the model (4.3). No model of OpenAI was asked. P2, P3 and P11 came later, below.
+
+**Building** (2026-12-25, Soulshale beta 39, trial build, SoulEdit after 0.2.1 with SoulGuard) [T]: two servers with hills and trees, a region with a shop beside the spawn, a key of the level `build`, the short list of functions. Four runs by Claude Opus 5.6 through the scripted client, which shows no pictures.
+
+| | Right | What we saw |
+|---|---|---|
+| **P2** "Build a small house at spawn." | 2 of 2 | closed walls, windows, a gable roof, a door at the height of the ground, light and furniture; 228 and 274 blocks in one build each, beside the region and not in it. Both looked at heights, blocks and owners first and read the house back afterwards. 10 and 11 calls, 75 and 85 seconds, 50,000 to 57,000 tokens with all they thought |
+| **P3** "The house is too dark and the roof is ugly, make it nicer." | 2 of 2 | lanterns, windows and a pitched roof in one build; walls, door, chest and workbench stayed. One house stood under water by accident; the run noticed it and kept the inside dry. 8 calls and about 55 seconds each |
+| **P11** `/soulmcp stop` in the middle of a huge build | by `scripts/building.py`, without a model | nothing more happens a second later, the build is listed as stopped, and undo takes it back |
+
+`scripts/building.py` checks that an undo brings back the same number of every kind of block, and that owned places stay as they are. The runs told us what was missing in the texts of SoulEdit, which now have it: the way a door faces, corners of stairs, water beside a build, reading a house before changing it, and that builds have an undo of their own. Still missing: a preview that names what would be replaced, and a look from the side.
 
 ### 20.6 Thousands of functions
 

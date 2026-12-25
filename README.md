@@ -171,6 +171,7 @@ scripts/check.sh              # everything
 scripts/package.sh            # builds dist/soulmcp.soul for this machine
 scripts/server.py run         # a server with SoulMCP
 scripts/agents.py             # tries it on a real server as an agent does
+scripts/building.py           # with SoulEdit, SoulGuard and SoulPlots, whose packages SOULEDIT, SOULGUARD and SOULPLOTS name
 scripts/extensions.py         # with examples/shop, native, as WASM and in Java (JAVA_HOME: a JDK 25)
 scripts/bench.py              # worlds in which models can be tried; writes down what they call
 ```

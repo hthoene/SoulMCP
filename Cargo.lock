@@ -737,7 +737,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "soulkit-api",
  "soulkit-server",
@@ -752,7 +752,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 [[package]]
 name = "soulkit"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=1f86fac90ddb32226c5ff0039202da76c5281960#1f86fac90ddb32226c5ff0039202da76c5281960"
+source = "git+https://github.com/hthoene/SoulKit?rev=eee9b6707eddbf217b1a9ca0fb585d8393782d36#eee9b6707eddbf217b1a9ca0fb585d8393782d36"
 dependencies = [
  "serde_json",
  "toml",
@@ -761,7 +761,7 @@ dependencies = [
 [[package]]
 name = "soulkit-api"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=1f86fac90ddb32226c5ff0039202da76c5281960#1f86fac90ddb32226c5ff0039202da76c5281960"
+source = "git+https://github.com/hthoene/SoulKit?rev=eee9b6707eddbf217b1a9ca0fb585d8393782d36#eee9b6707eddbf217b1a9ca0fb585d8393782d36"
 dependencies = [
  "serde_json",
  "soulkit",
@@ -771,7 +771,7 @@ dependencies = [
 [[package]]
 name = "soulkit-server"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=1f86fac90ddb32226c5ff0039202da76c5281960#1f86fac90ddb32226c5ff0039202da76c5281960"
+source = "git+https://github.com/hthoene/SoulKit?rev=eee9b6707eddbf217b1a9ca0fb585d8393782d36#eee9b6707eddbf217b1a9ca0fb585d8393782d36"
 dependencies = [
  "serde_json",
  "sha2",
@@ -784,7 +784,7 @@ dependencies = [
 [[package]]
 name = "soulkit-web"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=1f86fac90ddb32226c5ff0039202da76c5281960#1f86fac90ddb32226c5ff0039202da76c5281960"
+source = "git+https://github.com/hthoene/SoulKit?rev=eee9b6707eddbf217b1a9ca0fb585d8393782d36#eee9b6707eddbf217b1a9ca0fb585d8393782d36"
 dependencies = [
  "rustls",
  "rustls-native-certs",
@@ -793,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "soulmcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "soulkit",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "soulmcp-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "soulmcp-http"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "httparse",
  "rcgen",
@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "soulmcp-look"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "png",
  "soulkit",

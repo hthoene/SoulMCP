@@ -8,11 +8,13 @@ use soulkit_api::Fault;
 use soulkit_api::tools::{Answer, By, End, Follow, json};
 use soulkit_server::sdk::calls::Data;
 use soulkit_server::sdk::data;
+use soulkit_server::worlds;
 use soulmcp_core::gate::Call;
 use soulmcp_core::hide::{clean, line};
 use soulmcp_core::told::{Done, Question, Stop};
 
 use super::Foreign;
+use crate::functions::places;
 
 /// How soon a plugin is asked for the first time how far its work is, and how often at most.
 const PAUSES: [Duration; 2] = [Duration::from_millis(100), Duration::from_secs(1)];
@@ -49,6 +51,35 @@ fn done(data: Data) -> Done {
     cleaned(json::from_data(data)).into()
 }
 
+/// The request with each world by its id. One that the key may not touch does not exist: the plugin
+/// knows nothing of keys.
+fn in_worlds(call: &Call<'_>) -> Result<Data, Stop> {
+    let mut input = call.input.clone();
+    let Data::Fields(fields) = &mut input else {
+        return Ok(input);
+    };
+    for field in call.function.tool.input.worlds() {
+        let Some(Data::Text(name)) = fields.get_mut(field) else {
+            continue;
+        };
+        match places::find(call, Some(name)) {
+            Ok((world, _)) => {
+                if let Ok(id) = world.dimension() {
+                    *name = id;
+                }
+            }
+            // One that is not loaded: only the plugin knows what it means. An id says nothing about the
+            // name that rights go by.
+            Err(_)
+                if !name.contains(':')
+                    && worlds::find(name).is_none()
+                    && call.view.rights.may_touch(name) => {}
+            Err(stop) => return Err(stop),
+        }
+    }
+    Ok(input)
+}
+
 impl Foreign {
     /// Calls the function and waits for its end, on the thread of the call.
     pub fn run(&self, plugin: &str, call: &Call<'_>) -> Result<Done, Stop> {
@@ -57,7 +88,7 @@ impl Foreign {
             confirmed: call.is_confirmed,
             preview: call.is_preview,
         };
-        let input = call.input.clone();
+        let input = in_worlds(call)?;
         match self.call(plugin, &call.function.tool.name, input, by.clone()) {
             Ok(Answer::Done(data)) => Ok(done(data)),
             Ok(Answer::Ask(text)) => Err(Stop::Ask(asks(&call.function.title(), &text))),
@@ -71,6 +102,12 @@ impl Foreign {
     /// Asks again and again how far the work is, and tells the plugin once it shall stop.
     fn follow(&self, plugin: &str, call: &Call<'_>, order: &str, by: &By) -> Result<Done, Stop> {
         let [mut pause, most] = PAUSES;
+        // Only the function itself knows previews and agreements.
+        let by = By {
+            confirmed: false,
+            preview: false,
+            ..by.clone()
+        };
         let mut silent = 0;
         loop {
             self.pause(pause);

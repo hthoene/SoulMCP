@@ -2,7 +2,7 @@
 
 How to give an agent access to your server, decide what it may do, and keep an eye on it. Every command and setting is in the [reference](reference.md).
 
-[Set up](#set-up) · [Connect](#connect) · [Rights](#rights) · [Questions](#questions) · [Locks](#locks) · [Files and plugins](#files-and-plugins) · [What an agent sees](#what-an-agent-sees) · [Watch, stop, take back](#watch-stop-take-back) · [If it does not work](#if-it-does-not-work)
+[Set up](#set-up) · [Connect](#connect) · [Rights](#rights) · [Questions](#questions) · [Locks](#locks) · [Building](#building) · [Files and plugins](#files-and-plugins) · [What an agent sees](#what-an-agent-sees) · [Watch, stop, take back](#watch-stop-take-back) · [If it does not work](#if-it-does-not-work)
 
 Commands are written here as in the game, with `/`. On the console leave it out.
 
@@ -58,7 +58,7 @@ A key begins with a level:
 |---|---|
 | `look` | Looking: state, players, worlds, map, log |
 | `moderate` | `look`, and players and chat |
-| `build` | `look`, and time, weather and rules of worlds |
+| `build` | `look`, and time, weather and rules of worlds, and building with SoulEdit |
 | `operate` | Both, and worlds, backups, restart and settings |
 | `full` | Every function, also those that plugins add later |
 | `none` | Nothing but what you allow one by one |
@@ -182,6 +182,17 @@ Some things are kept from every agent, also from one with the level `full`. You 
 - `/soulmcp key lock helper all` puts them back. `/soulmcp key rights helper` shows what is lifted.
 - **Only the console itself does this:** no player, not RCON and not the control socket of Soulshale. If the console in your panel is refused, it goes over one of these; type it where the server runs. The same holds for the level `full`, and for a new secret of a key that has either.
 - **Scheduled tasks and other plugins** can run lines as the console, and Soulshale does not tell SoulMCP which lines those are. Whoever may add tasks or plugins can lift locks.
+
+## Building
+
+With [SoulEdit](https://github.com/hthoene/SoulEdit) on the server, a version after 0.2.1, agents of the levels `build` and `operate` can build. Tell them what and where: *"Build a small house of oak beside the spawn."* SoulMCP needs no setting for it.
+
+- **One build, one undo.** Say "take it back", and the agent undoes its last build. It has a history of its own; `//undo` of players and that of agents never touch each other.
+- **What belongs to somebody is left out:** regions with owners or members of SoulGuard, and plots of SoulPlots. The agent says how much and whose. If you want just that place changed, say so: then SoulMCP asks a person, who sees whose it is.
+- **A region without owners counts as the server's,** so agents may build there. Give the spawn an owner if they shall not: `/rg addowner spawn <name>`.
+- **How much:** 5,000,000 blocks for each build, `api.max-changed-blocks-of-agents` in the settings of SoulEdit.
+- **Only in some worlds:** `/soulmcp key deny helper soulmcp.world.<world>`. No building at all: `/soulmcp key deny helper souledit.*`.
+- **Stop it in the middle:** `/soulmcp stop` ends the build within a moment. What was built until then can be undone after `/soulmcp start`.
 
 ## Files and plugins
 

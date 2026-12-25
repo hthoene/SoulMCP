@@ -2,6 +2,11 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## Unreleased
+
+- **Agents can build,** if a version of [SoulEdit](https://github.com/hthoene/SoulEdit) after 0.2.1 is on the server: look at an area, build in steps that one undo takes back, copy, paste, use schematics, and undo or repeat their own builds. What belongs to somebody in SoulGuard or SoulPlots is left out; to change it all the same, a person is asked. The levels `build` and `operate` have the functions of SoulEdit, also for keys that exist already. `/soulmcp key deny <key> souledit.*` takes them away.
+- **The worlds of a key hold for functions of plugins,** too: a function says which of its fields name a world (version 1.2 of the agreement `<plugin>:tools`), and a world the key may not touch does not exist for it.
+
 ## 0.1.0
 
 The first version, for Soulshale 0.1.0-beta.39 or newer: AI agents such as Claude Code and Codex look after a server, within the limits its owner sets. [Installation and first steps](README.md), [guide](docs/guide.md), [reference](docs/reference.md).

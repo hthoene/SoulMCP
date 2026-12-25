@@ -61,7 +61,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
     (
         "build",
         Some("look"),
-        &["undo.list", "undo.run", "worlds.set"],
+        &["souledit.*", "undo.list", "undo.run", "worlds.set"],
     ),
     (
         "operate",
@@ -72,6 +72,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "config.set",
             "server.restart",
             "server.set",
+            "souledit.*",
             "worlds.delete",
             "worlds.load",
             "worlds.set",
