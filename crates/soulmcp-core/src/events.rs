@@ -145,8 +145,9 @@ impl Events {
         self.ring.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Keeps these kinds from now on. Whether one of them was not kept until now.
-    pub fn follow(&self, kinds: &[String], now: Instant) -> bool {
+    /// Keeps these kinds from now on. Whether one of them was not kept until now, and the number
+    /// behind which nothing of them is lost.
+    pub fn follow(&self, kinds: &[String], now: Instant) -> (bool, u64) {
         let mut ring = self.ring();
         // Behind all numbers somebody may still have: what has happened meanwhile is not here.
         let (gone, mut is_new) = (ring.last + 1, false);
@@ -163,7 +164,7 @@ impl Events {
                 (ring.last, is_new) = (gone, true);
             }
         }
-        is_new
+        (is_new, ring.last)
     }
 
     /// Whether somebody follows this kind.
@@ -332,7 +333,8 @@ mod tests {
         events.tell(event("a.b", "nobody listens"));
         let news = events.news(&wanted(&kinds, Some(5000)));
         assert_eq!((news.events.len(), news.last), (0, 5000));
-        assert!(events.follow(&kinds, now) && !events.follow(&kinds, now));
+        assert_eq!(events.follow(&kinds, now), (true, 5001));
+        assert_eq!(events.follow(&kinds, now), (false, 5001));
         assert!(events.news(&wanted(&kinds, Some(5000))).missed);
         let start = events.news(&wanted(&kinds, None)).last;
         events.tell(event("a.b", "one"));

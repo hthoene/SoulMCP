@@ -96,10 +96,13 @@ pub(super) fn told_events<'a>(
 
 impl Gate {
     /// Keeps these kinds from now on, and lets the runner look for them if that is new.
-    pub(super) fn follow(&self, runner: &dyn Runner, kinds: &[String]) {
-        if self.events.follow(kinds, Instant::now()) {
+    /// Gives the number behind which nothing of them is lost.
+    pub(super) fn follow(&self, runner: &dyn Runner, kinds: &[String]) -> u64 {
+        let (is_new, last) = self.events.follow(kinds, Instant::now());
+        if is_new {
             runner.follows();
         }
+        last
     }
 
     /// Lets the kinds rest that nobody follows any more.
@@ -181,12 +184,14 @@ impl Call<'_> {
             if kinds.is_empty() {
                 return Err(gone());
             }
-            self.gate.follow(self.runner, &kinds);
+            // From this moment on, or what happens before the look below would never be told.
+            let followed = self.gate.follow(self.runner, &kinds);
+            let start = *after.get_or_insert(followed);
             let news = events.news(&Wanted {
                 id: self.id,
                 sees_private: view.rights.sees_private(),
                 kinds: &kinds,
-                after,
+                after: Some(start),
                 limit,
                 bytes,
             });
