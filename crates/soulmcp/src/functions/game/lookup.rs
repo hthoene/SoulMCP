@@ -4,6 +4,7 @@ use soulkit_server::sdk::registry_entries;
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
+use super::super::names::{distance, words};
 use super::super::places::plain;
 use super::super::tick::failed;
 use super::super::{Own, Reply};
@@ -40,28 +41,6 @@ record! {
 }
 
 pub struct Lookup;
-
-/// The words of a name, however it is written.
-fn words(name: &str) -> Vec<String> {
-    let name = name.trim().to_lowercase();
-    let name = name.strip_prefix("minecraft:").unwrap_or(&name);
-    let words = name.split([' ', '_', '-']);
-    words
-        .filter(|word| !word.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
-/// How far a name is from what was asked for, 0 if it is exactly that; `None` if it does not fit.
-fn distance(name: &str, words: &[String]) -> Option<usize> {
-    let path = name.split_once(':').map_or(name, |(_, path)| path);
-    let whole = words.join("_");
-    if whole == name || whole == path {
-        return Some(0);
-    }
-    let fits = words.iter().all(|word| name.contains(word.as_str()));
-    fits.then_some(name.len())
-}
 
 fn recipes(words: &[String]) -> Result<Answer, Stop> {
     let all = all().map_err(failed)?;
@@ -148,23 +127,5 @@ impl Own for Lookup {
             recipes: None,
         };
         Ok(answer.into())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_name_is_found_however_it_is_written() {
-        let sword = words(" Iron Sword");
-        assert_eq!(distance("iron_sword", &sword), Some(0));
-        assert_eq!(
-            distance("iron_sword", &words("minecraft:iron_sword")),
-            Some(0)
-        );
-        assert_eq!(distance("shop:iron_sword", &sword), Some(0));
-        assert_eq!(distance("sword_of_iron", &sword), Some(13));
-        assert_eq!(distance("iron_ingot", &sword), None);
     }
 }

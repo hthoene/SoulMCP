@@ -2,6 +2,7 @@
 
 mod delete;
 pub mod extra;
+mod find;
 mod get;
 mod list;
 mod load;
@@ -11,6 +12,7 @@ use super::Entry;
 
 pub const GROUP: &[Entry] = &[
     Entry::of::<delete::Delete>(),
+    Entry::of::<find::Find>(),
     Entry::of::<get::Get>(),
     Entry::of::<list::List>(),
     Entry::of::<load::Load>(),

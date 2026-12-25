@@ -16,6 +16,7 @@ pub mod invented;
 mod jobs;
 mod log;
 mod me;
+mod names;
 pub mod operator;
 mod places;
 mod players;
@@ -27,6 +28,7 @@ mod undo;
 pub mod voice;
 mod world;
 mod worlds;
+mod writing;
 
 use std::sync::{Arc, LazyLock};
 

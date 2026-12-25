@@ -4,5 +4,8 @@
 
 mod digits;
 mod map;
+mod paper;
+mod view;
 
 pub use map::{Column, Map, Mark};
+pub use view::{Eye, HEIGHT, Look, Scene, Shape, Side, WIDTH};

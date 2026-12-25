@@ -1,13 +1,22 @@
 //! What moves in a world.
 
 mod list;
+mod remove;
+mod spawn;
 
 use soulkit_server::sdk::abi::entities::EntityInfo;
-use soulkit_server::sdk::{Ctx, Result as SdkResult, Uuid, Vec3, World, raw};
+use soulkit_server::sdk::{BlockPos, Ctx, Result as SdkResult, Uuid, Vec3, World, raw};
 
 use super::Entry;
 
-pub const GROUP: &[Entry] = &[Entry::of::<list::List>()];
+pub const GROUP: &[Entry] = &[
+    Entry::of::<list::List>(),
+    Entry::of::<remove::Remove>(),
+    Entry::of::<spawn::Spawn>(),
+];
+
+/// The kind that belongs to the functions for players.
+const PLAYER: &str = "minecraft:player";
 
 /// Every entity of a world, copied in its tick.
 pub fn all(ctx: &Ctx<'_>, world: World) -> SdkResult<Vec<EntityInfo>> {
@@ -34,4 +43,11 @@ pub fn all(ctx: &Ctx<'_>, world: World) -> SdkResult<Vec<EntityInfo>> {
     };
     found.truncate(count);
     Ok(found)
+}
+
+/// Whether an entity is at most so far from the middle of a block.
+fn within(one: &EntityInfo, around: BlockPos, radius: f64) -> bool {
+    let way = |at: f64, middle: i32| (at - f64::from(middle) - 0.5).powi(2);
+    let far = way(one.pos.x, around.x) + way(one.pos.y, around.y) + way(one.pos.z, around.z);
+    far <= radius * radius
 }

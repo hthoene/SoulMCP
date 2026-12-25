@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::PoisonError;
 
 use soulkit::map_color::WATER;
 use soulkit_api::record;
@@ -14,13 +14,11 @@ use soulmcp_look::{Column, Map as Ground, Mark};
 use super::super::places::{at as block, find, key};
 use super::super::tick::{failed, look};
 use super::super::{Own, Reply};
+use super::DRAWING;
 
 const LARGEST: u32 = 512;
 /// The nether has a roof; below it there is something to see.
 pub const BELOW_THE_ROOF: i32 = 100;
-
-/// One picture at a time for the whole server.
-static DRAWING: Mutex<()> = Mutex::new(());
 
 record! {
     /// What to look at.

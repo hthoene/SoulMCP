@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use soulkit_server::sdk::{Ctx, Error, Owner, Result, World, WorldMut, raw, scheduler};
+use soulkit_server::sdk::{BlockPos, Ctx, Error, Owner, Result, World, WorldMut, raw, scheduler};
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
@@ -126,10 +126,73 @@ pub fn look<T: Send + 'static>(
             Err(RecvTimeoutError::Timeout) => {}
         }
     };
+    *next = paid(call, took);
+    found.map_err(failed)
+}
+
+/// When the next look may begin after one that took so long.
+fn paid(call: &Call<'_>, took: Duration) -> Option<Instant> {
     // What all agents together may take of a tick on average.
     let share = Duration::from_millis(call.settings().limits.tick_ms.into());
     let ticks = took.as_nanos().checked_div(share.as_nanos()).unwrap_or(0);
     let ticks = u32::try_from(ticks).unwrap_or(u32::MAX).min(100);
-    *next = (ticks > 0).then(|| Instant::now() + TICK * ticks);
-    found.map_err(failed)
+    (ticks > 0).then(|| Instant::now() + TICK * ticks)
+}
+
+/// Does something short in a chunk, which is loaded for it if nobody is near, but never made. It
+/// has either run when this returns, or it never does.
+pub fn in_chunk<T: Send + 'static>(
+    call: &Call<'_>,
+    world: World,
+    at: BlockPos,
+    run: impl FnOnce(&Ctx<'_>, &WorldMut<'_>) -> std::result::Result<T, Stop> + Send + 'static,
+) -> std::result::Result<T, Stop> {
+    let mut next = NEXT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(at) = *next {
+        thread::sleep(at.saturating_duration_since(Instant::now()));
+    }
+    let _awake = Awake::hold()?;
+    let (sender, answer) = channel();
+    let is_taken = Arc::new(AtomicBool::new(false));
+    let taken = Arc::clone(&is_taken);
+    let (x, z) = (at.x >> 4, at.z >> 4);
+    let hold = world.hold_chunk(x, z, false, move |ctx| {
+        if taken.swap(true, Ordering::AcqRel) {
+            return Ok(());
+        }
+        let start = Instant::now();
+        let world = ctx.world(world.0);
+        let done = match world.is_chunk_loaded(x, z) {
+            Ok(true) => run(ctx, &world),
+            Ok(false) => Err(Stop::refused(
+                "Nobody has been there yet: the world has no blocks at this place.",
+            )),
+            Err(error) => Err(failed(error)),
+        };
+        // Whoever waits does so until this is there.
+        let _ = sender.send((done, start.elapsed()));
+        Ok(())
+    });
+    // It stays loaded until the end of this function.
+    let _hold = hold.map_err(failed)?;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        match answer.recv_timeout(Duration::from_millis(50)) {
+            Ok((done, took)) => {
+                *next = paid(call, took);
+                return done;
+            }
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(Stop::refused("The world is gone."));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let is_late = !call.is_wanted() || Instant::now() > end;
+                if is_late && !is_taken.swap(true, Ordering::AcqRel) {
+                    call.go_on()?;
+                    let why = "The server has not loaded the place within 10 seconds.";
+                    return Err(Stop::Failed(why.to_owned()));
+                }
+            }
+        }
+    }
 }

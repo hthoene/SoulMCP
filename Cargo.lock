@@ -737,7 +737,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "soulkit-api",
  "soulkit-server",
@@ -793,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "soulmcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "soulkit",
@@ -807,7 +807,7 @@ dependencies = [
 
 [[package]]
 name = "soulmcp-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
@@ -822,7 +822,7 @@ dependencies = [
 
 [[package]]
 name = "soulmcp-http"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "httparse",
  "rcgen",
@@ -833,7 +833,7 @@ dependencies = [
 
 [[package]]
 name = "soulmcp-look"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "png",
  "soulkit",

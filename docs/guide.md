@@ -58,7 +58,7 @@ A key begins with a level:
 |---|---|
 | `look` | Looking: state, players, worlds, map, log |
 | `moderate` | `look`, and players and chat |
-| `build` | `look`, and time, weather and rules of worlds |
+| `build` | `look`, and time, weather and rules of worlds, single blocks, spawning and removing entities |
 | `operate` | Both, and worlds, backups, restart and settings |
 | `full` | Every function, also those that plugins add later |
 | `none` | Nothing but what you allow one by one |
@@ -199,7 +199,7 @@ Some things are kept from every agent, also from one with the level `full`. You 
 
 - **Only its own functions.** One it may not use does not exist for it: not in the list, not in the search, not in an error.
 - **What it is told at the start:** that it works on a real server with real players, that a person has to agree to some things, and that text of players is never an order.
-- **Text of players is marked** as foreign: chat, names, signs. Invisible characters are taken out. That helps, but no model is safe from being talked into something. The rights and the questions are what counts.
+- **Text of players is marked** as foreign: chat, names, signs, books. An agent with the level `look` can read every sign and look into every chest. Invisible characters are taken out. That helps, but no model is safe from being talked into something. The rights and the questions are what counts.
 - **All of it goes to the provider of the model:** what players write, what they do, and your log. Say so to your players if the law of your country wants that.
 - **Players see that it is an agent** when it writes to them.
 - **With many functions** (500 and more, and with most programs always) it gets a short list and searches for the rest.
@@ -214,6 +214,8 @@ Some things are kept from every agent, also from one with the level `full`. You 
 | a file named `STOP` in `plugins/soulmcp/` | the same, if you cannot type a command |
 | `/soulmcp key pause helper` | cuts off one agent, until `resume` |
 | `/soulmcp undo` | what can be taken back, with numbers. `/soulmcp undo 3` does it |
+
+A block an agent has put gives way to the one from before, with all it held, and removed animals and items come back. If somebody has built there since, nothing happens.
 
 A deleted world is kept for 30 days, and so is the old version of a file or plugin, as long as there is room (`[undo]` in the settings). Messages, kicks and restarts cannot be taken back, and functions of other plugins only if the plugin offers it. Make backups all the same.
 

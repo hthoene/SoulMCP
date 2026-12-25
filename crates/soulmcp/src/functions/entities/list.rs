@@ -12,11 +12,10 @@ use super::super::places::{at, find, plain};
 use super::super::strangers::{Quote, clean, letters};
 use super::super::tick::look;
 use super::super::{Own, Reply};
-use super::all;
+use super::{PLAYER, all};
 
 /// Names that are read in one look at the world.
 const BATCH: usize = 500;
-const PLAYER: &str = "minecraft:player";
 
 record! {
     /// Which entities.

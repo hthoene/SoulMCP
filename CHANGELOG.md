@@ -2,6 +2,15 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## Unreleased
+
+- `worlds.find` finds the nearest village, stronghold or other structure, or a biome, also where nobody has been, without generating anything.
+- `world.view` is a picture at an angle from one of eight sides, or as somebody sees it who stands there. `below` takes the roof off a house.
+- `world.search` finds blocks, chests and other blocks that hold something, and texts on signs, in names and books, up to 256 blocks around a place. `world.block` tells everything about one block. What players have written is marked as theirs.
+- `world.put-block` puts a single block or a sign with text. `undo.run` brings back what was there, with all it held. Blocks that run commands are refused. While SoulGuard or SoulPlots runs, a person is asked.
+- `entities.spawn` and `entities.remove`: a person is asked before something is removed or something is spawned that destroys blocks. Those with a name and tame animals stay unless the agent asks for them, and all can be taken back.
+- Keys with the levels `look`, `build` and `operate` get the new functions by themselves; `/soulmcp key deny` takes one away.
+
 ## 0.1.0
 
 The first version, for Soulshale 0.1.0-beta.39 or newer: AI agents such as Claude Code and Codex look after a server, within the limits its owner sets. [Installation and first steps](README.md), [guide](docs/guide.md), [reference](docs/reference.md).
