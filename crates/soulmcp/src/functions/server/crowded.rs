@@ -2,14 +2,14 @@ use std::collections::{BTreeMap, HashMap};
 
 use soulkit_api::record;
 use soulkit_api::tools::Tool;
-use soulkit_server::sdk::abi::entities::EntityInfo;
 use soulkit_server::sdk::chunk::{ChunkRead, ChunkSections};
 use soulkit_server::sdk::nbt::Nbt;
-use soulkit_server::sdk::{Ctx, Key, Result as SdkResult, Uuid, Vec3, World, WorldMut, raw};
+use soulkit_server::sdk::{Ctx, Key, Result as SdkResult, World, WorldMut};
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
-use super::super::places::{block, find, loaded, seen};
+use super::super::entities::all;
+use super::super::places::{block, find, loaded, plain, seen};
 use super::super::tick::{failed, look};
 use super::super::{Own, Reply};
 
@@ -78,29 +78,7 @@ struct Found {
 }
 
 fn copy(ctx: &Ctx<'_>, world: &WorldMut<'_>) -> SdkResult<Found> {
-    let at = Vec3 {
-        x: 0.0,
-        y: 0.0,
-        z: 0.0,
-    };
-    let nobody = EntityInfo {
-        uuid: Uuid::NIL,
-        pos: at,
-        yaw: 0.0,
-        pitch: 0.0,
-        kind: 0,
-    };
-    let mut found = vec![nobody; 2048];
-    let any = 0;
-    let count = loop {
-        let count = raw::entities::all_into(ctx, world.world().0, any, &mut found)?;
-        let count = usize::try_from(count).unwrap_or(usize::MAX);
-        if count <= found.len() {
-            break count;
-        }
-        found.resize(count, nobody);
-    };
-    found.truncate(count);
+    let found = all(ctx, world.world())?;
     let chunk = |at: f64| block(at) >> 4;
     let entities = found.iter();
     let entities =
@@ -152,11 +130,6 @@ fn count(call: &Call<'_>, world: World, left_out: &mut u32) -> Result<Counts, St
         }
     }
     Ok(counts)
-}
-
-/// Without the name space of the game.
-fn plain(id: &str) -> String {
-    id.strip_prefix("minecraft:").unwrap_or(id).to_owned()
 }
 
 fn most(kinds: BTreeMap<String, u32>) -> BTreeMap<String, u32> {

@@ -198,6 +198,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 
 | Function | Class | What it does | none | look | moderate | build | operate | full |
 |---|---|---|---|---|---|---|---|---|
+| `entities.list` | read | Entities such as animals, monsters, dropped items and armor stands: how many of each kind, and where they are. By kind, area or name. Only in loaded chunks; players are in players.list. |  | yes | yes | yes | yes | yes |
 | `jobs.cancel` | change | Cancels a job of yours: stops work that still runs, such as a backup, after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
 | `jobs.list` | read | Your jobs: what still runs and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
 | `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it, or how far it is. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
@@ -207,6 +208,8 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `server.status` | read | How the server is doing: whether it keeps up, memory, processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
 | `undo.list` | read | What you have done here and can take back, the newest first. undo.run does it. |  |  | yes | yes | yes | yes |
 | `undo.run` | change | Takes back something you have done, such as a deleted world or a changed game rule, by its number. What others have changed since then in the same place is lost. |  |  | yes | yes | yes | yes |
+| `world.blocks` | read | The blocks of a box: how many of each kind, or each block layer by layer. world.map shows a place faster, world.heights finds one to build. |  | yes | yes | yes | yes | yes |
+| `world.heights` | read | The height of the ground in an area as a grid, with slope and water, and its flattest places: where can one build a house? |  | yes | yes | yes | yes | yes |
 | `world.map` | read | A picture of the ground from above, north at the top, with coordinates and players. Look here before you choose a place, and again after you have built. Darker water is deeper; brighter ground rises to the south. |  | yes | yes | yes | yes | yes |
 | `worlds.delete` | danger | Deletes a world with everything in it. Players go to the main world. Its folder is kept for a while, so that undo.run brings it back whole. The main world with its nether and end cannot be deleted. A person has to agree. |  |  |  |  | yes | yes |
 | `worlds.get` | read | Everything about one world: size, spawn, border, time, weather, difficulty and game rules. |  | yes | yes | yes | yes | yes |

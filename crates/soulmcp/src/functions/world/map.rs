@@ -17,7 +17,7 @@ use super::super::{Own, Reply};
 
 const LARGEST: u32 = 512;
 /// The nether has a roof; below it there is something to see.
-const BELOW_THE_ROOF: i32 = 100;
+pub const BELOW_THE_ROOF: i32 = 100;
 
 /// One picture at a time for the whole server.
 static DRAWING: Mutex<()> = Mutex::new(());
