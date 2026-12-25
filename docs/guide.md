@@ -56,9 +56,9 @@ A key begins with a level:
 
 | Level | For |
 |---|---|
-| `look` | Looking: state, players, worlds, map, log |
-| `moderate` | `look`, and players and chat |
-| `build` | `look`, and time, weather and rules of worlds, single blocks, spawning and removing entities |
+| `look` | Looking: state, players, worlds, map, scoreboard, log |
+| `moderate` | `look`, and players, their advancements and chat |
+| `build` | `look`, and time, weather and rules of worlds, single blocks, spawning, changing and removing entities |
 | `operate` | Both, and worlds, backups, restart and settings |
 | `full` | Every function, also those that plugins add later |
 | `none` | Nothing but what you allow one by one |

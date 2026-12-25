@@ -21,6 +21,10 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
         None,
         &[
             "soulmcp.world.*",
+            "advancements.list",
+            "bossbars.list",
+            "datapacks.list",
+            "entities.get",
             "entities.list",
             "game.lookup",
             "jobs.cancel",
@@ -33,6 +37,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "players.get",
             "players.list",
             "plugins.list",
+            "scoreboard.read",
             "server.crowded",
             "server.status",
             "world.block",
@@ -50,6 +55,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
         "moderate",
         Some("look"),
         &[
+            "advancements.grant",
             "chat.read",
             "chat.say",
             "players.ban",
@@ -66,6 +72,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
         "build",
         Some("look"),
         &[
+            "entities.change",
             "entities.remove",
             "entities.spawn",
             "undo.list",
@@ -79,10 +86,13 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
         Some("moderate"),
         &[
             "backups.create",
+            "bossbars.set",
             "config.read",
             "config.set",
+            "entities.change",
             "entities.remove",
             "entities.spawn",
+            "scoreboard.change",
             "server.restart",
             "server.set",
             "world.put-block",

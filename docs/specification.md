@@ -185,9 +185,9 @@ Nobody wants to tick a hundred boxes. A key starts with a level and then gets mo
 | Level | May | May not |
 |---|---|---|
 | `look` | read the state, performance, players, worlds, blocks and what is written on them, pictures, plugins, log (without addresses) | change anything, files, secrets |
-| `moderate` | `look`, and taking back its own work, chat, messages, kick, ban, whitelist, teleport, look into inventories | build, settings, commands |
+| `moderate` | `look`, and taking back its own work, chat, messages, kick, ban, whitelist, teleport, advancements, look into inventories | build, settings, commands |
 | `build` | `look`, and taking back its own work, single blocks, entities, SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
-| `operate` | `moderate` and `build`, and settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name | files, free commands, rights of players, installing plugins |
+| `operate` | `moderate` and `build`, and scoreboard, boss bars, settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name | files, free commands, rights of players, installing plugins |
 | `full` | every function, also those that plugins add later | what the locks of section 7.3 keep back, until each is lifted; free commands, until they are switched on |
 | `none` | only what concerns the key itself (`me`, `jobs.list`, `jobs.wait`, `jobs.cancel`); the rights are given one by one | |
 
@@ -382,7 +382,10 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 | Blocks through SoulEdit | SoulEdit keeps the edit for the calling plugin [R]; for a build on behalf of a player also their `//undo` | as long as SoulEdit keeps it |
 | Files, settings, plugins | the old version is kept in `undo/`; what was new goes there when it is taken back, so that this can be taken back, too. A moved file moves back | 30 days, 20 GB together with deleted worlds; the oldest go first. Nothing is written over something else that lies there by now |
 | Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
-| Ban, whitelist, rights, scoreboard, time, weather, game rules | the old value is put back | |
+| Ban, whitelist, rights, time, weather, game rules | the old value is put back | |
+| Scoreboard, boss bars | the objective, scores, team or bar as they were; a removed objective comes back with its scores and its slot, a removed team with its members. What was there instead is kept, so that this can be taken back, too | not over a new objective or team of the same name. Whoever is in another team by now stays there |
+| Advancements | exactly the criteria that were given or taken | only while the player is in the game. What the advancement has given, such as experience, stays |
+| A changed entity | the values from before, also its place | only while it lives and is loaded |
 | Restored backup | Soulshale keeps the state before it [R] | needs space and another restart |
 | A block that was put | the one from before with what it held | only if the same kind of block still stands there; otherwise nothing happens |
 | Entities that were spawned or removed | the spawned ones go, the removed ones come back with their whole data, each once | those the server refuses, such as monsters in a peaceful world, stay kept |
@@ -580,7 +583,7 @@ Because not every client shows resources, everything important can also be had t
 | `players.set` | game mode, health, hunger, experience, effects | c | yes | S3 |
 | `players.inventory` | shows inventory, armour, ender chest, also offline | r | yes | S3 |
 | `players.items` | gives, takes, moves items; old state kept | c | yes | S3 |
-| `players.spawn_point` | shows and sets it | c | yes | S5 |
+| `players.spawn-point` | shows and sets where a player comes back to life | c | G24 | S5 |
 
 ### 12.4 Chat
 
@@ -588,7 +591,7 @@ Because not every client shows resources, everything important can also be had t
 |---|---|---|---|---|
 | `chat.read` | what was said since …; kept in memory only while a key may read it, at most the last 2,000 lines. Private messages (`/msg` and the like, a message that more than one player and more than a tenth of them do not get) are kept only while a key has the right for them. Messages of commands of other plugins with other names are not known | r | yes | S2 |
 | `chat.say` | says something, clearly as the agent | c | yes | S2 |
-| `chat.delete` | takes back a message | c | yes | S5 |
+| `chat.delete` | takes back a message | c | G25; only messages that players have signed | S5 |
 
 ### 12.5 Rights of players
 
@@ -614,7 +617,7 @@ Because not every client shows resources, everything important can also be had t
 | `world.block` | one block with its data: properties, biome, texts, items and what is in those, what a spawner makes | r | yes | S4 |
 | `world.put-block` | puts one block, or a sign with text; what was there comes back with all it held, unless somebody has built there since. Not blocks that run commands or place others. A function of its own, since a right and a class belong to a function: whoever may look must not build. While SoulGuard or SoulPlots runs a person is asked, until these can say whose a place is | c | yes | S4 |
 | `entities.list` | how many of each kind, and each with its place and name; by kind, area, name. Without players | r | yes | S2 |
-| `entities.get`, `entities.change` | values of one; name, position, attributes | r, c | yes | S5 |
+| `entities.get`, `entities.change` | everything about one: health, owner, effects, what it wears and carries with what is written on it, changed attributes. Changes name, place (only where the world is loaded), health, attributes, and whether it acts, glows, makes sounds or can be hurt. Not players, and not the place of what a player rides | r, c | yes | S5 |
 | `entities.spawn`, `entities.remove` | spawns up to 20 of a kind, not where 200 are already; a person is asked about those that destroy blocks, and those that run commands or need more than a kind are refused. Removes by kind around a place, or single ones by id; named and tamed ones are spared unless asked for. Both can be undone, removed ones come back with all they carried | c, d | yes | S4 |
 
 ### 12.7 Building and our plugins
@@ -633,10 +636,11 @@ Each of these comes from the plugin itself, through the interface of section 16.
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `scoreboard.read`, `scoreboard.change` | objectives, scores, teams | r, c | yes | S5 |
-| `bossbars.*`, `advancements.*` | show, set, grant | r, c | yes | S5 |
+| `scoreboard.read`, `scoreboard.change` | objectives with their slots, scores with the highest first, teams with their members. One function changes all of it, with a word for what to do: set or reset scores of up to 100 names, make, change or remove an objective or a team, join or leave a team. A name no player has is a line of its own; the answer names those, since it can be a slip | r, c | yes | S5 |
+| `bossbars.list`, `bossbars.set` | the bars commands and plugins have made, not those of a wither or dragon. Text, value, color, parts, and who sees it. Whoever joins later does not see it, as with `/bossbar` | r, c | yes | S5 |
+| `advancements.list`, `advancements.grant` | what a player in the game has, has begun and lacks, with a part of the id to search for. Gives or takes one; the game may tell everybody in the chat. Those of the game are named by their ids only: the server does not give their titles to plugins (G19) | r, c | yes | S5 |
 | `game.lookup` | names and properties of blocks, items, entities, biomes, enchantments of this version with their tags; how an item is made; which enchantments fit on it. With what data packs and plugins have added. Names in other languages are missing: the server does not give them to plugins | r | yes, except languages | S2 |
-| `datapacks.list` | with state | r | yes | S5 |
+| `datapacks.list` | those that are on in the order they count, and those that lie in the folder and are off | r | yes | S5 |
 | `datapacks.write`, `datapacks.switch` | writes files of a pack, checks them, switches it on | d | writing yes, switching (a) | S6 |
 
 ### 12.9 Operation

@@ -9,7 +9,12 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `world.search` finds blocks, chests and other blocks that hold something, and texts on signs, in names and books, up to 256 blocks around a place. `world.block` tells everything about one block. What players have written is marked as theirs.
 - `world.put-block` puts a single block or a sign with text. `undo.run` brings back what was there, with all it held. Blocks that run commands are refused. While SoulGuard or SoulPlots runs, a person is asked.
 - `entities.spawn` and `entities.remove`: a person is asked before something is removed or something is spawned that destroys blocks. Those with a name and tame animals stay unless the agent asks for them, and all can be taken back.
-- Keys with the levels `look`, `build` and `operate` get the new functions by themselves; `/soulmcp key deny` takes one away.
+- `scoreboard.read` and `scoreboard.change`: scores, objectives in the sidebar, and teams with color and prefix. A removed objective comes back with all its scores.
+- `bossbars.list` and `bossbars.set`: a bar at the top of the screen, for everybody in the game or for some.
+- `advancements.list` and `advancements.grant`: what a player has and what is missing, and giving or taking one.
+- `entities.get` tells everything about one animal or other entity, and `entities.change` names, moves or heals it, makes it stand still or glow, or changes its size and speed.
+- `datapacks.list`: the data packs, whether they are on, and in which order they count.
+- Keys with the levels `look`, `moderate`, `build` and `operate` get the new functions by themselves; `/soulmcp key deny` takes one away.
 
 ## 0.1.0
 

@@ -3,9 +3,12 @@
 //!
 //! A new function is a file with an [`Own`], and its name in the group.
 
+mod advancements;
 mod backups;
+mod bossbars;
 pub mod chat;
 mod config;
+mod datapacks;
 mod entities;
 mod files;
 #[cfg(test)]
@@ -21,6 +24,7 @@ pub mod operator;
 mod places;
 mod players;
 pub mod plugins;
+mod scoreboard;
 pub mod server;
 mod strangers;
 mod tick;
@@ -116,8 +120,11 @@ impl Entry {
 
 const ALL: &[&[Entry]] = &[
     me::GROUP,
+    advancements::GROUP,
     backups::GROUP,
+    bossbars::GROUP,
     config::GROUP,
+    datapacks::GROUP,
     entities::GROUP,
     files::GROUP,
     game::GROUP,
@@ -126,6 +133,7 @@ const ALL: &[&[Entry]] = &[
     log::GROUP,
     players::GROUP,
     plugins::GROUP,
+    scoreboard::GROUP,
     server::GROUP,
     undo::GROUP,
     world::GROUP,

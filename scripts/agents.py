@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SoulMCP as agents see it, on a real server: both forms of the protocol, rights that change, the
 lockout, the emergency stop, what the functions say of a small world, what they
-find, put and remove there, what they do to the server
+find, put and remove there, what they show players on the scoreboard and in boss bars, what they do to the server
 and to its files, settings and plugins, also if it is killed meanwhile,
 a world that is deleted and brought back, also by a server that is killed meanwhile, what they do
 with players and hear in the chat, and an encrypted connection whose certificate is renewed. That the
@@ -10,7 +10,7 @@ that is broken off does not disturb the next one.
 
 usage: agents.py [trial]...
 
-Without a word all of them, side by side: connection, looks, seeks, builds, paused, operates, files,
+Without a word all of them, side by side: connection, looks, seeks, builds, shows, paused, operates, files,
 backs_up, deletes, room, killed, sets, players, chat, encrypted (needs openssl), remote, in_program, leftover.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
@@ -441,6 +441,174 @@ def builds(name):
     gone = agrees("two of them by id", "entities_remove", "Remove 2 cow", ids=ids)
     back("those two", gone)
     count("all twelve", {"cow": 12}, kind="cow")
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
+def shows(name):
+    """An agent keeps the scoreboard and boss bars, gives advancements and changes one animal, and all of it is taken back."""
+    server = Place()
+    pack = TARGET / "server" / f"{name}-packs"
+    for folder in ("on", "off"):
+        (pack / folder).mkdir(parents=True, exist_ok=True)
+        (pack / folder / "pack.mcmeta").write_text('{"pack": {"min_format": 94, "max_format": 200, "description": "x"}}')
+    server.begin(name, {"world/datapacks": [pack / "off"]}, "[confirm]\nplayers = 2\n[limits]\ncalls-in-a-row = 200\nquestions-a-minute = 0\n")  # fmt: skip
+    program, check, expect = tester.build(), server.check, server.expect
+    agent = server.agent("herald", "operate")
+    ann, ben, cem = (tester.Player(program, server, one) for one in ("Ann", "Ben", "Cem"))
+    check("they are here", all(one.hears("at") for one in (ann, ben, cem)), [one.heard for one in (ann, ben, cem)])
+    expect("loaded", "forceload add 0 0 31 31", "force loaded")
+
+    def call(what, function, is_right=lambda told: True, /, **given):
+        well, told = agent.call(function, **given)
+        check(what, well and is_right(told), str(told)[:1500])
+        return told if well else {}
+
+    def wrong(what, function, why, /, **given):
+        well, told = agent.call(function, **given)
+        check(f"wrong: {what}", not well and why in told, told)
+
+    def back(what, answer):
+        return call(f"{what}: taken back", "undo_run", lambda told: "note" not in told, number=answer.get("undo", 0))
+
+    def board(what, is_right, **given):
+        call(what, "scoreboard_read", is_right, **given)
+
+    def change(what, action, **given):
+        return call(what, "scoreboard_change", action=action, **given)
+
+    def scores(told):
+        return [(one.get("player") or one["line"]["text"], one["score"]) for one in told["scores"]]
+
+    def goals(told):
+        return {one["name"]: one["slots"] for one in told["objectives"]}
+
+    board("an empty scoreboard", lambda told: told["objectives"] == told["teams"] == [])
+    change("an objective", "set-objective", objective="kills", display="Kills today", slot="sidebar")
+    board("in the sidebar", lambda told: goals(told) == {"kills": ["sidebar"]} and told["objectives"][0]["display"]["text"] == "Kills today"
+          and told["objectives"][0]["criterion"] == "dummy")  # fmt: skip
+    expect("the game has it", "scoreboard objectives list", "Kills today")
+    call("scores", "scoreboard_change", lambda told: told["no-players"] == ["Total"], action="set-score", objective="kills",
+         players=["ann", "Total"], score=7)  # fmt: skip
+    first = change("another one", "set-score", objective="kills", players=["Ben"], score=9)
+    board("the highest first", lambda told: scores(told) == [("Ben", 9), ("Ann", 7), ("Total", 7)] and told["total"] == 3, objective="kills")
+    again = change("it changes", "set-score", objective="kills", players=["Ben"], score=-2)
+    back("the change", again)
+    board("as before", lambda told: scores(told)[0] == ("Ben", 9), objective="kills")
+    back("the first score", first)
+    board("without him", lambda told: scores(told) == [("Ann", 7), ("Total", 7)], objective="kills")
+    expect("a line of a plugin", "scoreboard players display numberformat Total kills fixed many", "")
+    gone = change("away with it", "remove-objective", objective="kills")
+    board("nothing is there", lambda told: goals(told) == {})
+    twice = back("the objective", gone)
+    board("it is where it was", lambda told: goals(told) == {"kills": ["sidebar"]})
+    board("with its scores", lambda told: scores(told) == [("Ann", 7), ("Total", 7)], objective="kills")
+    gone = back("taking back", twice)
+    board("gone again", lambda told: goals(told) == {})
+    change("a new one of this name", "set-objective", objective="kills")
+    wrong("over the new one", "undo_run", "There is a new kills", number=gone.get("undo", 0))
+    change("a second one", "set-objective", objective="deaths", criterion="deathCount", slot="list")
+    other = change("another in its place", "set-objective", objective="kills", slot="list")
+    board("only one there", lambda told: goals(told) == {"kills": ["list"], "deaths": []})
+    back("the place", other)
+    board("both as before", lambda told: goals(told) == {"kills": [], "deaths": ["list"]})
+    wrong("no score", "scoreboard_change", "needs score", action="set-score", objective="kills", players=["Ann"])
+    wrong("a field too many", "scoreboard_change", "set-score has no team", action="set-score", team="red")
+    wrong("no such objective", "scoreboard_change", "There is no objective", action="set-score", objective="x", players=["Ann"], score=1)
+    wrong("everybody", "scoreboard_change", "one word", action="set-score", objective="kills", players=["@a"], score=1)
+    wrong("another criterion", "scoreboard_change", "cannot change", action="set-objective", objective="kills", criterion="health")
+    wrong("no such criterion", "scoreboard_change", "unknown criterion", action="set-objective", objective="x", criterion="luck")
+
+    red = change("a team", "set-team", team="red", color="dark red", prefix="[Red] ", **{"friendly-fire": False})
+    joined = change("two in it", "join-team", team="red", players=["Ann", "Ben"])
+    board("the team", lambda told: told["members"] == ["Ann", "Ben"] and told["teams"][0]["color"] == "dark_red"
+          and told["teams"][0]["prefix"]["text"] == "[Red]" and not told["teams"][0]["friendly-fire"], team="red")  # fmt: skip
+    expect("with its blank", "team list", "")
+    board("of a player", lambda told: told["teams"][0]["name"] == "red", player="ann")
+    change("a blue one", "set-team", team="blue")
+    moved = change("she changes sides", "join-team", team="blue", players=["Ann"])
+    back("the change of sides", moved)
+    board("in the old one", lambda told: sorted(told["members"]) == ["Ann", "Ben"], team="red")
+    gone = change("without the team", "remove-team", team="red")
+    back("the team", gone)
+    board("all of it", lambda told: sorted(told["members"]) == ["Ann", "Ben"] and told["teams"][0]["color"] == "dark_red", team="red")
+    back("joining", joined)
+    board("nobody", lambda told: told["members"] == [], team="red")
+    back("making it", red)
+    board("only blue", lambda told: [one["name"] for one in told["teams"]] == ["blue"])
+    call("three at once: a person is asked", "scoreboard_change", lambda told: "Ann, Ben, Cem in the team blue" in told["what"],
+         action="join-team", team="blue", players=["Ann", "Ben", "Cem"])  # fmt: skip
+
+    wrong("no text", "bossbars_set", "needs text", id="event")
+    bar = call("a bar for all", "bossbars_set", lambda told: told["id"] == "soulmcp:event" and told["shown-to"] == 3,
+               id="event", text="The event begins", value=30, color="red", parts=10)  # fmt: skip
+    expect("the game has it", "bossbar get soulmcp:event players", "Ann")
+    less = call("for one", "bossbars_set", lambda told: told["shown-to"] == 1 and told["not-online"] == ["Dan"], id="event",
+                value=40, players=["Ben", "Dan"])  # fmt: skip
+    call("the bar", "bossbars_list", lambda told: [(one["text"]["text"], one["value"], one["max"], one["color"], one["parts"], one["players"])
+         for one in told["bars"]] == [("The event begins", 40, 100, "red", 10, ["Ben"])])  # fmt: skip
+    back("for one", less)
+    call("for all again", "bossbars_list", lambda told: told["bars"][0]["shown-to"] == 3 and told["bars"][0]["value"] == 30)
+    gone = call("away", "bossbars_set", lambda told: not told["exists"], id="event", remove=True)
+    back("the bar", gone)
+    call("there again", "bossbars_list", lambda told: told["bars"][0]["shown-to"] == 3 and told["bars"][0]["color"] == "red")
+    back("making it", bar)
+    call("no bar", "bossbars_list", lambda told: told["bars"] == [] and told["total"] == 0)
+    wrong("too full", "bossbars_set", "0 to 100", id="event", text="x", value=101)
+    wrong("not here", "bossbars_set", "not in the game", id="event", text="x", players=["Dan"])
+
+    call("all advancements", "advancements_list", lambda told: told["of"] > 100 and told["left-out"] > 0 and "done" not in told)
+    given = call("one for her", "advancements_grant", lambda told: told["done"] and told["advancement"] == "minecraft:story/mine_stone",
+                 player="Ann", advancement="story/mine_stone")  # fmt: skip
+    call("she has it", "advancements_list", lambda told: [one["id"] for one in told["advancements"]] == ["story/mine_stone"]
+         and told["done"] == 1, player="Ann", only="done")  # fmt: skip
+    wrong("twice", "advancements_grant", "already", player="Ann", advancement="story/mine_stone")
+    expect("a part of one", "advancement grant Ann only adventure/kill_all_mobs minecraft:zombie", "")
+    part = call("the rest", "advancements_grant", lambda told: told["done"], player="Ann", advancement="adventure/kill_all_mobs")
+    back("the rest", part)
+    call("the part stays", "advancements_list", lambda told: told["advancements"][0].get("progress", "").startswith("1/"),
+         player="Ann", search="kill_all_mobs")  # fmt: skip
+    back("the first", given)
+    call("nothing", "advancements_list", lambda told: told["done"] == 0 and told["advancements"] == [], player="Ann", only="done")
+    wrong("no such one", "advancements_grant", "There is no advancement", player="Ann", advancement="fly")
+    wrong("who is not here", "advancements_list", "not in the game", player="Dan")
+
+    call("data packs", "datapacks_list", lambda told: told["packs"][0]["name"] == "vanilla" and told["packs"][0]["on"]
+         and "file/off" in [one["name"] for one in told["packs"]])  # fmt: skip
+    expect("switched off", 'datapack disable "file/off"', "")
+    call("it is off", "datapacks_list", lambda told: {"name": "file/off", "on": False} in told["packs"])
+
+    expect("a wolf", "summon wolf 8 -60 8 {NoAI:1b,Health:5f,Owner:[I;1,2,3,4],CustomName:'Rex',"
+           "equipment:{body:{id:wolf_armor,components:{custom_name:'Obey'}}},active_effects:[{id:speed,amplifier:1b,duration:400}]}", "Summoned")  # fmt: skip
+    wolf = agent.call("entities_list", kind="wolf")[1]["entities"][0]["id"]
+    call("the wolf", "entities_get", lambda told: told["kind"] == "wolf" and told["health"] == 5 and told["name"]["text"] == "Rex"
+         and {"tame", "no-ai"} <= set(told["is"]) and told["wears"]["body"]["item"] == "wolf_armor"
+         and [one["text"] for one in told["texts"]] == ["Obey"] and told["effects"][0]["name"] == "speed", id=wolf)  # fmt: skip
+    other = call("it changes", "entities_change", lambda told: told["kind"] == "wolf", id=wolf, name="Bello", health=30, position=[20, -60, 20],
+                 ai=False, glowing=True, attributes={"max_health": 30, "scale": 2})  # fmt: skip
+    call("so it is", "entities_get", lambda told: told["name"]["text"] == "Bello" and told["health"] == 30 and told["position"] == [20, -60, 20]
+         and "glowing" in told["is"] and told["attributes"]["scale"] == 2, id=wolf)  # fmt: skip
+    back("the change", other)
+    call("as it was", "entities_get", lambda told: told["name"]["text"] == "Rex" and told["health"] == 5 and told["position"] == [8, -60, 8]
+         and "glowing" not in told["is"] and told["attributes"].get("scale", 1) == 1, id=wolf)  # fmt: skip
+    nameless = call("without a name", "entities_change", id=wolf, name="")
+    call("it has none", "entities_get", lambda told: "name" not in told, id=wolf)
+    back("the name", nameless)
+    call("it has one", "entities_get", lambda told: told["name"]["text"] == "Rex", id=wolf)
+    wrong("too healthy", "entities_change", "max_health", id=wolf, health=500)
+    wrong("nowhere", "entities_change", "not loaded", id=wolf, position=[5000, 0, 5000])
+    wrong("too large", "entities_change", "scale goes from", id=wolf, attributes={"scale": 99})
+    wrong("nothing", "entities_change", "Say what", id=wolf)
+    expect("a boat", "summon oak_boat 12 -60 8", "Summoned")
+    boat = agent.call("entities_list", kind="oak_boat")[1]["entities"][0]["id"]
+    wrong("a boat without health", "entities_change", "has no health", id=boat, health=3)
+    person = agent.call("players_get", player="Ann")[1]
+    wrong("a player", "entities_change", "player", id=person.get("id", person.get("uuid", "")), silent=True)
+    expect("without the wolf", "kill @e[type=wolf]", "Killed")
+    check("it is gone", until(5, lambda: "There is no entity" in str(agent.call("entities_get", id=wolf)[1])), "it is there")
+    for one in (ann, ben, cem):
+        one.leave()
     server.stop()
     check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
     return server
@@ -1577,7 +1745,7 @@ def files(name):
     return server
 
 
-TRIALS = {"connection": test, "looks": looks, "seeks": seeks, "builds": builds, "paused": paused, "operates": operates,
+TRIALS = {"connection": test, "looks": looks, "seeks": seeks, "builds": builds, "shows": shows, "paused": paused, "operates": operates,
           "files": files, "backs_up": backs_up, "deletes": deletes, "room": room,
           "killed": killed, "sets": sets, "players": players, "chat": chat, "encrypted": encrypted, "remote": remote,
           "in_program": in_program,

@@ -17,6 +17,7 @@ invented = []
 
 [dependencies]
 soulkit = { workspace = true, features = ["commands", "config"] }
+serde.workspace = true
 serde_json.workspace = true
 soulkit-api.workspace = true
 soulkit-server.workspace = true

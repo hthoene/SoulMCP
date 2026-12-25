@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use super::Entry;
 
 pub use area::Area;
+pub use block::{Stack, stack};
 pub use put_block::{State, seen, swap};
 
 pub const GROUP: &[Entry] = &[
