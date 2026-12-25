@@ -32,6 +32,7 @@ pub mod journal;
 pub mod key;
 pub mod keys;
 pub mod level;
+pub mod lock;
 pub mod net;
 pub mod node;
 pub mod players;

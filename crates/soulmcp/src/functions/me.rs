@@ -4,6 +4,7 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulmcp_core::gate::Call;
 use soulmcp_core::key::Confirm;
+use soulmcp_core::lock::Lock;
 use soulmcp_core::told::Stop;
 
 use super::{Entry, Own, Reply};
@@ -41,6 +42,8 @@ record! {
         worlds: Option<Vec<String>>,
         /// Whether it sees private data such as addresses of players.
         sees_private: bool,
+        /// Whether it sees passwords and other secrets as they are.
+        sees_secrets: bool,
         /// What it may use; 0 means no limit.
         limits: Limits,
     }
@@ -63,7 +66,7 @@ impl Own for Me {
         for function in view.functions() {
             *functions.entry(function.group().to_owned()).or_default() += 1;
         }
-        let asks = match key.confirm {
+        let asks = match key.asks() {
             Confirm::Danger => "what is dangerous",
             Confirm::All => "each change",
             Confirm::AfterForeignText => {
@@ -71,7 +74,7 @@ impl Own for Me {
             }
             Confirm::Never => "nothing",
         };
-        let (own, all) = (key.limits, &call.settings().limits);
+        let (own, all) = (key.limits(), &call.settings().limits);
         let limits = Limits {
             calls_a_minute: own.calls_a_minute.unwrap_or(all.calls_a_minute),
             calls_at_once: own.calls_at_once.unwrap_or(all.calls_at_once),
@@ -86,6 +89,7 @@ impl Own for Me {
             asks: asks.to_owned(),
             worlds: key.worlds.clone(),
             sees_private: view.rights.sees_private(),
+            sees_secrets: view.is_lifted(Lock::Secrets),
             limits,
         };
         Ok(answer.into())

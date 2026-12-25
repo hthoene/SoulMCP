@@ -124,7 +124,7 @@ Gives a key another level. What it is allowed or denied besides stays.
 
 ### `/soulmcp key limit <key> <what> <most>`
 
-Gives a key a limit of its own; 0 means none.
+Gives a key a limit of its own; 0 means none. If its limits were lifted, all of them count again.
 
 - `key` – the name of a key
 - `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions, questions-a-minute, log-mb-a-day
@@ -137,6 +137,14 @@ Lists all keys with their levels.
 
 - `-p` – Another page (a whole number from 1 to 100000)
 - Permission: `soulmcp.key.list`
+
+### `/soulmcp key lock <key> <lock>`
+
+Puts locks of a key back in force, one or all.
+
+- `key` – the name of a key
+- `lock` – a lock: questions, secrets, private, limits, or all
+- Permission: `soulmcp.key.lock`
 
 ### `/soulmcp key pause <key>`
 
@@ -183,6 +191,14 @@ Shows what a key may do.
 - `key` – the name of a key
 - Permission: `soulmcp.key.rights`
 
+### `/soulmcp key unlock <key> <lock>`
+
+Lifts locks of a key, one or all, and says what that means. Only the console can.
+
+- `key` – the name of a key
+- `lock` – a lock: questions, secrets, private, limits, or all
+- Permission: `soulmcp.key.unlock`
+
 ### `/soulmcp key view <key> <list>`
 
 Chooses whether an agent gets the whole list of its functions or searches in it.
@@ -206,7 +222,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `jobs.cancel` | change | Cancels a job of yours: stops work that still runs after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
 | `jobs.list` | read | Your jobs: what still runs, such as a backup, and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
 | `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it, or how far it is. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
-| `log.read` | read | What the server and its plugins have written into the log today, the newest first: errors, warnings, commands. For what is wrong ask for the level warning. The same line many times is told once with its number. Passwords are hidden, and so are addresses and what may be private unless your key sees that. Who came and went stands at the end of the first page then, without since and until. The chat is in it only if your key may read it. |  | yes | yes | yes | yes | yes |
+| `log.read` | read | What the server and its plugins have written into the log today, the newest first: errors, warnings, commands. For what is wrong ask for the level warning. The same line many times is told once with its number. Passwords, addresses and what may be private are hidden unless your key sees them. Who came and went stands at the end of the first page then, without since and until. The chat is in it only if your key may read it. |  | yes | yes | yes | yes | yes |
 | `me` | read | What your key may do here, and what a person has to agree to first. | yes | yes | yes | yes | yes | yes |
 | `players.ban` | change | Bans players, such as griefers, or addresses: they are sent away and cannot come back until players.unban. There are no bans with an end. A person has to agree if it is many players, an operator or an address. |  |  | yes |  | yes | yes |
 | `players.bans` | read | Who is banned, players and addresses: since when, by whom and why. Addresses are numbers unless your key sees private data. |  | yes | yes | yes | yes | yes |
@@ -252,12 +268,14 @@ those they have themself.
 | `soulmcp.key.level` | operators | `/soulmcp key level` |
 | `soulmcp.key.limit` | operators | `/soulmcp key limit` |
 | `soulmcp.key.list` | operators | `/soulmcp key list` |
+| `soulmcp.key.lock` | operators | `/soulmcp key lock` |
 | `soulmcp.key.pause` | operators | `/soulmcp key pause` |
 | `soulmcp.key.remove` | operators | `/soulmcp key remove` |
 | `soulmcp.key.renew` | operators | `/soulmcp key renew` |
 | `soulmcp.key.reset` | operators | `/soulmcp key reset` |
 | `soulmcp.key.resume` | operators | `/soulmcp key resume` |
 | `soulmcp.key.rights` | operators | `/soulmcp test`, `/soulmcp key rights` |
+| `soulmcp.key.unlock` | operators | `/soulmcp key unlock` |
 | `soulmcp.key.view` | operators | `/soulmcp key view` |
 | `soulmcp.log` | operators | `/soulmcp log` |
 | `soulmcp.reload` | operators | `/soulmcp reload` |
@@ -315,7 +333,7 @@ Questions to a person before an agent does something.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `default` | `"danger"` | What new keys ask for: "danger", "all" (changes too), "after-foreign-text" (changes too, for half an hour after the agent has read text of strangers). Only the console can switch the questions off, for a single key: /soulmcp key confirm. |
+| `default` | `"danger"` | What new keys ask for: "danger", "all" (changes too), "after-foreign-text" (changes too, for half an hour after the agent has read text of strangers). Only the console can switch the questions off, for a single key: /soulmcp key unlock. |
 | `wait-minutes` | `10` | Minutes until a question without an answer means no. |
 | `always-minutes` | `60` | Minutes for which "always" agrees to the same function for the same key. |
 | `players` | `5` | Players an agent may kick, ban, let in, move or put on the whitelist without a question, in one call or in several within players-minutes. 0 asks for each. |
@@ -323,7 +341,7 @@ Questions to a person before an agent does something.
 
 ### `[limits]`
 
-Limits for each key that has none of its own (/soulmcp key limit). 0 means no limit.
+Limits for each key that has none of its own (/soulmcp key limit). 0 means no limit. /soulmcp key unlock lifts those of a single key, except the ones for the ticks and wrong keys.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -366,7 +384,7 @@ What players say and do. You answer for what leaves the server through an agent.
 |---|---|---|
 | `chat-lines` | `2000` | Lines of the chat that are kept for chat.read, in memory only, and only while there is a key that may read them. 0 keeps none. |
 | `shown-commands` | `[]` | Commands of your plugins whose words log.read may show to every agent: ["home", "warp"]. The harmless commands of the game are known. Of all others only the name is shown, since what follows can be a message to somebody; soulmcp.see.private shows that, too. |
-| `login-commands` | `[]` | Commands of your plugins whose words are passwords, which log.read never shows: ["unlock"]. Those of the usual plugins are known, such as /login and /register. |
+| `login-commands` | `[]` | Commands of your plugins whose words are passwords: ["unlock"]. log.read shows them to no agent, except with /soulmcp key unlock. Those of the usual plugins are known, such as /login and /register. |
 
 ### `[undo]`
 

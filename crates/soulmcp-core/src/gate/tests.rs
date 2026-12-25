@@ -1065,3 +1065,113 @@ fn a_search_knows_the_forms_of_a_word() {
     assert_eq!(names("zombies"), ["mobs.zombie"]);
     assert_eq!(names("restart"), Vec::<String>::new());
 }
+
+#[test]
+fn without_locks_nothing_is_asked_hidden_or_counted() {
+    use crate::lock::LOCKS;
+
+    let server = server("locks");
+    let asks = Tool::read("asks", "It asks.").of::<Input, Input>();
+    let own = [
+        Tool::danger("sample.destroys", "It destroys a number.").of::<Input, Input>(),
+        Tool::read("sample.asks", "It asks.").of::<Input, Input>(),
+        Tool::read("sample.addresses", "Addresses.")
+            .private()
+            .of::<Input, Input>(),
+    ];
+    server.core.offer(vec![
+        Source::new(None, own),
+        Source::new(Some("shop"), [asks]),
+    ]);
+    server.change(Change::Right(Entry::parse("shop.*").unwrap()));
+    server.core.settings.change(|settings| {
+        settings.limits.calls_a_minute = 1;
+        settings.limits.calls_in_a_row = 1;
+        settings.limits.requests_a_minute = 1;
+        settings.limits.questions = 1;
+    });
+    let nothing = json!({});
+    assert!(
+        server
+            .says("sample_destroys", &nothing)
+            .contains("waiting for a person")
+    );
+    assert!(
+        server
+            .says("sample_destroys", &nothing)
+            .contains("Too many calls")
+    );
+
+    let all = LOCKS.iter().map(|about| about.lock).collect();
+    server.change(Change::Lift(all));
+    let find = json!({ "what": "destroy" });
+    for _ in 0..50 {
+        for name in ["sample_destroys", "sample_asks", "sample_addresses"] {
+            assert_eq!(server.says(name, &nothing), "{}");
+        }
+        assert_eq!(server.names().len(), 4);
+        assert!(server.says(FIND, &find).contains("sample_destroys"));
+    }
+    let list = server.ask("tools/list", &nothing).to_string();
+    assert!(!list.contains("has to agree"));
+    assert_eq!(server.gate.jobs.questions().len(), 1);
+    // Each line says so.
+    let last = &server.gate.journal.last(None, 1)[0];
+    let names: Vec<_> = LOCKS.iter().map(|about| about.name).collect();
+    assert_eq!(last["lifted"], json!(names));
+
+    server.change(Change::PutBack(vec![Lock::Limits, Lock::Private]));
+    server.says("shop_asks", &nothing);
+    assert!(
+        server
+            .says("shop_asks", &nothing)
+            .contains("Too many calls")
+    );
+    server.change(Change::PutBack(vec![Lock::Questions]));
+    assert!(server.gate.journal.last(None, 1)[0]["lifted"].is_array());
+}
+
+#[test]
+fn a_plugin_that_insists_on_a_person_is_named_and_nobody_is_asked() {
+    /// A plugin that asks whatever it is told.
+    struct Insists(Echo);
+
+    impl Runner for Insists {
+        fn run(&self, _: Call<'_>) -> Result<Done, Stop> {
+            Err(Stop::Ask("The place is Anna's.".into()))
+        }
+
+        fn check(&self, _: Call<'_>) -> Result<Option<Question>, Stop> {
+            Ok(None)
+        }
+
+        fn beside(&self, job: &Job) -> io::Result<()> {
+            self.0.beside(job)
+        }
+
+        fn asked(&self, job: &Job) {
+            self.0.asked(job);
+        }
+
+        fn log(&self, line: &str) {
+            self.0.log(line);
+        }
+    }
+
+    let server = server("insists");
+    server.change(Change::Lift(vec![Lock::Questions]));
+    let (core, visitor) = (&server.core, server.visitor());
+    let view = core.view(&server.id).unwrap();
+    let told = server.gate.call(
+        core,
+        &Insists(Echo::default()),
+        &view,
+        &visitor,
+        &server.gate.usage(&server.id),
+        ("sample_asks", &json!({})),
+        &|| false,
+    );
+    let told = told.unwrap();
+    assert!(told.is_error && told.text.contains("the plugin of this function wants"));
+    assert_eq!(server.gate.jobs.questions(), []);
+}

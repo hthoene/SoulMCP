@@ -1,5 +1,5 @@
-//! Keeps out of a text what no agent, or not every one, may read: passwords and other secrets for
-//! all, addresses and private messages without the right `soulmcp.see.private`.
+//! Keeps out of a text what not every agent may read: passwords and other secrets, addresses and
+//! private messages. Each has a [lock](crate::lock) that the owner of the server can lift.
 //!
 //! It recognises names and forms, it does not understand texts. A password in the middle of a
 //! sentence stays.
@@ -111,12 +111,13 @@ pub fn line(text: &str, most: usize) -> String {
 #[derive(Clone, Debug, Default)]
 pub struct Hide {
     sees_private: bool,
+    shows_secrets: bool,
     commands: Commands,
     addresses: Vec<IpAddr>,
 }
 
 impl Hide {
-    /// For a key that sees private data or not. Secrets are hidden in any case.
+    /// For a key that sees private data or not. Secrets are hidden.
     pub fn new(sees_private: bool) -> Self {
         Self {
             sees_private,
@@ -124,11 +125,20 @@ impl Hide {
         }
     }
 
+    /// Shows secrets, too, if somebody wants that.
+    #[must_use]
+    pub fn with_secrets(mut self, shows_secrets: bool) -> Self {
+        self.shows_secrets = shows_secrets;
+        self.commands.shows_logins = shows_secrets;
+        self
+    }
+
     /// Knows more commands than the usual ones: harmless ones, whose words everybody may see, and
-    /// some for passwords, whose words nobody sees.
+    /// some for passwords, whose words are secrets.
     #[must_use]
     pub fn with_commands(mut self, shown: &[String], logins: &[String]) -> Self {
         self.commands = Commands::new(shown, logins);
+        self.commands.shows_logins = self.shows_secrets;
         self
     }
 
@@ -138,7 +148,10 @@ impl Hide {
             .split('\n')
             .map(|line| self.line(line))
             .collect();
-        let text = words(&values(&lines.join("\n")));
+        let mut text = lines.join("\n");
+        if !self.shows_secrets {
+            text = words(&values(&text));
+        }
         if self.sees_private {
             text
         } else {
@@ -404,6 +417,24 @@ mod tests {
             let shown = Hide::new(true).text(&text);
             assert!(!shown.contains("a1a1") && shown.contains(HIDDEN), "{shown}");
         }
+    }
+
+    #[test]
+    fn secrets_are_shown_only_when_that_lock_is_lifted() {
+        let mut hide = Hide::new(false).with_secrets(true);
+        hide = hide.with_commands(&[], &["unlock".to_owned()]);
+        for shown in [
+            "db-password=abc mysql://root:pw@db.local/x bearer a1a1a1a1",
+            "Steve issued server command: /login hunter2",
+            "Steve issued server command: /unlock hunter2",
+        ] {
+            assert_eq!(hide.text(shown), shown);
+        }
+        let private = "Steve issued server command: /msg Alex hello from 198.51.100.7";
+        assert_eq!(
+            hide.text(private),
+            "Steve issued server command: /msg <hidden>"
+        );
     }
 
     #[test]

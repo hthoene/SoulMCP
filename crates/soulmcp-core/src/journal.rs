@@ -64,6 +64,8 @@ pub enum What {
     Agreed,
     /// A person has said no, or nobody has answered.
     Declined,
+    /// A person has changed what the key may do.
+    Changed,
 }
 
 /// A line of the log.
@@ -101,6 +103,9 @@ pub struct Line<'a> {
     /// Why it was refused or has failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<&'a str>,
+    /// The locks that are lifted for the key. The gate fills it in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lifted: Vec<&'static str>,
 }
 
 /// An input as people and the log see it: without secrets, and never longer than a line should be.
@@ -511,6 +516,7 @@ mod tests {
             person: None,
             ms: None,
             why: None,
+            lifted: Vec::new(),
         }
     }
 

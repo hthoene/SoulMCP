@@ -873,6 +873,11 @@ def chat(name):
     check("never shows a password", lines_of_log and "secret-five" not in str(lines_of_log), lines_of_log)
     came = [line for line in lines_of_log if "logged in" in line["text"]]
     check("shows the time", came and all(len(line["time"]) == 20 for line in came), came)
+    expect("the lock of secrets", "soulmcp key unlock reader secrets", "The lock secrets is lifted for reader")
+    check("shows a password once it is lifted", logged(lambda text: "/auth secret-five" in text), "it does not")
+    expect("it is put back", "soulmcp key lock reader all", "In force again for reader")
+    text = str(logged(lambda text: "/auth <hidden>" in text))
+    check("hides everything again", "/party <hidden>" in text and "secret-five" not in text, text)
     expect("it goes", "soulmcp key remove reader", "")
 
     expect("nobody may read it", "soulmcp key deny ear chat.read", "")

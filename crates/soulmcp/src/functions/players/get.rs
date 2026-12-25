@@ -7,7 +7,6 @@ use soulkit_server::sdk::abi::entities::prop;
 use soulkit_server::sdk::nbt::{Compound, Nbt};
 use soulkit_server::sdk::{BlockPos, ErrorCode, OfflinePlayer, Player, Vec3, World};
 use soulmcp_core::gate::Call;
-use soulmcp_core::hide::Hide;
 use soulmcp_core::players::{Banned, Statistics};
 use soulmcp_core::time;
 use soulmcp_core::told::Stop;
@@ -188,7 +187,7 @@ impl Own for Get {
         // A world the key may not touch does not exist for it.
         let world = state.world.and_then(|id| find(call, Some(&id)).ok());
         let is_listed = |id: &soulkit_server::sdk::Uuid| id.to_u128() == who.id.to_u128();
-        let mut hide = Hide::new(call.view.rights.sees_private());
+        let mut hide = call.view.hide();
         let ban = access::bans()?
             .into_iter()
             .find(|ban| matches!(&ban.who, Banned::Player { id, .. } if *id == who.id.to_u128()));

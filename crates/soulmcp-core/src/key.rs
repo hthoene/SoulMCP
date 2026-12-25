@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
+use crate::lock::Lock;
 use crate::net::Net;
 use crate::node::Entry;
 use crate::settings::Settings;
@@ -67,6 +68,36 @@ pub struct OwnLimits {
 }
 
 impl OwnLimits {
+    /// None at all for what an agent does. What it writes into the log stays bounded.
+    #[must_use]
+    pub const fn lifted(self) -> Self {
+        const NONE: Option<u32> = Some(0);
+        Self {
+            calls_a_minute: NONE,
+            calls_at_once: NONE,
+            jobs_at_once: NONE,
+            pictures_a_minute: NONE,
+            questions: NONE,
+            questions_a_minute: NONE,
+            log_mb_a_day: self.log_mb_a_day,
+        }
+    }
+
+    /// Those of the settings again wherever there is none.
+    #[must_use]
+    pub fn put_back(self) -> Self {
+        let bound = |own: Option<u32>| own.filter(|most| *most > 0);
+        Self {
+            calls_a_minute: bound(self.calls_a_minute),
+            calls_at_once: bound(self.calls_at_once),
+            jobs_at_once: bound(self.jobs_at_once),
+            pictures_a_minute: bound(self.pictures_a_minute),
+            questions: bound(self.questions),
+            questions_a_minute: bound(self.questions_a_minute),
+            log_mb_a_day: self.log_mb_a_day,
+        }
+    }
+
     /// Whether one of these is wider than before, where those of the settings count for a key that has
     /// none of its own.
     pub fn is_wider_than(self, before: Self, settings: &Settings) -> bool {
@@ -150,11 +181,13 @@ pub struct Key {
     pub ends: Option<u64>,
     /// The only addresses it may come from.
     pub addresses: Vec<Net>,
-    /// What it asks a person for.
+    /// The locks that are lifted for it. Only the console can do that.
+    pub lifted: BTreeSet<Lock>,
+    /// What it was told to ask a person for; [`asks`](Self::asks) is what counts.
     pub confirm: Confirm,
     /// How the agent sees its functions.
     pub listing: Listing,
-    /// Its limits.
+    /// Limits it was given; [`limits`](Self::limits) are those that count.
     pub limits: OwnLimits,
     /// When it was made.
     pub made: u64,
@@ -168,6 +201,22 @@ impl Key {
         let is_now = is_same(hash, &self.hash);
         let is_before = before.is_some_and(|(before, _)| is_same(hash, &before));
         is_now | is_before
+    }
+
+    /// What it asks a person for.
+    pub fn asks(&self) -> Confirm {
+        if self.lifted.contains(&Lock::Questions) {
+            return Confirm::Never;
+        }
+        self.confirm
+    }
+
+    /// Its limits.
+    pub fn limits(&self) -> OwnLimits {
+        if self.lifted.contains(&Lock::Limits) {
+            return self.limits.lifted();
+        }
+        self.limits
     }
 
     /// Whether it has ended.

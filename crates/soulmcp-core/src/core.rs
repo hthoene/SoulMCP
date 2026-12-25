@@ -15,7 +15,8 @@ use soulkit::message::{Message, Text};
 use crate::key::{self, Confirm, Held, Key, Listing, OwnLimits};
 use crate::keys::{Keys, MOST_KEYS};
 use crate::level::{FULL, Levels};
-use crate::node::{Entry, FUNCTION, Rules};
+use crate::lock::Lock;
+use crate::node::{Entry, FUNCTION, PRIVATE, Rules};
 use crate::register::{LeftOut, Register, Source};
 use crate::rights::{Answer, Rights};
 use crate::settings::{Functions, NewPlugins, Settings};
@@ -68,6 +69,10 @@ pub enum Change {
     Listing(Listing),
     /// Other limits.
     Limits(OwnLimits),
+    /// Lifts locks. Only the console can.
+    Lift(Vec<Lock>),
+    /// Puts locks back in force, whatever has opened them.
+    PutBack(Vec<Lock>),
     /// Another secret, with the hash; the one before counts until the time, if there is one.
     Secret(key::Hash, Option<u64>),
 }
@@ -313,6 +318,7 @@ impl Core {
             ceiling: None,
             by: None,
             held: BTreeSet::new(),
+            lifted: BTreeSet::new(),
             hash: key::Hash::default(),
             before: None,
             is_paused: false,
@@ -372,6 +378,7 @@ impl Core {
             ceiling: None,
             by: None,
             held: BTreeSet::new(),
+            lifted: BTreeSet::new(),
             hash,
             before: None,
             is_paused: false,
@@ -432,10 +439,10 @@ impl Core {
         let settings = self.settings.get();
         let looser = match &change {
             Change::Resume if key.is_paused => Some(Held::Pause),
-            Change::Confirm(confirm) if confirm.strictness() < key.confirm.strictness() => {
+            Change::Confirm(confirm) if confirm.strictness() < key.asks().strictness() => {
                 Some(Held::Confirm)
             }
-            Change::Limits(limits) if limits.is_wider_than(key.limits, &settings) => {
+            Change::Limits(limits) if limits.is_wider_than(key.limits(), &settings) => {
                 Some(Held::Limits)
             }
             Change::Right(entry) if entry.allows() => Some(Held::Rights),
@@ -443,8 +450,9 @@ impl Core {
             _ => None,
         };
         let is_held = |held: &Held| key.held.contains(held);
+        let sees_private = |key: &Key| Rights::of(key, &self.decided().levels).sees_private();
         if let (By::Player { .. }, Some(looser)) = (by, looser)
-            && (key.ceiling.is_none() || is_held(&looser))
+            && (key.ceiling.is_none() || is_held(&looser) || !key.lifted.is_empty())
         {
             return Err(text("key.of-console", key.name.clone()));
         }
@@ -465,7 +473,14 @@ impl Core {
                     !entry.allows() || is_held(&Held::Rights),
                 ),
                 Change::Level(_) => (Some(Held::Rights), true),
-                Change::Reset(_) | Change::Listing(_) | Change::Secret(..) => (None, false),
+                Change::PutBack(locks) if locks.contains(&Lock::Private) && sees_private(key) => {
+                    (Some(Held::Rights), true)
+                }
+                Change::Reset(_)
+                | Change::Listing(_)
+                | Change::Secret(..)
+                | Change::Lift(_)
+                | Change::PutBack(_) => (None, false),
             };
             if let Some(held) = held {
                 key.held.remove(&held);
@@ -476,14 +491,24 @@ impl Core {
             Change::Pause => key.is_paused = true,
             Change::Resume => key.is_paused = false,
             Change::Listing(listing) => key.listing = listing,
-            Change::Limits(limits) => key.limits = limits,
+            // A narrower choice puts back what was lifted there, or it would do nothing.
+            Change::Limits(limits) => {
+                key.limits = limits;
+                key.lifted.remove(&Lock::Limits);
+            }
             Change::Confirm(confirm) => {
                 if confirm == Confirm::Never && !matches!(by, By::Console) {
                     return Err(text("key.only-console", "never"));
                 }
                 key.confirm = confirm;
+                if confirm != Confirm::Never {
+                    key.lifted.remove(&Lock::Questions);
+                }
             }
             Change::Right(entry) if !entry.allows() => {
+                if entry.is_about(PRIVATE) {
+                    key.lifted.remove(&Lock::Private);
+                }
                 key.rights.retain(|old| !old.is_same(&entry));
                 key.rights.push(entry);
             }
@@ -493,8 +518,34 @@ impl Core {
                 self.bound(key, by)?;
             }
             Change::Reset(entry) => {
+                if entry.is_about(PRIVATE) {
+                    key.lifted.remove(&Lock::Private);
+                }
                 key.rights.retain(|old| !old.is_same(&entry));
                 self.bound(key, by)?;
+            }
+            Change::Lift(locks) => {
+                if !matches!(by, By::Console) {
+                    return Err(text("key.only-console-lifts", key.name.clone()));
+                }
+                key.lifted.extend(locks);
+            }
+            Change::PutBack(locks) => {
+                for lock in locks {
+                    key.lifted.remove(&lock);
+                    match lock {
+                        Lock::Questions if key.confirm == Confirm::Never => {
+                            key.confirm = settings.confirm.default;
+                        }
+                        Lock::Private if sees_private(key) => {
+                            let denies = Entry::allowing(PRIVATE).denying();
+                            key.rights.retain(|old| !old.is_same(&denies));
+                            key.rights.push(denies);
+                        }
+                        Lock::Limits => key.limits = key.limits.put_back(),
+                        _ => {}
+                    }
+                }
             }
             Change::Level(level) => {
                 if self.decided().levels.get(&level).is_none() {
@@ -544,7 +595,8 @@ impl Core {
         let By::Player { may, .. } = by else {
             return Ok(());
         };
-        if key.ceiling.is_none() {
+        // What the console has lifted is in the hands of whoever has the secret.
+        if key.ceiling.is_none() || !key.lifted.is_empty() {
             return Err(text("key.of-console", key.name.clone()));
         }
         let view = self.view_of(Arc::new(key.clone()));

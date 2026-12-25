@@ -6,6 +6,8 @@ use soulkit::message::{Message, Tone};
 use soulmcp_core::node::Entry;
 
 use super::super::{KeyName, SOULMCP};
+use super::unlock::lifted;
+use super::name;
 use crate::{Command, SoulMcp};
 
 arguments! {
@@ -17,7 +19,7 @@ arguments! {
 pub const COMMAND: Command = Command::new(&["key rights"], "soulmcp.key.rights", |given, call| {
     let id = Input::read(given)?.key;
     let view = call.own().core.view(&id);
-    let view = view.ok_or_else(|| Message::new("key.unknown").arg(id))?;
+    let view = view.ok_or_else(|| Message::new("key.unknown").arg(id.as_str()))?;
     let mut lines = vec![
         Message::new("key.rights-of")
             .arg(view.key.name.as_str())
@@ -39,6 +41,11 @@ pub const COMMAND: Command = Command::new(&["key rights"], "soulmcp.key.rights",
     let beside = view.rights.entries().filter(|entry| !entry.is_function());
     let beside: Vec<_> = beside.map(Entry::to_string).collect();
     lines.push(Message::new("key.beside").arg(beside.join(", ")));
+    let lifted: Vec<_> = view.lifted().map(|about| lifted(about, name(call.own(), &id))).collect();
+    if lifted.is_empty() {
+        lines.push(Message::new("key.no-lifted"));
+    }
+    lines.extend(lifted);
     if let Some(worlds) = &view.key.worlds {
         lines.push(Message::new("key.worlds").arg(worlds.join(", ")));
     }

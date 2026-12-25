@@ -9,7 +9,6 @@ use soulkit_api::tools::Tool;
 use soulkit_api::{record, words};
 use soulkit_server::sdk::data_dir;
 use soulmcp_core::gate::{Call, now};
-use soulmcp_core::hide::Hide;
 use soulmcp_core::server_log::{self, Level, Wanted};
 use soulmcp_core::time;
 use soulmcp_core::told::Stop;
@@ -155,8 +154,8 @@ impl Own for Read {
     fn tool() -> Tool {
         let text = "What the server and its plugins have written into the log today, the newest \
             first: errors, warnings, commands. For what is wrong ask for the level warning. The \
-            same line many times is told once with its number. Passwords are hidden, and so are \
-            addresses and what may be private unless your key sees that. Who came and went stands at \
+            same line many times is told once with its number. Passwords, addresses and what may \
+            be private are hidden unless your key sees them. Who came and went stands at \
             the end of the first page then, without since and until. The chat is in it only if your \
             key may read it.";
         Tool::read("log.read", text).title("Read the log").foreign()
@@ -179,7 +178,7 @@ impl Own for Read {
             sees_comings: sees_private,
         };
         let private = &settings.private;
-        let mut hide = Hide::new(sees_private);
+        let mut hide = call.view.hide();
         hide = hide.with_commands(&private.shown_commands, &private.login_commands);
         let known = RefCell::new(HashMap::new());
         let is_player = |name: &str| {

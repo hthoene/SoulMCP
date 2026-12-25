@@ -8,6 +8,7 @@ use soulkit_api::tools::Tool;
 use soulkit_server::sdk::{World, data_dir, raw, server_rule, warn};
 use soulmcp_core::backups::{Makers, folder, going, unnamed};
 use soulmcp_core::gate::Call;
+use soulmcp_core::lock::Lock;
 use soulmcp_core::told::{Question, Stop};
 
 use super::super::operator::{Backup, State, backup, backups, wait};
@@ -54,6 +55,9 @@ fn runs(backup: &Backup) -> bool {
 
 /// Refuses a second one right after the first.
 fn too_soon(call: &Call<'_>) -> Result<(), Stop> {
+    if call.view.is_lifted(Lock::Limits) {
+        return Ok(());
+    }
     let minutes = call.settings().limits.backup_minutes;
     let time = Duration::from_secs(60 * u64::from(minutes));
     let mut last = last();

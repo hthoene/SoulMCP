@@ -15,8 +15,8 @@ use crate::state::{Client, State, whole_key};
 use crate::{Command, SoulMcp};
 
 soulkit::area! {
-    Command: allow, confirm, create, deny, level, limit, list, pause, remove, renew, reset, resume,
-    rights, view
+    Command: allow, confirm, create, deny, level, limit, list, lock, pause, remove, renew, reset, resume,
+    rights, unlock, view
 }
 
 /// Ticks until the file with a new key is deleted: 10 minutes.

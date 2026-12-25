@@ -2,7 +2,6 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulmcp_core::chat::{Said, Wanted};
 use soulmcp_core::gate::{Call, now};
-use soulmcp_core::hide::Hide;
 use soulmcp_core::time;
 use soulmcp_core::told::Stop;
 
@@ -100,7 +99,7 @@ impl Own for Read {
             // Quotes take more in the answer than in the text.
             bytes: call.settings().answers.size_kb * 700,
         };
-        let mut hide = Hide::new(sees_private);
+        let mut hide = call.view.hide();
         let chat = chat();
         let kept_since = chat.since().ok_or_else(|| {
             let why = "The chat is not kept yet: that begins now that your key may read it. Ask \
