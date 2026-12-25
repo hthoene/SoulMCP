@@ -67,6 +67,8 @@ struct Used {
     questions: Bucket,
     seen: Option<Seen>,
     client: Option<String>,
+    /// Whether that program shows questions.
+    shows_questions: Option<bool>,
     /// How each program sees its functions.
     lists: BTreeMap<String, List>,
 }
@@ -335,6 +337,17 @@ impl Usage {
         if let Some(client) = client {
             used.client = Some(cut(client));
         }
+    }
+
+    /// Notes whether the program shows questions to whoever sits at it.
+    pub fn shows(&self, questions: bool) {
+        self.used().shows_questions = Some(questions);
+    }
+
+    /// Whether the program that was here last shows questions, by its own word; `None` if none was
+    /// here yet.
+    pub fn shows_questions(&self) -> Option<bool> {
+        self.used().shows_questions
     }
 
     /// Notes that a program is still connected.

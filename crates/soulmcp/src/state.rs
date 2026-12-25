@@ -74,17 +74,34 @@ impl Runner for State {
         }
     }
 
-    fn beside(&self, job: &Job) -> io::Result<()> {
+    fn beside(&self, job: &Job, person: Option<&str>) -> io::Result<()> {
         let own = self.own.get().and_then(Weak::upgrade);
         let own = own.ok_or_else(|| io::Error::other("SoulMCP is stopping"))?;
-        let job = job.clone();
+        let (job, person) = (job.clone(), person.map(str::to_owned));
         beside(&own, move |state| {
-            state.gate.work(&state.core, state.as_ref(), &job, None);
+            let person = person.as_deref();
+            state.gate.work(&state.core, state.as_ref(), &job, person);
         })
     }
 
     fn asked(&self, job: &Job) {
-        self.tell_people(&question::asked(job));
+        let mut lines = question::asked(job);
+        let key = self.core.key(&job.asked.id);
+        let shows = self.gate.usage(&job.asked.id).shows_questions();
+        if key.is_some_and(|key| key.asks_program) && shows == Some(false) {
+            lines.push(Message::new("question.not-in-program").arg(job.asked.key.as_str()));
+        }
+        self.tell_people(&lines);
+    }
+
+    fn settled(&self, job: &Job, agrees: bool) {
+        let said = if agrees {
+            "question.agreed-in-program"
+        } else {
+            "question.declined-in-program"
+        };
+        let line = Message::new(said).arg(job.number);
+        self.tell_people(&[line.arg(job.asked.key.as_str())]);
     }
 
     fn log(&self, line: &str) {
@@ -156,7 +173,7 @@ impl State {
         if let Some(foreign) = self.foreign.get() {
             foreign.close();
         }
-        self.connection.close();
+        self.connection.close(self);
         let jobs = std::mem::take(&mut *self.jobs.lock().unwrap_or_else(PoisonError::into_inner));
         for job in jobs {
             let _ = job.join();

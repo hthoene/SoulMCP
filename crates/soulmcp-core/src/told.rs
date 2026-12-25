@@ -177,6 +177,8 @@ pub struct Told {
     pub picture: Option<Picture>,
     /// Whether the call has not done what was asked.
     pub is_error: bool,
+    /// The number of the job that waits for a person, if that is what it tells.
+    pub asks: Option<u64>,
 }
 
 impl Told {

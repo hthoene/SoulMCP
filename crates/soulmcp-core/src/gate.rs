@@ -24,7 +24,8 @@ use crate::jobs::{Asked, Job, Jobs};
 use crate::journal::{Journal, Line, Shown, What};
 use crate::key::{Confirm, Hash, Key, hash, split};
 use crate::lock::Lock;
-use crate::protocol::{Ask, Era, VERSIONS, Wish, Wrong, code, legacy, modern};
+use crate::protocol::form::{self, Given};
+use crate::protocol::{Ask, Era, Said, VERSIONS, Wish, Wrong, code, legacy, modern};
 use crate::register::{Function, Register};
 use crate::search::search;
 use crate::settings::{Listen, Settings};
@@ -33,6 +34,7 @@ use crate::undo::{New, NoRoom, Undos, Whose};
 use crate::usage::{Full, Seen, Usage};
 use crate::view::View;
 
+mod program;
 mod work;
 
 pub use work::Far;
@@ -62,11 +64,15 @@ pub trait Runner: Send + Sync {
     /// happen. `None` if the function cannot say; whoever has a preview is asked for that then.
     fn check(&self, call: Call<'_>) -> Result<Option<Question>, Stop>;
 
-    /// Lets [`Gate::work`] do a job on a thread of its own.
-    fn beside(&self, job: &Job) -> io::Result<()>;
+    /// Lets [`Gate::work`] do a job on a thread of its own, one a `person` has agreed to if there is
+    /// one.
+    fn beside(&self, job: &Job, person: Option<&str>) -> io::Result<()>;
 
     /// Asks people about a job that waits for them.
     fn asked(&self, job: &Job);
+
+    /// Tells them that whoever sits at the program of the agent has answered, and whether they agree.
+    fn settled(&self, job: &Job, agrees: bool);
 
     /// Shows a line of the log on the console.
     fn log(&self, line: &str);
@@ -82,6 +88,34 @@ pub trait Way {
 
     /// Whether the agent has hung up.
     fn is_gone(&self) -> bool;
+
+    /// Takes it out of its thread, for an answer that comes much later. `None` if that cannot be.
+    fn keep(&mut self) -> Option<Box<dyn Way + Send>>;
+
+    /// Says that nothing more comes.
+    fn end(&mut self);
+}
+
+/// What a request is answered with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer {
+    /// The status of HTTP.
+    pub status: u16,
+    /// The message, if there is one.
+    pub message: Option<Value>,
+    /// The name the program shall give with everything it sends from now on.
+    pub session: Option<String>,
+}
+
+impl Answer {
+    const fn new(status: u16, message: Option<Value>) -> Self {
+        let session = None;
+        Self {
+            status,
+            message,
+            session,
+        }
+    }
 }
 
 /// A call as a function gets it.
@@ -315,6 +349,8 @@ pub struct Gate {
     /// What can be taken back.
     pub undos: Undos,
     guard: Guard,
+    /// The questions that programs of agents show.
+    programs: program::Programs,
     usages: Mutex<BTreeMap<String, Arc<Usage>>>,
     ours: Value,
     is_over: AtomicBool,
@@ -353,6 +389,7 @@ impl Gate {
             journal: Journal::new(folder),
             undos: Undos::open(folder),
             guard: Guard::default(),
+            programs: program::Programs::default(),
             usages: Mutex::default(),
             ours: json!({ "name": "soulmcp", "title": "SoulMCP", "version": version }),
             is_over: AtomicBool::new(false),
@@ -366,6 +403,7 @@ impl Gate {
         self.is_over.store(is_over, Ordering::Release);
         core.changed();
         self.jobs.ring();
+        self.settle(core);
     }
 
     /// Whether it is closed for all.
@@ -466,7 +504,7 @@ impl Gate {
         counts(&key).map_err(|why| (403, Some(why)))
     }
 
-    /// Answers a request with a status and a message; `None` if the answer has gone its own way.
+    /// Answers a request; `None` if the answer has gone its own way, or goes it later.
     pub fn answer<'h>(
         &self,
         core: &Core,
@@ -475,35 +513,49 @@ impl Gate {
         head: impl Fn(&str) -> Option<&'h str>,
         body: &[u8],
         way: &mut dyn Way,
-    ) -> Option<(u16, Option<Value>)> {
-        let failed = |wrong: Wrong| Some((wrong.status, Some(wrong.message())));
+    ) -> Option<Answer> {
+        let answered = |status, message| Some(Answer::new(status, message));
+        let failed = |wrong: Wrong| answered(wrong.status, Some(wrong.message()));
         if let Err((status, why)) = self.may_go_on(core, visitor) {
             let wrong = why.map(|why| Wrong::new(status, code::REQUEST, why).message());
-            return Some((status, wrong));
+            return answered(status, wrong);
         }
         let agent = head("user-agent").map(str::to_owned);
-        let ask = match Ask::read(head, body) {
-            Ok(Some(ask)) => ask,
-            Ok(None) => return Some((202, None)),
+        let session = head("mcp-session-id").filter(|name| form::is_session(name));
+        let session = session.map(str::to_owned);
+        let said = match Ask::read(head, body) {
+            Ok(said) => said,
             Err(wrong) => return failed(wrong),
         };
         let Some(view) = core.view(&visitor.id) else {
-            return Some((401, None));
+            return answered(401, None);
         };
         let usage = self.usage(&visitor.id);
+        let whose = (&*visitor.id, session.as_deref());
+        let Said::Ask(ask) = said else {
+            let heard = self.heard(core, runner, &view, whose, said);
+            let full = heard.map_err(|full| Wrong::new(429, code::REQUEST, too_much(full)));
+            return full.map_or_else(failed, |()| answered(202, None));
+        };
         let (at, from) = (now(), visitor.from);
         // The older versions say who they are only once, and their head says it always.
         let client = ask.client.clone().or(agent);
         usage.see(Seen { at, from }, client.as_deref());
+        usage.shows(ask.shows_questions);
         usage.stays(client.as_deref(), Instant::now());
         if !matches!(ask.wish, Wish::Call { .. })
             && let Err(full) = other(core, &view, &usage)
         {
             return failed(ask.wrong(429, code::REQUEST, too_much(full)));
         }
+        let mut named = None;
         let result = match &ask.wish {
             Wish::Discover => discover(&view),
-            Wish::Initialize(version) => initialize(&view, version, &self.ours),
+            Wish::Initialize(version) => {
+                let random = ask.shows_questions.then(program::random_text).flatten();
+                named = random.map(|random| form::session(&random));
+                initialize(&view, version, &self.ours)
+            }
             Wish::Ping => Map::new(),
             Wish::List => {
                 let is_short = is_short(core, &view, &usage, client.as_deref());
@@ -521,12 +573,18 @@ impl Gate {
                     &view,
                     visitor,
                     &usage,
-                    (name, input),
+                    (name, input, ask.given.as_ref()),
                     &is_gone,
                 );
-                match called {
-                    Ok(told) => told.result(),
+                let told = match called {
+                    Ok(told) => told,
                     Err(text) => return failed(ask.wrong(200, code::PARAMS, text)),
+                };
+                let asks = told.asks.filter(|_| ask.shows_questions);
+                match asks.and_then(|job| self.ask_program(core, whose, &ask, job, way)) {
+                    None => told.result(),
+                    Some(program::Way::Again(asks)) => asks,
+                    Some(program::Way::Kept) => return None,
                 }
             }
             Wish::Listen(functions) => {
@@ -539,7 +597,11 @@ impl Gate {
                 return None;
             }
         };
-        Some((200, Some(ask.result(result, &self.ours))))
+        let message = Some(ask.result(result, &self.ours));
+        Some(Answer {
+            session: named,
+            ..Answer::new(200, message)
+        })
     }
 
     /// Tells an agent of changes until one of the two has enough.
@@ -601,7 +663,7 @@ impl Gate {
         view: &View,
         visitor: &Visitor,
         usage: &Usage,
-        (name, input): (&str, &Value),
+        (name, input, given): (&str, &Value, Option<&Given>),
         is_gone: &dyn Fn() -> bool,
     ) -> Result<Told, String> {
         let text = |name: &str| input.get(name).and_then(Value::as_str);
@@ -640,7 +702,7 @@ impl Gate {
                 view,
                 visitor,
                 usage,
-                (function, input),
+                (function, input, given),
                 is_gone,
             ));
         };
@@ -669,7 +731,7 @@ impl Gate {
             view,
             visitor,
             usage,
-            (function, input),
+            (function, input, given),
             is_gone,
         ))
     }
@@ -710,7 +772,7 @@ impl Gate {
         view: &View,
         visitor: &Visitor,
         usage: &Usage,
-        (function, input): (&Function, &Value),
+        (function, input, again): (&Function, &Value, Option<&Given>),
         is_gone: &dyn Fn() -> bool,
     ) -> Told {
         let refused = |why: String| {
@@ -747,6 +809,11 @@ impl Gate {
                 return refused(format!("The input does not fit: {wrong}. {fields}"));
             }
         };
+        if let Some(given) = again {
+            let call = (function, &checked);
+            let told = self.called_again(core, runner, &visitor.id, call, given, is_gone);
+            return told.unwrap_or_else(refused);
+        }
         let shown = Shown::of(input);
         let run = Run {
             view,
@@ -1083,16 +1150,18 @@ impl Gate {
         };
         self.write_job(core, runner, job, Some(person), why);
         self.jobs.end(job.number, Told::error(text), Instant::now());
+        self.settle(core);
     }
 
-    /// Notes that a person has lifted locks of a key or put them back, by a command. The line has
-    /// all that are lifted then, as each line of the key does.
-    pub fn locks_changed(
+    /// Notes that a person has changed by a command what only the console gives a key: its locks, or
+    /// whether its program is asked. The line has all that are lifted then, as each line of the key
+    /// does.
+    pub fn key_changed(
         &self,
         core: &Core,
         runner: &dyn Runner,
         id: &str,
-        (command, locks): (&str, &str),
+        (command, what): (&str, &str),
         person: &str,
     ) {
         let key = core.key(id).map(|key| key.name.clone());
@@ -1108,7 +1177,7 @@ impl Gate {
             undo: None,
             person: Some(person),
             ms: None,
-            why: Some(locks),
+            why: Some(what),
             lifted: Vec::new(),
         };
         let _ = self.write(core, runner, &line);
@@ -1144,14 +1213,14 @@ impl Gate {
     /// count any more. Once a second is often enough.
     pub fn tidy(&self, core: &Core, runner: &dyn Runner) {
         self.write_refused(core, runner, Instant::now());
-        if self.jobs.is_empty() {
-            return;
+        if !self.jobs.is_empty() {
+            for job in self.jobs.tidy(Instant::now()) {
+                self.write_job(core, runner, &job, None, "nobody has answered");
+            }
+            self.jobs
+                .retain(|id| core.key(id).is_some_and(|key| counts(&key).is_ok()));
         }
-        for job in self.jobs.tidy(Instant::now()) {
-            self.write_job(core, runner, &job, None, "nobody has answered");
-        }
-        self.jobs
-            .retain(|id| core.key(id).is_some_and(|key| counts(&key).is_ok()));
+        self.settle(core);
     }
 
     /// Ends what was asked for with the secret a key had before: its work, its questions, their

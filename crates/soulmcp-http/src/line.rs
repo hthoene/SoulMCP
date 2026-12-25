@@ -14,6 +14,8 @@ pub struct Answer {
     pub body: Vec<u8>,
     /// Seconds after which it makes sense to ask again.
     pub again_after: Option<u64>,
+    /// The name an agent shall give with everything it sends from now on.
+    pub session: Option<String>,
 }
 
 impl Answer {
@@ -24,6 +26,7 @@ impl Answer {
             status,
             body,
             again_after: None,
+            session: None,
         }
     }
 
@@ -33,10 +36,11 @@ impl Answer {
             status,
             body,
             again_after: None,
+            session: None,
         }
     }
 
-    pub(crate) fn send(&self, wire: &Wire<'_>) -> io::Result<()> {
+    pub(crate) fn send(&self, wire: &Wire) -> io::Result<()> {
         let mut head = start(self.status);
         // Writing into a text cannot fail.
         let _ = write!(head, "Content-Length: {}\r\n", self.body.len());
@@ -45,6 +49,9 @@ impl Answer {
         }
         if let Some(seconds) = self.again_after {
             let _ = write!(head, "Retry-After: {seconds}\r\n");
+        }
+        if let Some(session) = &self.session {
+            let _ = write!(head, "Mcp-Session-Id: {session}\r\n");
         }
         match self.status {
             401 => head.push_str("WWW-Authenticate: Bearer\r\n"),
@@ -81,15 +88,41 @@ fn start(status: u16) -> String {
 
 /// The way back to an agent: for an answer in several pieces, and to see whether it still waits.
 #[derive(Debug)]
-pub struct Line<'a> {
-    wire: &'a Wire<'a>,
+pub struct Line {
+    /// `None` once somebody has kept it.
+    wire: Option<Wire>,
     is_open: bool,
 }
 
-impl<'a> Line<'a> {
-    pub(crate) const fn new(wire: &'a Wire<'a>) -> Self {
-        let is_open = false;
-        Self { wire, is_open }
+impl Line {
+    pub(crate) const fn new(wire: Wire) -> Self {
+        let wire = Some(wire);
+        Self {
+            wire,
+            is_open: false,
+        }
+    }
+
+    pub(crate) fn into_wire(self) -> Option<Wire> {
+        self.wire
+    }
+
+    /// Takes the way back out of its thread, for an answer that comes much later. The thread ends
+    /// then, and the connection stays until what this gives is dropped or the server stops.
+    #[must_use]
+    pub const fn keep(&mut self) -> Self {
+        let wire = self.wire.take();
+        Self {
+            wire,
+            is_open: self.is_open,
+        }
+    }
+
+    /// Says that nothing more comes.
+    pub fn end(&self) {
+        if let Some(wire) = &self.wire {
+            wire.end();
+        }
     }
 
     /// Sends an event with this JSON. The first one opens the stream; there is no other answer
@@ -111,11 +144,12 @@ impl<'a> Line<'a> {
             self.is_open = true;
         }
         all.extend(bytes);
-        self.wire.write(&all)
+        let wire = self.wire.as_ref();
+        wire.ok_or(io::ErrorKind::NotConnected)?.write(&all)
     }
 
     /// Whether the agent has hung up, which takes back what it has asked for.
     pub fn is_gone(&self) -> bool {
-        self.wire.is_gone()
+        self.wire.as_ref().is_none_or(Wire::is_gone)
     }
 }

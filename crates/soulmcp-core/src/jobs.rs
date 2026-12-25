@@ -45,6 +45,17 @@ pub enum State {
     Ended(Instant, Told),
 }
 
+/// The same without what belongs to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// It waits for a person.
+    Waits,
+    /// It runs.
+    Runs,
+    /// It has ended.
+    Ended,
+}
+
 /// A call that ends later.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Job {
@@ -292,6 +303,23 @@ impl Jobs {
             let job = Job::new(number, asked, State::Ended(now, told), at);
             inner.all.entry(number).or_insert(job);
         }
+    }
+
+    /// How far a job is.
+    pub fn phase(&self, number: u64) -> Option<Phase> {
+        self.inner().all.get(&number).map(|job| match job.state {
+            State::Waits(_) => Phase::Waits,
+            State::Runs => Phase::Runs,
+            State::Ended(..) => Phase::Ended,
+        })
+    }
+
+    /// The number of the question about the same call that waits for a person.
+    pub fn question(&self, asked: &Asked) -> Option<u64> {
+        let inner = self.inner();
+        let same = inner.same(asked);
+        same.filter(|job| matches!(job.state, State::Waits(_)))
+            .map(|job| job.number)
     }
 
     /// A job.

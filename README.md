@@ -91,6 +91,7 @@ You can change your mind at any time, without connecting again: [the guide](docs
 | `/soulmcp yes 12 always` | yes, and this agent may use this function for an hour without asking |
 | `/soulmcp no 12 not today` | no. The agent reads your reason |
 | nothing | after 10 minutes it is a no |
+| `soulmcp key ask-program helper on`, on the console | you can also answer in the window of Claude Code or Codex. Whoever sits there decides then |
 | `soulmcp key unlock helper questions`, on the console | this agent never asks again |
 | `/soulmcp key lock helper questions` | it asks again |
 

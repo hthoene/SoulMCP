@@ -13,7 +13,7 @@ const NOT_ENCRYPTED: &[u8] =
 
 /// What was read and not yet used, and until when more may come.
 pub(crate) struct Incoming<'a> {
-    wire: &'a Wire<'a>,
+    wire: &'a Wire,
     buffer: Vec<u8>,
     until: Instant,
 }
@@ -22,7 +22,7 @@ pub(crate) struct Incoming<'a> {
 pub(crate) type End = Option<Answer>;
 
 impl<'a> Incoming<'a> {
-    pub(crate) fn new(wire: &'a Wire<'a>, time: Duration) -> Self {
+    pub(crate) fn new(wire: &'a Wire, time: Duration) -> Self {
         Self {
             wire,
             buffer: Vec::new(),

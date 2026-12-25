@@ -89,6 +89,14 @@ Allows a key more: a function, a group such as players.\*, or a right such as so
 - `right` – a function, a group such as players.\*, or a right such as soulmcp.see.private
 - Permission: `soulmcp.key.allow`
 
+### `/soulmcp key ask-program <key> <on>`
+
+Also asks whoever sits at the program of an agent, beside the game and the console. Only the console can switch it on.
+
+- `key` – the name of a key
+- `on` – one of: on, off
+- Permission: `soulmcp.key.ask-program`
+
 ### `/soulmcp key confirm <key> <questions>`
 
 Chooses when an agent has to wait for a person to agree. Only the console can choose never.
@@ -263,6 +271,7 @@ those they have themself.
 | `soulmcp.functions` | operators | `/soulmcp functions` |
 | `soulmcp.functions.change` | operators | `/soulmcp allow-plugin` |
 | `soulmcp.key.allow` | operators | `/soulmcp key allow` |
+| `soulmcp.key.ask-program` | operators | `/soulmcp key ask-program` |
 | `soulmcp.key.confirm` | operators | `/soulmcp key confirm` |
 | `soulmcp.key.create` | operators | `/soulmcp key create` |
 | `soulmcp.key.deny` | operators | `/soulmcp key deny` |

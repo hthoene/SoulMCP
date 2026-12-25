@@ -3,12 +3,13 @@
 lockout, the emergency stop, what the functions say of a small world, what they do to the server,
 a world that is deleted and brought back, also by a server that is killed meanwhile, what they do
 with players and hear in the chat, and an encrypted connection whose certificate is renewed. That the
-console from afar opens no lock. And that a run that is broken off does not disturb the next one.
+console from afar opens no lock, that somebody can agree in the program of the agent, and that a run
+that is broken off does not disturb the next one.
 
 usage: agents.py [trial]...
 
 Without a word all of them, side by side: connection, looks, paused, operates, backs_up, deletes,
-room, killed, sets, players, chat, encrypted (needs openssl), remote, leftover.
+room, killed, sets, players, chat, encrypted (needs openssl), remote, in_program, leftover.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
@@ -317,11 +318,11 @@ def test(name):
     server.stop()
     server.run()
     check("a restart does not end it", not server.is_open(), "the port is open")
-    expect("its end", "soulmcp start", "connect")
+    expect("its end", "soulmcp start", "can connect")
     check("keys count again", until(5, server.is_open) and "me" in old.functions(), "no")
     (server.folder / "plugins/soulmcp/STOP").touch()
     check("the file stops, too", until(5, lambda: not server.is_open()), "still open")
-    expect("its end, again", "soulmcp start", "connect")
+    expect("its end, again", "soulmcp start", "can connect")
 
     stranger = Agent(server.port, "soulmcp_nobody_nothing")
     codes = {stranger.ask("tools/list")[0] for _ in range(12)}
@@ -360,13 +361,13 @@ def test(name):
 class Worlds:
     """A server with the world `old`, which an agent may delete."""
 
-    def __init__(self, name):
+    def __init__(self, name, more=""):
         self.server = Place()
         own = TARGET / "server" / f"{name}-world"
         own.mkdir(parents=True, exist_ok=True)
         settings = own / "soulshale.toml"
         settings.write_text('[extra-worlds.old]\ngenerator = "flat"\n')
-        self.server.begin(name, {".": [settings]})
+        self.server.begin(name, {".": [settings]}, more)
         self.agent = self.server.agent("gardener", "operate")
         self.server.expect("loaded", "execute in minecraft:old run forceload add 0 0 40 40", "force loaded")
         self.server.expect("something in it", f"execute in minecraft:old run {self.MARK}", "Changed the block")
@@ -524,7 +525,7 @@ def room(name):
     undo = agent.call("worlds_set", border={"width": 90})[1]["undo"]
     config = server.folder / "plugins/soulmcp/config.toml"
     config.write_text(re.sub(r"(?m)^off = .*$", 'off = ["worlds.set"]', config.read_text()))
-    server.expect("off for all", "soulmcp reload", "")
+    server.expect("off for all", "soulmcp reload", "up to date")
     check("it is off", until(5, lambda: "worlds_set" not in agent.functions()), agent.functions())
     well, told = agent.call("undo_run", number=undo)
     check("and so is its undo", not well and "worlds.set" in told, told)
@@ -752,7 +753,7 @@ def players(name):
     call("not after all", "jobs_cancel", job=told["job"])
     config = server.folder / "plugins/soulmcp/config.toml"
     config.write_text(config.read_text().replace("\nplayers = 2\n", "\nplayers = 50\n"))
-    expect("more players", "soulmcp reload", "")
+    expect("more players", "soulmcp reload", "up to date")
 
     call("a kick", "players_kick", lambda told: told["kicked"] == ["Cem"] and not told["still-here"], players=["Cem"],
          reason="Too loud")  # fmt: skip
@@ -1026,7 +1027,7 @@ def remote(name):
         server.check(f"{way}: a key like any other", until(10, lambda: keys.is_file() and way in keys.read_text()), "none")
         refused = [f"key unlock {way} all", f"key confirm {way} never", f"key level {way} full",
                    f"key create {way}2 full", f"key create {way}3 look claude unlocked",
-                   f"key allow {way} soulmcp.see.private"]
+                   f"key allow {way} soulmcp.see.private", f"key ask-program {way} on"]
         lines = [f"soulmcp {line}" for line in refused] + [f"execute run soulmcp key unlock {way} secrets"]
         for line in lines:
             start = len(server.lines)
@@ -1034,10 +1035,129 @@ def remote(name):
             is_told = until(10, lambda: any("not RCON or the control socket" in l for l in server.lines[start:]))
             server.check(f"{way}: {line}", is_told, server.lines[start:])
         text = re.sub("(?m)^#.*\\n", "", keys.read_text())
-        opened = re.search(r"lifted|never|full|see\.private", text) or f"{way}2" in text or f"{way}3" in text
+        opened = re.search(r"lifted|never|full|see\.private|ask-in-program", text) or f"{way}2" in text or f"{way}3" in text
         server.check(f"{way}: nothing is open", not opened, text)
     server.expect("the console itself does", "soulmcp key unlock rcon secrets", "secrets is lifted for rcon")
     server.stop()
+    return server
+
+
+class Program:
+    """The program of an agent that shows questions to whoever sits at it."""
+
+    SHOWS = {"elicitation": {"form": {}}}
+
+    def __init__(self, agent, version):
+        self.agent = Agent(agent.port, agent.key, version)
+        self.head, self.body = {}, None
+        if version == OLD:
+            line, answer = self.agent.request("initialize", {"protocolVersion": OLD, "capabilities": self.SHOWS})
+            self.head = {"Mcp-Session-Id": answer.getheader("Mcp-Session-Id")}
+            line.close()
+
+    def post(self, message, **head):
+        """The connection, which has to be kept as long as its answer."""
+        line = self.agent.connection()
+        own = {"Authorization": f"Bearer {self.agent.key}", "MCP-Protocol-Version": self.agent.version}
+        line.request("POST", "/mcp", json.dumps({"jsonrpc": "2.0"} | message), own | self.head | head)
+        return line, line.getresponse()
+
+    def call(self, name, given, **more):
+        """Calls in the newer protocol, and answers the result."""
+        meta = {f"{META}protocolVersion": NEW, f"{META}clientCapabilities": self.SHOWS}
+        params = {"name": name, "arguments": given, "_meta": meta} | more
+        head = {"Mcp-Method": "tools/call", "Mcp-Name": name}
+        line, answer = self.post({"id": 1, "method": "tools/call", "params": params}, **head)
+        result = json.loads(answer.read())["result"]
+        line.close()
+        return result
+
+    def stream(self, name, given):
+        """Calls in the older one, and answers a function for the next message."""
+        params = {"name": name, "arguments": given}
+        line, answer = self.post({"id": 1, "method": "tools/call", "params": params})
+
+        def following():
+            for text in iter(answer.readline, b""):
+                if text.startswith(b"data:"):
+                    return json.loads(text[5:])
+            line.close()
+            return None
+
+        return following
+
+    def reply(self, asked, answer):
+        line, came = self.post({"id": asked["id"], "result": answer})
+        line.close()
+        return came.status
+
+
+def in_program(name):
+    """Somebody agrees in the program of an agent, in both forms of the protocol."""
+    worlds = Worlds(name, "[limits]\nquestions-a-minute = 0\n")
+    server, check = worlds.server, worlds.server.check
+    yes, no = ({"action": "accept", "content": {"agree": word}} for word in ("yes", "no"))
+    new, old = Program(worlds.agent, NEW), Program(worlds.agent, OLD)
+    gone = lambda: worlds.kept() and not worlds.place.exists()  # noqa: E731
+    given = {"world": "old"}
+
+    def back():
+        well, told = worlds.agent.call("undo_run", number=worlds.agent.call("undo_list")[1]["undos"][0]["number"])
+        check("the world is back", well and worlds.place.is_dir(), told)
+
+    asked = new.call("worlds_delete", given)
+    check("off: as always", asked["structuredContent"]["state"] == "waiting for a person", asked)
+    server.expect("no", f"soulmcp no {asked['structuredContent']['job']}", "is told no")
+    server.expect("on", "soulmcp key ask-program gardener on", "can be set to say yes by itself")
+
+    def again(asked, answer):
+        more = {"requestState": asked["requestState"], "inputResponses": {"question": answer}}
+        return new.call("worlds_delete", given, **more)
+
+    asked, start = new.call("worlds_delete", given), len(server.lines)
+    text = asked.get("inputRequests", {}).get("question", {}).get("params", {}).get("message", "")
+    check("newer: asks", text.startswith("Delete the world old") and worlds.place.is_dir(), asked)
+    ended = again(asked, yes)
+    check("newer: a yes", ended["structuredContent"].get("undo") and gone(), ended)
+    server.wait_for("at the program of gardener has said yes", 5, start)
+    lines = "".join(file.read_text() for file in (server.folder / "plugins/soulmcp/log").glob("*.jsonl"))
+    check("the log names the way", '"person":"the program, ' in lines, lines[-900:])
+    back()
+
+    following = old.stream("worlds_delete", given)
+    asked = following()
+    check("older: asks", asked["method"] == "elicitation/create" and asked["params"]["message"].startswith("Delete the world old"), asked)
+    check("older: a yes", old.reply(asked, yes) == 202 and "undo" in following()["result"]["structuredContent"], "not done")
+    check("and it is gone", gone(), "it is there")
+    back()
+
+    following, start = old.stream("worlds_delete", given), len(server.lines)
+    asked = following()
+    old.reply(asked, no)
+    check("older: a no", "has said no" in following()["result"]["content"][0]["text"], "something else")
+    server.wait_for("at the program of gardener has said no", 5, start)
+
+    following = old.stream("worlds_delete", given)
+    asked = following()
+    number = asked["id"].split(".")[0]
+    server.expect("the console is faster", f"soulmcp yes {number}", "may go on")
+    settled, ended = following(), following()
+    check("older: hears that", settled["method"] == "notifications/cancelled" and ended["id"] == 1, settled)
+    check("older: nothing more", following() is None, "a message")
+    back()
+
+    following = old.stream("worlds_delete", given)
+    following()
+    asked = new.call("worlds_delete", given)
+    start = time.monotonic()
+    server.stop()
+    check("nobody holds up the end", time.monotonic() - start < 15, time.monotonic() - start)
+    server.go_on()
+    ended = again(asked, yes)
+    check("after a restart", "started anew" in ended["content"][0]["text"] and worlds.place.is_dir(), ended)
+    check("older: still shows them", old.stream("worlds_delete", given)()["method"] == "elicitation/create", "no")
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
     return server
 
 
@@ -1102,7 +1222,7 @@ def encrypted(name):
     server.wait_for("old one stays in use.*does not belong", 10, start)
     check("a pair that does not match", answers(new) and not answers(old), "it is in use")
     server.expect("says so", "soulmcp", "old one stays in use")
-    server.expect("reloads", "soulmcp reload", "")
+    server.expect("reloads", "soulmcp reload", "up to date")
     check("still there after a reload", answers(new), "it is gone")
     start = len(server.lines)
     old.put(own)
@@ -1118,6 +1238,7 @@ def encrypted(name):
 TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates,
           "backs_up": backs_up, "deletes": deletes, "room": room,
           "killed": killed, "sets": sets, "players": players, "chat": chat, "encrypted": encrypted, "remote": remote,
+          "in_program": in_program,
           "leftover": leftover}
 
 

@@ -90,11 +90,11 @@ flowchart TD
 |---|---|---|
 | Listener | while an active key exists and `stop` is not in force | accepts, checks the number of connections, hands over |
 | One for each connection, up to 32 | from the first byte to the answer | reads a request, runs the core, writes the answer; waits if the call waits |
-| Watcher | together with the listener | once a second: the file `STOP`, keys whose time is over, questions nobody has answered, a new certificate |
+| Watcher | together with the listener | once a second: the file `STOP`, keys whose time is over, questions nobody has answered, programs that show one, a new certificate |
 | Job | while a function runs that takes long, or that a person has agreed to | nobody may be connected for it any more |
 | Pictures | while one is made | section 9 |
 
-A connection that waits (`jobs.wait`, a stream that listens) keeps its thread: with 32 connections at most a waiting thread costs less than a second way to hold a connection, about 20 kB each. The log is written by the thread that has something to say; for **change** and **danger** the line has to be on the disk before the work begins anyway.
+A connection that waits (`jobs.wait`, a stream that listens) keeps its thread: with 32 connections at most a waiting thread costs less than a second way to hold a connection, about 20 kB each. The exception is a call whose program is asking a person (section 7): that can take ten minutes, so its line is kept without a thread and written to by whoever has something to say. It still counts as a connection of its key. The log is written by the thread that has something to say; for **change** and **danger** the line has to be on the disk before the work begins anyway.
 
 Stacks of 256 kB, of which only what is used takes memory. Without a key none of it exists (M1).
 
@@ -208,6 +208,17 @@ enum Answer { Yes, Off, Key, Plugin, Missing(Node) }   // who said no, for /soul
 
 **Before a person is asked** the function looks whether the call can work (`Own::check`): what does not exist or cannot be done is refused at once, without a question. What it answers is a `Question` of four parts: our own text, which says exactly what would happen (how large, who is there, kept until when); what the plugin says, if the function is not ours, and the words of the agent that somebody will read, which people see apart and marked; and the facts a yes counts for beside the input. A function that has nothing to say there but a preview is asked for that, also one of another plugin; without either the question is its title. The agent reads the same sentence as `what` in its waiting answer. The check comes again right before the function runs, since minutes may have passed until the yes, so the body need not repeat it; a fact that was not in the question then (`Call::still_fits`) asks anew, as a job of its own, so that nobody who still answers the old question agrees to the new one. It can also ask for a yes itself where the class does not, such as for a change of very much. A key that never asks, and a function a person has agreed to for a while, are not held up by that.
 
+**In the program of the agent** (`gate/program.rs`). If the key has `ask-in-program` and the program declares that it shows forms, the same waiting job is shown there, too. Nothing waits for it: a table holds which program shows which job, and an answer goes through the same `Jobs::take` as a yes in the game, so only the first one finds a job to take.
+
+| | MCP 2026-07-28 | 2025-11-25 and older |
+|---|---|---|
+| Asks | the call ends with `input_required` and the form | `elicitation/create` on the stream of the call, which is kept without a thread |
+| Answers | the same call again, with `requestState` and `inputResponses` | a POST of its own with the id of the question |
+| Is told that it is settled | when it calls again | `notifications/cancelled`, then the result of the call |
+| Bound to | key and token | key, token and `Mcp-Session-Id` |
+
+The token is the number of the job and 128 random bits. Sessions exist only for this: a name `asks-…` is given to older programs that show forms, and nothing is stored for it, so it outlives a restart. The form has one choice, no or yes, with no first: a form without a field is agreed to by pressing enter in Codex. The choice has to come, or it is no answer. `Gate::settle` brings all programs up to date, at once when a question is answered and otherwise once a second in the watcher; it never waits for a line another thread is writing to.
+
 The text for people is cleaned. The agent's own words ("because …") stand below it, marked as such.
 
 **Jobs.** What takes longer than a moment is a job: a function marked `long` runs on a thread of its own, and whoever called it waits 5 seconds. If it has ended by then, the agent gets the answer as always and there was no job; if not, it gets the number, what the job does and how far it is. So a number an agent knows is in the list from the first moment, and the function does nothing for it. In its body it calls `call.go_on()?` before each step, which is an error once the job was cancelled, SoulMCP stops, or the key has lost the right, one of its worlds or itself, and `call.is_at(share, "saving north")` to say how far it is. What cannot be stopped goes on to its end.
@@ -313,7 +324,7 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | `soulkit-api::tools` | descriptions with faults, too large, names twice; class and *restricted* always fit together; from native, WASM and Java |
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
 | `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, price, preview, refusal, question and yes, work that goes on, listed and cancelled, reload, shut out and let in |
-| `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person; a world deleted and brought back, also with the server killed meanwhile; players who are told, moved, sent away, banned and let in, and what is kept of the chat (`scripts/tester.py` plays them). A folder has one server at a time: two take each other's journal away, and the save at the stop fails with "No such file or directory" |
+| `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person, also one answered in the program (`in_program`); a world deleted and brought back, also with the server killed meanwhile; players who are told, moved, sent away, banned and let in, and what is kept of the chat (`scripts/tester.py` plays them). A folder has one server at a time: two take each other's journal away, and the save at the stop fails with "No such file or directory" |
 | Conformance suite | by hand when the protocol part changes. It sends no key, so a proxy in front adds one. What asks for the suite's own example functions, prompts or resources does not apply |
 | `scripts/tasks.py` | P1 to P12 with a real model, by hand before a release: prepares the world, starts Claude Code without a surface, checks the state of the server, writes the table |
 | Cost | M1 to M6 on the build server; no load on the shared test server |

@@ -9,10 +9,12 @@ use soulkit_api::tools::Tool;
 
 use super::*;
 use crate::core::{By, Change};
-use crate::key::{Hash, Listing};
+use crate::key::{Hash, Listing, OwnLimits};
 use crate::node::Entry;
 use crate::register::Source;
 use crate::undo::How;
+
+mod program;
 
 const HERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 const AWAY: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(9, 9, 9, 9));
@@ -29,7 +31,9 @@ record! {
 #[derive(Default)]
 struct Echo {
     asked: Mutex<Vec<u64>>,
-    begun: Mutex<Vec<Job>>,
+    /// Questions that were answered in a program, and whether with a yes.
+    settled: Mutex<Vec<(u64, bool)>>,
+    begun: Mutex<Vec<(Job, Option<String>)>>,
     /// Long work ends when this is set, or when it shall not go on.
     is_over: AtomicBool,
     log: Mutex<Vec<String>>,
@@ -102,13 +106,18 @@ impl Runner for Echo {
         }
     }
 
-    fn beside(&self, job: &Job) -> io::Result<()> {
-        self.begun.lock().unwrap().push(job.clone());
+    fn beside(&self, job: &Job, person: Option<&str>) -> io::Result<()> {
+        let person = person.map(str::to_owned);
+        self.begun.lock().unwrap().push((job.clone(), person));
         Ok(())
     }
 
     fn asked(&self, job: &Job) {
         self.asked.lock().unwrap().push(job.number);
+    }
+
+    fn settled(&self, job: &Job, agrees: bool) {
+        self.settled.lock().unwrap().push((job.number, agrees));
     }
 
     fn log(&self, line: &str) {
@@ -131,6 +140,12 @@ impl Way for Kept {
     fn is_gone(&self) -> bool {
         false
     }
+
+    fn keep(&mut self) -> Option<Box<dyn Way + Send>> {
+        None
+    }
+
+    fn end(&mut self) {}
 }
 
 struct Server {
@@ -234,9 +249,9 @@ impl Server {
             body.to_string().as_bytes(),
             &mut Kept(kept),
         );
-        let (status, message) = answer.unwrap();
-        assert_eq!(status, 200);
-        message.unwrap()
+        let answer = answer.unwrap();
+        assert_eq!(answer.status, 200);
+        answer.message.unwrap()
     }
 
     fn call(&self, name: &str, input: &Value) -> Value {
@@ -381,7 +396,7 @@ fn a_call_that_was_let_in_is_looked_at_again_when_it_is_whole() {
             body.as_bytes(),
             way,
         );
-        answer.unwrap().0
+        answer.unwrap().status
     };
     assert_eq!(ends(), 200);
     server.change(Change::Pause);
@@ -796,8 +811,9 @@ fn while_working(server: &Server, test: impl FnOnce()) {
         scope.spawn(|| {
             while !is_done.load(Ordering::Acquire) {
                 let begun = server.runner.begun.lock().unwrap().pop();
-                if let Some(job) = begun {
-                    server.gate.work(&server.core, &server.runner, &job, None);
+                if let Some((job, person)) = begun {
+                    let person = person.as_deref();
+                    server.gate.work(&server.core, &server.runner, &job, person);
                 }
                 thread::yield_now();
             }
@@ -942,6 +958,8 @@ fn a_stream_tells_of_changes_and_ends_with_the_key() {
         id: json!("listen-1"),
         era: Era::Modern,
         client: None,
+        shows_questions: false,
+        given: None,
         wish: Wish::Listen(true),
     };
     let (kept, told) = mpsc::channel();
@@ -1145,12 +1163,16 @@ fn a_plugin_that_insists_on_a_person_is_named_and_nobody_is_asked() {
             Ok(None)
         }
 
-        fn beside(&self, job: &Job) -> io::Result<()> {
-            self.0.beside(job)
+        fn beside(&self, job: &Job, person: Option<&str>) -> io::Result<()> {
+            self.0.beside(job, person)
         }
 
         fn asked(&self, job: &Job) {
             self.0.asked(job);
+        }
+
+        fn settled(&self, job: &Job, agrees: bool) {
+            self.0.settled(job, agrees);
         }
 
         fn log(&self, line: &str) {
@@ -1168,7 +1190,7 @@ fn a_plugin_that_insists_on_a_person_is_named_and_nobody_is_asked() {
         &view,
         &visitor,
         &server.gate.usage(&server.id),
-        ("sample_asks", &json!({})),
+        ("sample_asks", &json!({}), None),
         &|| false,
     );
     let told = told.unwrap();

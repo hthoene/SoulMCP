@@ -3,13 +3,16 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Wish, Wrong, call, client, code, list, unknown};
+use super::form::{self, Given};
+use super::{Read, Wish, Wrong, call, client, code, list, unknown};
 use crate::told::unbase64;
 
 /// The version.
 pub const VERSION: &str = "2026-07-28";
 
 const PREFIX: &str = "io.modelcontextprotocol/";
+/// What we call the question among those of a request. There is only this one.
+const QUESTION: &str = "question";
 
 fn meta<'a>(params: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
     params.get("_meta")?.get(format!("{PREFIX}{name}"))
@@ -33,7 +36,7 @@ pub(super) fn read<'h>(
     head: impl Fn(&str) -> Option<&'h str>,
     method: &str,
     params: &Map<String, Value>,
-) -> Result<(Option<String>, Wish), Wrong> {
+) -> Result<Read, Wrong> {
     let said = head("mcp-protocol-version");
     let version = meta(params, "protocolVersion").and_then(Value::as_str);
     let missing = |name| {
@@ -63,7 +66,8 @@ pub(super) fn read<'h>(
     if head("mcp-method") != Some(method) {
         return Err(differs("Mcp-Method"));
     }
-    if !meta(params, "clientCapabilities").is_some_and(Value::is_object) {
+    let capabilities = meta(params, "clientCapabilities");
+    if !capabilities.is_some_and(Value::is_object) {
         return Err(missing("clientCapabilities"));
     }
     let wish = match method {
@@ -84,12 +88,39 @@ pub(super) fn read<'h>(
         }
         other => return Err(unknown(other)),
     };
-    Ok((client(meta(params, "clientInfo")), wish))
+    // It stands beside the fields of the function, so no model can write it.
+    let given = params.get("requestState").and_then(Value::as_str);
+    let given = given.map(|token| {
+        let replies = params.get("inputResponses");
+        let reply = replies.and_then(|replies| replies.get(QUESTION));
+        Given {
+            token: token.to_owned(),
+            reply: reply.map(|reply| form::reply(Some(reply))),
+        }
+    });
+    Ok(Read {
+        client: client(meta(params, "clientInfo")),
+        shows_questions: form::is_shown(capabilities),
+        given,
+        wish,
+    })
+}
+
+/// Asks whoever sits at the program: it makes the same call once more, with their answer and the
+/// token.
+pub fn asks(token: &str, text: &str) -> Map<String, Value> {
+    let question = json!({ "method": "elicitation/create", "params": form::form(text) });
+    let mut result = Map::new();
+    result.insert("resultType".to_owned(), "input_required".into());
+    result.insert("inputRequests".to_owned(), json!({ (QUESTION): question }));
+    result.insert("requestState".to_owned(), token.into());
+    result
 }
 
 /// Adds what every result says.
 pub(super) fn complete(result: &mut Map<String, Value>, ours: &Value) {
-    result.insert("resultType".to_owned(), "complete".into());
+    let kind = result.entry("resultType");
+    kind.or_insert_with(|| "complete".into());
     let meta = result.entry("_meta").or_insert_with(|| json!({}));
     if let Value::Object(meta) = meta {
         meta.insert(format!("{PREFIX}serverInfo"), ours.clone());

@@ -75,19 +75,21 @@ pub trait Service: Send + Sync + 'static {
     /// Whether a request may come in, by its head alone and before anything more of it is read.
     fn admit(&self, head: &Head, from: IpAddr) -> Result<Self::Pass, Answer>;
 
-    /// Answers a request; `None` if the answer has gone through the line. It has to come to an
+    /// Answers a request; `None` if the answer has gone through the line, or goes there later since
+    /// somebody has kept it. It has to come to an
     /// end soon after [`Server::stop`] is called, which waits for it.
     fn answer(
         &self,
         pass: &Self::Pass,
         head: &Head,
         body: &[u8],
-        line: &mut Line<'_>,
+        line: &mut Line,
     ) -> Option<Answer>;
 }
 
 struct Connection {
-    stream: TcpStream,
+    /// Shared with whoever still answers on it.
+    stream: Arc<TcpStream>,
     thread: Option<JoinHandle<()>>,
     /// Whether it has lost its place, and only its thread is still there for a moment.
     is_cut: bool,
@@ -114,6 +116,11 @@ impl<S: Service> Debug for Server<S> {
             .field("address", &self.address)
             .finish_non_exhaustive()
     }
+}
+
+fn send(answer: Option<Answer>, wire: &Wire) {
+    // Whoever is gone does not need it.
+    let _ = answer.map(|answer| answer.send(wire));
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -200,7 +207,10 @@ impl<S: Service> Shared<S> {
     /// Forgets the connections that have ended, and counts those that go on and those that were cut.
     fn tidy(&self) -> (usize, usize) {
         let mut connections = locked(&self.connections);
-        let is_there = |one: &Connection| one.thread.as_ref().is_none_or(|t| !t.is_finished());
+        let is_there = |one: &Connection| {
+            let has_ended = one.thread.as_ref().is_some_and(JoinHandle::is_finished);
+            !has_ended || Arc::strong_count(&one.stream) > 1
+        };
         connections.retain(|_, one| is_there(one));
         let cut = connections.values().filter(|one| one.is_cut).count();
         (connections.len() - cut, cut)
@@ -263,13 +273,14 @@ impl<S: Service> Shared<S> {
         let thread = thread::Builder::new()
             .name("soulmcp-agent".to_owned())
             .stack_size(STACK);
+        let stream = Arc::new(stream);
         let connection = Connection {
-            stream: stream.try_clone()?,
+            stream: Arc::clone(&stream),
             thread: None,
             is_cut: false,
         };
         locked(&self.connections).insert(number, connection);
-        let thread = thread.spawn(move || own.talk(&stream, from, stranger));
+        let thread = thread.spawn(move || own.talk(stream, from, stranger));
         let mut connections = locked(&self.connections);
         match thread {
             Ok(thread) => {
@@ -286,7 +297,7 @@ impl<S: Service> Shared<S> {
     }
 
     /// `stranger` counts until the connection has ended, or until they have shown who they are.
-    fn talk(&self, stream: &TcpStream, from: IpAddr, stranger: Stranger) {
+    fn talk(&self, stream: Arc<TcpStream>, from: IpAddr, stranger: Stranger) {
         // Answers are written in one go.
         let _ = stream.set_nodelay(true);
         let _ = stream.set_write_timeout(Some(self.options.head_time));
@@ -299,15 +310,10 @@ impl<S: Service> Shared<S> {
             },
         };
         let mut incoming = Incoming::new(&wire, self.options.head_time);
-        let send = |answered: Result<Option<Answer>, End>| {
-            if let Some(answer) = answered.unwrap_or_else(|end| end) {
-                let _ = answer.send(&wire);
-            }
-        };
         let (head, pass) = match self.admit(&mut incoming, from) {
             Ok(admitted) => admitted,
             Err(end) => {
-                send(Err(end));
+                send(end, &wire);
                 return self.finish(&wire, LITTLE_PATIENCE);
             }
         };
@@ -316,19 +322,28 @@ impl<S: Service> Shared<S> {
         }
         let body = incoming.body(&head, self.options.most_body, self.options.body_time);
         let patience = if body.is_ok() { A_MOMENT } else { PATIENCE };
-        send(body.map(|body| {
-            let mut line = Line::new(&wire);
-            self.service.answer(&pass, &head, &body, &mut line)
-        }));
+        let (answer, wire) = match body {
+            Ok(body) => {
+                let mut line = Line::new(wire);
+                let answer = self.service.answer(&pass, &head, &body, &mut line);
+                // Whoever has kept the line answers on it.
+                let Some(wire) = line.into_wire() else {
+                    return;
+                };
+                (answer, wire)
+            }
+            Err(end) => (end, wire),
+        };
+        send(answer, &wire);
         self.finish(&wire, patience);
     }
 
     /// Ends the connection so that the answer arrives: whoever still sends would get an error
     /// before it.
-    fn finish(&self, wire: &Wire<'_>, patience: Duration) {
+    fn finish(&self, wire: &Wire, patience: Duration) {
         wire.end();
         // Nobody decrypts what nobody wants.
-        let rest = Wire::plain(wire.tcp());
+        let rest = Wire::plain(Arc::clone(wire.tcp()));
         let mut rest = Incoming::new(&rest, patience.min(self.options.head_time));
         rest.skip(256 * 1024);
         let _ = wire.tcp().shutdown(Shutdown::Both);

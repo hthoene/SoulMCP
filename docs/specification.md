@@ -295,7 +295,19 @@ A **change** becomes a **danger** when it is big: an edit above `confirm.blocks`
 - A person who creates a key in the game cannot confirm more than they may do themself.
 - `/soulmcp yes 12 always` allows the same function for this key for one hour (setting), not for ever.
 
-**Why not simply ask in the client?** Most clients ask their user before a call. That is good and we mark each function truthfully so that they can. But that yes comes from the same side as the request; a program can be set to always say yes. A barrier of the server has to stand on the server.
+**Why not simply ask in the client?** Most clients ask their user before a call. That is good and we mark each function truthfully so that they can. But that yes comes from the same side as the request; a program can be set to always say yes. A barrier of the server has to stand on the server, and so it does for every key nobody has touched.
+
+**Also in the program, if the owner wants it.** Whoever is alone with their agent sits at its program and not in the game. `/soulmcp key ask-program <key> on` lets SoulMCP show its question there, too, through the protocol (*elicitation*, in both of its forms). Off by default.
+
+- **Only the console switches it on:** no player, no line over RCON or the control socket, no function. It says in two sentences what that means: whoever sits at the program decides then, and a program can be set to say yes by itself. `off` needs the right for the command. Such a key counts as one of the console, like one with a lifted lock (7.3), and `/soulmcp key rights` shows it.
+- **It is one more place, not another one.** The game and the console are asked at the same time, and the first answer counts. The others are told that it is settled: people by a message, the program by the protocol. Newer programs learn it only when they call again.
+- **The yes is worth what a yes in the game is worth,** no more: once, for exactly these arguments, with the rights looked at again, and with a new question if something has changed. There is no "always" there.
+- **It counts only from the program that was asked:** with the same key and a number nobody can guess, for the older protocol also from the same session. Neither is in anything the agent reads, and no function and no argument takes an answer. Whoever has the key itself could answer in place of the program, though; that is a part of what the owner agrees to.
+- Closing the question without an answer, a form that is sent without a choice, a connection that breaks and a call that is cancelled are no answer: the question stays open in the game and on the console until its time is over. After a restart it has done nothing, as always.
+- A program that does not say that it shows questions is not asked, and nothing changes for its agent. If that is known already, the console says so when it is switched on. What is longer than 4,000 letters is asked only where there are details, and the console says that, too.
+- A program that is asked anew about the same question counts for `questions-a-minute`; at most 4 programs show the same question.
+- **The log names the way:** `person` is `the program, claude-code 2.1` instead of the name of somebody.
+- The lock `questions` is something else: with it lifted nobody is asked, neither here nor there.
 
 ### 7.3 Locks, and how the owner lifts them
 
@@ -341,7 +353,7 @@ Some things are kept from every key, also from one with the level `full`. Each o
 | Its secrets stand as `<redacted>` in all its answers, and only somebody who types on the console changes them, the folders and address of backups, and `commands.blocked` | the lock of its owner against plugins and scheduled tasks. The files themselves are open to a plugin, so `server-settings` can go that way |
 | Commands as the agent, free or by name | waits for (a) |
 
-**RCON and the control socket** count as the console from afar. They may do what the console may, except what only the console may: lift a lock (also by `confirm = never` or the right `soulmcp.see.private`), give the level `full`, and give more or a new secret to a key that has either. Soulshale says before each line where it comes from (the event `ServerCommand`). The refusal stands on the console; an RCON client gets no answers of commands that end beside the tick.
+**RCON and the control socket** count as the console from afar. They may do what the console may, except what only the console may: lift a lock (also by `confirm = never` or the right `soulmcp.see.private`), give the level `full`, let the program of a key be asked (7.2), and give more or a new secret to a key that has one of these. Soulshale says before each line where it comes from (the event `ServerCommand`). The refusal stands on the console; an RCON client gets no answers of commands that end beside the tick.
 
 **Honest:** a line of a scheduled task or of another plugin looks like one that was typed (G20). So somebody who may add scheduled commands, also over RCON, and a plugin that runs commands as the console, can lift locks, just as they can do everything else the console can. As soon as Soulshale tells it, SoulMCP takes only typed lines. No function of SoulMCP gives an agent such a way; those for the schedule and for free commands have to refuse `/soulmcp` (17).
 
@@ -787,6 +799,7 @@ Their commands work through `command.run`. Their functions for other plugins can
 | `/soulmcp` | `soulmcp.status` | listening or not, agents of the last hour, waiting questions |
 | `/soulmcp key create <name> <level> [client] [unlocked]` | `soulmcp.key.create`; `unlocked` the console alone | makes a key and shows the line for the client |
 | `/soulmcp key list`, `pause`, `resume`, `renew`, `remove`, `rights`, `allow`, `deny`, `reset`, `confirm`, `limit` | `soulmcp.key.<word>` | section 5 and 6 |
+| `/soulmcp key ask-program <key> <on\|off>` | `soulmcp.key.ask-program`; `on` the console alone | also asks in the program of the agent (7.2) |
 | `/soulmcp key unlock <key> <lock\|all>` | the console alone | lifts locks (7.3) |
 | `/soulmcp key lock <key> <lock\|all>` | `soulmcp.key.lock` | puts them back |
 | `/soulmcp test <key> <function>` | `soulmcp.key.rights` | who decided and why |

@@ -211,7 +211,7 @@ impl Connection {
         let mut tls = None;
         if let Some(old) = open.take() {
             tls.clone_from(&old.tls);
-            old.close();
+            old.close(state);
         }
         let Some(place) = place else {
             *locked(&self.old_pair) = None;
@@ -253,9 +253,9 @@ impl Connection {
     }
 
     /// Closes the port and waits until nothing of it is left.
-    pub fn close(&self) {
+    pub fn close(&self, state: &State) {
         if let Some(open) = locked(&self.open).take() {
-            open.close();
+            open.close(state);
         }
     }
 }
@@ -292,7 +292,7 @@ impl Open {
         url(self.server.address(), tls, tls.is_some())
     }
 
-    fn close(mut self) {
+    fn close(mut self, state: &State) {
         self.is_over.store(true, Ordering::Release);
         if let Some(watcher) = self.watcher.take() {
             watcher.thread().unpark();
@@ -300,6 +300,8 @@ impl Open {
         }
         // The last one who holds it closes the port and waits for all threads.
         drop(self.server);
+        // Programs that show a question are cut off by now.
+        state.gate.settle(&state.core);
     }
 }
 
@@ -364,9 +366,10 @@ struct Desk {
     tls: Option<Arc<Tls>>,
 }
 
-struct LineWay<'a, 'l>(&'a mut Line<'l>);
+/// The way back while the thread of the connection is there.
+struct LineWay<'a>(&'a mut Line, &'a Arc<Connected>);
 
-impl Way for LineWay<'_, '_> {
+impl Way for LineWay<'_> {
     fn send(&mut self, message: &serde_json::Value) -> io::Result<()> {
         self.0.event(message.to_string().as_bytes())
     }
@@ -378,6 +381,45 @@ impl Way for LineWay<'_, '_> {
     fn is_gone(&self) -> bool {
         self.0.is_gone()
     }
+
+    fn keep(&mut self) -> Option<Box<dyn Way + Send>> {
+        Some(Box::new(KeptWay {
+            line: self.0.keep(),
+            _connected: Arc::clone(self.1),
+        }))
+    }
+
+    fn end(&mut self) {
+        self.0.end();
+    }
+}
+
+/// The same without a thread. It still counts as a connection of its key.
+struct KeptWay {
+    line: Line,
+    _connected: Arc<Connected>,
+}
+
+impl Way for KeptWay {
+    fn send(&mut self, message: &serde_json::Value) -> io::Result<()> {
+        self.line.event(message.to_string().as_bytes())
+    }
+
+    fn keep_alive(&mut self) -> io::Result<()> {
+        self.line.keep_alive()
+    }
+
+    fn is_gone(&self) -> bool {
+        self.line.is_gone()
+    }
+
+    fn keep(&mut self) -> Option<Box<dyn Way + Send>> {
+        None
+    }
+
+    fn end(&mut self) {
+        self.line.end();
+    }
 }
 
 /// An answer that says why somebody is not let in.
@@ -387,7 +429,7 @@ fn refused(status: u16, why: impl Into<String>) -> Answer {
 }
 
 impl Service for Desk {
-    type Pass = (Visitor, Connected);
+    type Pass = (Visitor, Arc<Connected>);
 
     fn admit(&self, head: &Head, from: IpAddr) -> Result<Self::Pass, Answer> {
         let State { core, gate, .. } = &*self.state;
@@ -413,25 +455,30 @@ impl Service for Desk {
             let why = format!("This key has {most} connections already, and may not have more.");
             refused(429, why)
         })?;
-        Ok((visitor, connected))
+        Ok((visitor, Arc::new(connected)))
     }
 
     fn answer(
         &self,
-        (visitor, _): &Self::Pass,
+        (visitor, connected): &Self::Pass,
         head: &Head,
         body: &[u8],
-        line: &mut Line<'_>,
+        line: &mut Line,
     ) -> Option<Answer> {
         let state = &*self.state;
         let head = |name: &str| head.get(name);
-        let way = &mut LineWay(line);
+        let way = &mut LineWay(line, connected);
         let answer = state
             .gate
             .answer(&state.core, state, visitor, head, body, way);
-        let (status, message) = answer?;
-        let body = message.map(|message| message.to_string().into_bytes());
-        Some(Answer::json(status, body.unwrap_or_default()))
+        let answer = answer?;
+        let body = answer
+            .message
+            .map(|message| message.to_string().into_bytes());
+        Some(Answer {
+            session: answer.session,
+            ..Answer::json(answer.status, body.unwrap_or_default())
+        })
     }
 }
 

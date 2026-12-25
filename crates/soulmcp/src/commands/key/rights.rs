@@ -6,6 +6,7 @@ use soulkit::message::{Message, Tone};
 use soulmcp_core::node::Entry;
 
 use super::super::{KeyName, SOULMCP};
+use super::ask_program::meaning;
 use super::unlock::lifted;
 use super::name;
 use crate::{Command, SoulMcp};
@@ -46,6 +47,9 @@ pub const COMMAND: Command = Command::new(&["key rights"], "soulmcp.key.rights",
         lines.push(Message::new("key.no-lifted"));
     }
     lines.extend(lifted);
+    if view.key.asks_program {
+        lines.extend(meaning(call.own(), &id));
+    }
     if let Some(worlds) = &view.key.worlds {
         lines.push(Message::new("key.worlds").arg(worlds.join(", ")));
     }

@@ -34,6 +34,7 @@ const ABOUT: &str = "\
 #   worlds    the only worlds it may touch: [\"creative\", \"event_*\"]
 #   only      the only functions it may have, for keys made in the game
 #   confirm   asks a person before: danger, all, after-foreign-text, never
+#   ask-in-program  true also asks whoever sits at the program of the agent
 #   list      how the agent sees its functions: auto, short, all
 #   ends      the day or time it ends: 2027-01-31
 #   addresses the only addresses it may come from: [\"10.0.0.5\", \"192.168.0.0/16\"]
@@ -91,6 +92,8 @@ struct Written {
     only: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     confirm: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ask_in_program: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     list: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -164,6 +167,7 @@ impl Written {
             worlds: key.worlds.clone(),
             only: key.ceiling.clone(),
             confirm: Some(word(CONFIRMS, key.confirm).to_owned()),
+            ask_in_program: key.asks_program,
             list: (key.listing != Listing::Auto).then(|| word(LISTINGS, key.listing).to_owned()),
             ends: key.ends.map(time::text),
             addresses: key.addresses.iter().map(Net::to_string).collect(),
@@ -252,6 +256,7 @@ impl Written {
             ends: ends.transpose()?,
             addresses: addresses.collect::<Result<_, _>>()?,
             confirm,
+            asks_program: self.ask_in_program,
             listing,
             limits: OwnLimits {
                 calls_a_minute: self.limits.calls_a_minute,
@@ -441,6 +446,7 @@ mod tests {
             ends: Some(1_900_000_000),
             addresses: vec![Net::parse("10.0.0.1").unwrap()],
             confirm: Confirm::Never,
+            asks_program: true,
             listing: Listing::Short,
             limits: OwnLimits {
                 calls_a_minute: Some(5),
