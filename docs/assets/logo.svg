@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 200 200" role="img" aria-label="SoulMCP">
+ <title>SoulMCP</title>
+ <defs><mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+  <rect width="200" height="200" fill="#fff"/>
+  <polygon points="44.8,79.2 60,88 86.2,132 60,145.6 44.8,136.8 69.6,122.4" fill="#000"/>
+  <polygon points="111,162.4 111,148.8 155.2,123.2 155.2,136.8" fill="#000"/>
+ </mask></defs>
+ <g mask="url(#cut)">
+  <polygon points="100,20 169,60 100,100 31,60" fill="#e3b85c"/>
+  <polygon points="31,60 100,100 100,180 31,140" fill="#c08a2e"/>
+  <polygon points="169,60 100,100 100,180 169,140" fill="#8f6018"/>
+ </g>
+</svg>
