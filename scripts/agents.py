@@ -340,11 +340,11 @@ def deletes(name):
     call("loads again", "worlds_load", lambda told: told["loaded"], world="old")
     call("says what would happen", "worlds_delete", lambda told: told["size-mb"] >= 1 and "undo" not in told,
          world="old", preview=True)  # fmt: skip
-    call("asks", "worlds_delete", lambda told: "nobody is in it" in told["what"], world="old")
+    question = call("asks", "worlds_delete", lambda told: "nobody is in it" in told["what"], world="old")["job"]
     server.check("nothing has happened", worlds.place.is_dir() and not worlds.kept(), "it is gone")
-    server.expect("the yes", "soulmcp yes 1", "")
+    server.expect("the yes", f"soulmcp yes {question}", "")
     server.check("it is deleted", until(20, lambda: worlds.kept() and not worlds.place.exists()), worlds.kept())
-    call("its end", "jobs_wait", lambda told: told["result"]["undo"] == 1, job=1)
+    call("its end", "jobs_wait", lambda told: told["result"]["undo"] == 1, job=question)
     call("it is gone", "worlds_list", lambda told: len(told["worlds"]) == 3 and told["not-loaded"] == [])
     well, told = agent.call("worlds_load", world="old")
     server.check("cannot be loaded", not well, told)
@@ -442,6 +442,7 @@ def killed(name):
             seen.add((function, *places))
             server.check(f"{function}, killed at {part}: in one place", places in ([True, 0], [False, 1]), places)
             server.run()
+            server.check("agents can connect again", until(10, server.is_open), "the port is closed")
             undos = agent.call("undo_list")[1]["undos"]
             if not worlds.place.is_dir():
                 call("takes it back", "undo_run", number=undos[0]["number"])
