@@ -25,7 +25,7 @@ pub const COMMAND: Command = Command::new(&["functions"], "soulmcp.functions", |
     if let Some(group) = &input.group {
         again = format!("{again} {group}");
     }
-    let lines = page(title, &functions, input.page, &again, |function| {
+    let mut lines = page(title, &functions, input.page, &again, |function| {
         let name = Message::text(&function.name).tone(Tone::Accent);
         Message::new("function.line")
             .arg(name.hover(Message::text(&function.node)))
@@ -33,6 +33,10 @@ pub const COMMAND: Command = Command::new(&["functions"], "soulmcp.functions", |
             .arg(function.tool.title.as_deref().unwrap_or("–"))
             .tone(Tone::Neutral)
     })?;
+    for plugin in call.own().core.waiting_plugins() {
+        let line = Message::new("function.waiting").arg(plugin.as_str());
+        lines.push(line.arg(plugin));
+    }
     Ok(lines.into())
 })
 .within(&SOULMCP)

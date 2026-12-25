@@ -10,7 +10,7 @@ use soulmcp_core::node::Entry;
 
 use crate::{Command, SoulMcp};
 
-soulkit::area! { Command: functions, reload, status, test, version }
+soulkit::area! { Command: allow_plugin, functions, reload, status, test, version }
 
 /// All commands of the plugin.
 pub const ALL: Commands<SoulMcp> = &[COMMANDS, key::COMMANDS];
@@ -132,6 +132,36 @@ impl Kind<SoulMcp> for FunctionName {
 
     fn explain(&self) -> Message {
         Message::new("kind.function")
+    }
+}
+
+/// The id of a plugin that offers functions, or did.
+#[derive(Clone, Copy, Debug)]
+struct PluginId;
+
+impl Kind<SoulMcp> for PluginId {
+    type Value = String;
+
+    fn parse(&self, text: &str, _: &dyn Caller<SoulMcp>) -> Result<String, Fault> {
+        let is_letter =
+            |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_');
+        if text.is_empty() || !text.chars().all(is_letter) {
+            return Err(Fault::all(
+                text,
+                Message::new("function.no-plugin").arg(text),
+            ));
+        }
+        Ok(text.to_owned())
+    }
+
+    fn suggest(&self, caller: &dyn Caller<SoulMcp>, offers: &mut Offers<'_>) {
+        for plugin in caller.own().core.plugins() {
+            offers.add(&plugin);
+        }
+    }
+
+    fn explain(&self) -> Message {
+        Message::new("kind.plugin")
     }
 }
 

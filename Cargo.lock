@@ -259,6 +259,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "shop"
+version = "0.1.0"
+dependencies = [
+ "soulkit-api",
+ "soulkit-server",
+]
+
+[[package]]
 name = "soulkit"
 version = "0.6.2"
 source = "git+https://github.com/hthoene/SoulKit?rev=321f971735670855280624820034c801ef3fe485#321f971735670855280624820034c801ef3fe485"

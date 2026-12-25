@@ -119,3 +119,26 @@ fn a_player_gives_only_what_they_have() {
     let said = says(&player, "/soulmcp key confirm mine never");
     assert!(said.contains("Only the console"), "{said}");
 }
+
+#[test]
+fn a_plugin_is_allowed_and_shut_out() {
+    let state = state("plugins");
+    let price = Tool::read("price", "What it costs.");
+    state.core.offer(vec![Source {
+        plugin: Some("shop".to_owned()),
+        tools: vec![price],
+        ..Source::default()
+    }]);
+    let console = Somebody::console(state);
+    for (line, part) in [
+        ("/soulmcp functions", "shop.price"),
+        ("/soulmcp allow-plugin shop no", "No agent"),
+        ("/soulmcp functions", "agents: 0"),
+        ("/soulmcp allow-plugin shop", "count now"),
+        ("/soulmcp functions shop", "shop.price"),
+        ("/soulmcp allow-plugin a:b", "no id"),
+    ] {
+        let said = says(&console, line);
+        assert!(said.contains(part), "{line}: {said}");
+    }
+}

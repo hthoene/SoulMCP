@@ -229,14 +229,14 @@ sequenceDiagram
 |---|---|
 | Functions | each one a function of its own in the offer. **`change` and `danger` are always *restricted***, `read` is open unless it is marked as private; `describe` is open, because it gives no power. The helper in SoulKit does this from the class, so an author cannot forget it |
 | Data | CBOR as everywhere between plugins, up to 1 MB [R]; JSON is made only at the edge. `soulkit-api` gets the conversion in both directions |
-| Description | version of the agreement, functions (name, title, text, JSON Schema of input and output, class, further nodes, marks), resources, prompts, events, guide; unknown fields are ignored, so that newer plugins work with an older SoulMCP |
+| Description | functions (name, title, text, JSON Schema of input and output, class, further nodes, marks) and guide; the version of the interface is that of the agreement. Resources, prompts and events come with MC12. Unknown fields are ignored, so that newer plugins work with an older SoulMCP |
 | Who calls | The caller is SoulMCP, which Soulshale vouches for (`caller()`). The field `_by` names the agent, whether a person confirmed, and `preview`. A plugin that relies on `_by` has to look at `caller()` first, since any plugin can write such a field; the helper does that |
 | `Unclear` | **never called again.** The agent gets "it is not known whether this happened, look first", the log the same. `NotFound`, `Disabled`, `Denied` and the like did certainly not run |
-| Long work | the function answers with an order (SoulKit's `Orders`), or late, up to 30 s |
+| Long work | the function answers late, up to 30 s; orders (SoulKit's `Orders`) with MC5, which has the jobs for them |
 | Refusal | SoulKit's `{refused, text}`; the text reaches the agent, cleaned |
 | Question | `{ask, text}`: nothing has happened yet; the gate of section 7 asks a person and calls again with `_by.confirmed` and the same input |
 | Raw data (pictures) | a field of bytes with a type |
-| Limits | 128 functions (SoulKit allows 256 entries), 64 kB description, 2 s for `describe` |
+| Limits | 128 functions (SoulKit allows 256 entries), 64 kB description. Nobody waits for `describe`, so it needs no limit of its own |
 | Java | the same two calls; the reference holds an example. A small library only if V4 says that it is needed |
 | Lines for an author | specification 16.2; V4 measures it |
 
@@ -267,8 +267,8 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
 | Part | State |
 |---|---|
 | Commands, settings with checks, messages, extensions, orders, refusals, pages | there |
-| **Module `tools`**: `Tool`, `Tools`, the description | new, in `soulkit-api` (section 2) |
-| **JSON Schema and JSON ↔ data from `record!`** | new, in `soulkit-api`; also useful for the generated reference |
+| **Module `tools`**: `Tool`, `Tools`, the description | there, in `soulkit-api` (section 2) |
+| **JSON Schema and JSON ↔ data from `record!`** | there, in `soulkit-api`; also useful for the generated reference |
 | `record!` with an example, bounds and a title for a field | small addition |
 | Reading a folder safely (section 10) | SoulEdit has something like it for its schematics; moves to SoulKit if both fit, otherwise it stays here |
 | HTTP server | stays in SoulMCP until a second plugin needs it |
