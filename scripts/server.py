@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""A real Soulshale server with SoulMCP, in a new world below target/server.
+
+usage: server.py run     starts it with its console; `stop` ends it
+
+Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
+Minecraft's EULA (https://aka.ms/MinecraftEULA). SOULSHALE names another program of the server than
+the pinned release. `extensions.py` tries SoulMCP with another plugin.
+"""
+
+import hashlib
+import os
+import pathlib
+import platform
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import urllib.request
+
+from project import ID, ROOT, TARGET
+
+RELEASE = "0.1.0-beta.39"
+GAME = "26.4.1"
+BUILDS = {
+    ("Linux", "x86_64"): ("linux-x86_64-gnu", "707b0efe4b9279966cfadf1fce92de9132593a3b30dc22ce1ed2e01c07f987d4"),
+    ("Linux", "aarch64"): ("linux-aarch64-gnu", "21b9d6bf865629d586b512fb4ef2f5088d69dea4534636105a64588a8a8efd02"),
+    ("Darwin", "arm64"): ("macos-aarch64", "ce3de8419a689b6ddeb1e8a738ed69d31c1e0242f2c96eb3e211d862efe16a52"),
+    ("Darwin", "x86_64"): ("macos-x86_64", "ff57383f2ddebff1b2331afbdd420784cc4b03f5a9c05d28a0b80f1cc5d271b7"),
+}
+SETTINGS = """online-mode=false
+level-type=minecraft\\:flat
+level-seed=1
+gamemode=creative
+allow-flight=true
+spawn-protection=0
+spawn-monsters=false
+max-tick-time=-1
+pause-when-empty-seconds=-1
+"""
+CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "soulshale-plugin-tools"
+START_SECONDS = 120
+STOP_SECONDS = 60
+
+
+def fetch(url, name, sha256):
+    """A file, downloaded once and checked."""
+    file = CACHE / name
+    if not file.exists():
+        CACHE.mkdir(parents=True, exist_ok=True)
+        print(f"downloading {url}", flush=True)
+        with urllib.request.urlopen(url) as answer:
+            content = answer.read()
+        if hashlib.sha256(content).hexdigest() != sha256:
+            sys.exit(f"{url}: another SHA-256 than expected")
+        part = file.with_name(f"{name}.{os.getpid()}")
+        part.write_bytes(content)
+        part.chmod(0o755)
+        part.replace(file)
+    return file
+
+
+def server_program():
+    """The pinned release, or the program SOULSHALE names."""
+    if own := os.environ.get("SOULSHALE"):
+        return pathlib.Path(own).resolve()
+    key = (platform.system(), platform.machine())
+    if key not in BUILDS:
+        sys.exit(f"no server build for {key}")
+    build, sha256 = BUILDS[key]
+    name = f"soulshale-{RELEASE}-mc{GAME}-{build}"
+    url = f"https://github.com/hthoene/soulshale/releases/download/v{RELEASE}%2Bmc{GAME}/{name}"
+    return fetch(url, name, sha256)
+
+
+class Server:
+    """A running server; its console output is kept in console.log and in `lines`."""
+
+    def start(self, name, files, console=False, wait=START_SECONDS):
+        """In a folder with this name; `files` says what is copied into which folder below it."""
+        self.folder = TARGET / "server" / name
+        # Minecraft's data stays unpacked for the next start, everything else is new.
+        for entry in self.folder.glob("*"):
+            if entry.name != "cache":
+                shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+        for place, sources in files.items():
+            (self.folder / place).mkdir(parents=True, exist_ok=True)
+            for source in sources:
+                if source.is_dir():
+                    shutil.copytree(source, self.folder / place / source.name)
+                else:
+                    shutil.copy(source, self.folder / place)
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = 25565 if console else free.getsockname()[1]
+        (self.folder / "eula.txt").write_text("eula=true\n")
+        (self.folder / "server.properties").write_text(f"server-port={port}\n{SETTINGS}")
+        self.run(console, wait)
+
+    def run(self, console=False, wait=START_SECONDS):
+        """Starts the program, again after a stop, with everything as it was left."""
+        self.lines = []
+        self.news = threading.Condition()
+        self.process = subprocess.Popen(
+            [server_program()],
+            cwd=self.folder,
+            stdin=None if console else subprocess.PIPE,
+            stdout=None if console else subprocess.PIPE,
+            stderr=None if console else subprocess.STDOUT,
+            text=True,
+            errors="replace",
+        )
+        if not console:
+            threading.Thread(target=self.read, daemon=True).start()
+            self.wait_for(r"Done \(", wait)
+
+    def read(self):
+        with open(self.folder / "console.log", "w") as log:
+            for line in self.process.stdout:
+                line = re.sub(r"\x1b\[[0-9;]*m", "", line.rstrip())
+                print(line, file=log, flush=True)
+                with self.news:
+                    self.lines.append(line)
+                    self.news.notify_all()
+
+    def wait_for(self, pattern, seconds, start=0):
+        """The first line from `start` on that matches."""
+
+        def find():
+            return next((l for l in self.lines[start:] if re.search(pattern, l)), None)
+
+        with self.news:
+            if self.news.wait_for(find, seconds):
+                return find()
+        self.process.kill()
+        tail = "\n".join(self.lines[-30:])
+        sys.exit(f"no line like {pattern!r} within {seconds} s:\n{tail}")
+
+    def ask(self, command, pattern, seconds=10):
+        start = len(self.lines)
+        self.process.stdin.write(command + "\n")
+        self.process.stdin.flush()
+        return self.wait_for(pattern, seconds, start)
+
+    def stop(self):
+        self.process.stdin.write("stop\n")
+        self.process.stdin.flush()
+        try:
+            code = self.process.wait(STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            sys.exit(f"the server did not stop within {STOP_SECONDS} s")
+        if code:
+            sys.exit(f"the server ended with {code}, see {self.folder / 'console.log'}")
+
+
+def report(*words):
+    # In one piece, since both builds are tried at the same time.
+    sys.stdout.write(" ".join(str(word) for word in words) + "\n")
+    sys.stdout.flush()
+
+
+def build(plugin, *kinds):
+    """The packages of a plugin of this repository, such as `examples/shop`; `.` is SoulMCP."""
+    if not os.environ.get("SKIP_BUILD"):
+        for kind in kinds:
+            env = os.environ | {"PLUGIN": plugin}
+            subprocess.run([ROOT / "scripts/package.sh", f"--{kind}"], check=True, env=env)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["run"]:
+        sys.exit(__doc__)
+    build(".", "native")
+    server = Server()
+    server.start("run", {"plugins": [ROOT / "dist" / f"{ID}.soul"]}, console=True)
+    server.process.wait()

@@ -287,6 +287,7 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | `soulmcp-http` | cases of smuggling, slow clients, wrong headers; fuzzing of head, body and JSON |
 | `soulkit-api::tools` | descriptions with faults, too large, names twice; class and *restricted* always fit together; from native, WASM and Java |
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
+| `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, reload, shut out and let in |
 | `scripts/agent.py` | server in a container, example plugin `shop` in three builds, conformance suite, Inspector; reload, stop during work, crash during work |
 | `scripts/tasks.py` | P1 to P12 with a real model, by hand before a release: prepares the world, starts Claude Code without a surface, checks the state of the server, writes the table |
 | Cost | M1 to M6 on the build server; no load on the shared test server |

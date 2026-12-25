@@ -686,7 +686,7 @@ That is all. The fields with their documentation become the JSON Schema of input
 
 In **Java** or another language the plugin offers `describe` and its functions through Soulshale's calls and writes the JSON Schema by hand: `examples/shop/java/Shop.java`. The agreement is a page of SoulKit, [docs/tools.md](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md), and needs nothing of SoulKit or SoulMCP.
 
-**Lines for one function**, `price` in the example, with imports, description and schema: 26 in Rust, the same as WASM (28 if the plugin does not use `soulkit-server`: two lines link the guest then), 25 in Java.
+**Lines for one function**, `price` in the example, with imports, description and schema: 26 in Rust, the same as WASM (28 if the plugin does not use `soulkit-server`: two lines link the guest then), 26 in Java.
 
 ### 16.3 Rules
 
