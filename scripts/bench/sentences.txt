@@ -117,6 +117,21 @@ send Lena a message | players.message
 how do I enchant a sword | game.lookup
 spawn three cows | entities.spawn
 which data packs are active | datapacks.list
+which datapacks are installed | datapacks.list
+who has the most kills on the scoreboard | scoreboard.read
+show the kills in the sidebar | scoreboard.change
+put Lena into the red team | scoreboard.change
+set the score of Kai to 10 | scoreboard.change
+who is in the blue team | scoreboard.read
+show a boss bar with a countdown | bossbars.set
+remove the boss bar | bossbars.set
+which boss bars are there | bossbars.list
+which advancements is Mia missing | advancements.list
+give Tom the advancement for killing the dragon | advancements.grant
+name this cow Berta | entities.change
+heal my wolf | entities.change
+who owns this wolf | entities.get
+what does this villager wear | entities.get
 take back what I built | undo.run, undo.list, souledit.undo
 how far is the backup | jobs.list, jobs.wait, backups.list
 abort the running backup | jobs.cancel

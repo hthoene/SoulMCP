@@ -19,6 +19,7 @@ use soulmcp_core::told::Stop;
 
 use super::Entry;
 
+pub use get::world_of;
 pub use teleport::go;
 pub use who::{Known, here, ids, in_game, listed, names, online, question};
 

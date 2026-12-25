@@ -85,7 +85,8 @@ fn places(at: BlockPos) -> (usize, usize) {
     (ChunkSection::index(at.x, at.y, at.z), biome)
 }
 
-fn stack(call: &Call<'_>, item: &Compound) -> Option<Stack> {
+/// An item with what is written on it and how much is in it.
+pub fn stack(call: &Call<'_>, item: &Compound) -> Option<Stack> {
     let number = |name| item.get(name).and_then(Nbt::as_i64);
     let mut holds = BTreeMap::new();
     for one in writing::inside(item) {
