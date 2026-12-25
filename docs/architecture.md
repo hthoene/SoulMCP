@@ -1,0 +1,385 @@
+# SoulMCP: architecture plan
+
+Basis: the behaviour specification of SoulMCP ("the specification"). State: 2026-12-24; Soulshale `dev` at `aef2b5cf3`, SoulKit 0.5.1, MCP 2026-07-28. Soulshale's code and documentation were read; nothing has been built or tried.
+
+Soulshale was asked where all this belongs; their advice and what follows from it stands in section 15. Two things are asked of them, **(a)** a command sender that a plugin opens and **(b)** live console lines. What waits for them is marked; nothing else depends on them.
+
+| Mark | Meaning |
+|---|---|
+| **[T]** | tried or measured by us |
+| **[R]** | read, not tried |
+| **[A]** | assumption or calculated |
+| **(a)**, **(b)** | waits for this wish to Soulshale, section 16 |
+| **M1** …, **V1** …, **P1** … | goals, questions of the trial, tasks: specification 19 and 20 |
+| **MC1** … | work packages, section 14 |
+| **G3** … | further gaps in Soulshale, section 16 |
+
+## Contents
+
+0. The plan in ten sentences
+1. Alternatives for the whole
+2. Crates and modules
+3. The connection
+4. From request to answer
+5. The register of functions
+6. Rights
+7. Confirmation, jobs, events
+8. Functions of other plugins
+9. Pictures
+10. Log, undo, stop
+11. What comes from SoulKit
+12. Native and WASM
+13. Tests
+14. Order of the work
+15. Soulshale's advice, and what follows
+16. Gaps in Soulshale
+17. Risks
+
+---
+
+## 0. The plan in ten sentences
+
+1. A plugin with its own small HTTP and MCP part on threads of its own, without an async runtime.
+2. One register holds all functions, ours and those of others, in the same form.
+3. The register, the keys and the settings together form one unchangeable state per key: its *view*. The list, the search and the check of a call use the same view, so a function cannot be hidden in one place and open in another.
+4. A changed right makes new views and swaps them; there is nothing to forget.
+5. A function says where it runs: beside the ticks, in a global step, or as a job; the core brings it there.
+6. Functions of other plugins come through Soulshale's calls between plugins, described once by SoulKit's `record!`.
+7. SoulMCP knows nothing about SoulEdit, SoulGuard and SoulPlots; they describe themselves, in a form that is not tied to SoulMCP.
+8. Everything that changes something passes one gate: right, limit, confirmation, log, run, log.
+9. Pictures are made from copies of chunks on a thread of its own, row by row.
+10. A trial with eight functions decides about the protocol part, the grouping and the interface for authors before anything is built broadly.
+
+## 1. Alternatives for the whole
+
+| | For | Against | |
+|---|---|---|---|
+| **A plugin that listens itself** | all calls of Soulshale, no second program, same lifetime as the server | a restart breaks the connection for seconds | **chosen**; Soulshale advises the same, off by default and bound to `127.0.0.1` |
+| Over the control socket or RCON | exists, gives the text of commands | made for panels outside the process, with full access and no rights for the single agent; plugins cannot add functions | not chosen; Soulshale advises against it, too |
+| Part of Soulshale | is always there, sees everything | every server carries it; our pace depends on theirs | not planned there |
+| Over the port of the game | works at hosts with one port | not encrypted, 8 connections an address, only GET, HEAD, POST, heads up to 8 kB [R] | only with G7 |
+
+## 2. Crates and modules
+
+```mermaid
+flowchart TD
+    plugin["soulmcp (cdylib)<br/>calls of Soulshale, our functions, commands"] --> core["soulmcp-core<br/>register, views, rights, gate, limits,<br/>keys, pages, log, MCP messages"]
+    plugin --> http["soulmcp-http<br/>listener, HTTP, TLS"]
+    plugin --> look["soulmcp-look<br/>pictures"]
+    http --> core
+    core --> ka["soulkit-api, module tools<br/>how a function is described"]
+    others["SoulEdit, SoulGuard, SoulPlots,<br/>any other plugin"] --> ka
+```
+
+| Crate | Holds | Knows Soulshale |
+|---|---|---|
+| `soulmcp-core` | everything that decides; can be tested completely without a server | no |
+| `soulmcp-http` | bytes to requests and back | no |
+| `soulmcp-look` | chunks (as plain arrays) to PNG | no |
+| `soulmcp` | the plugin; `functions/<group>/<function>.rs`, one file for each | yes |
+
+**Why no crate `soulmcp-api`:** Soulshale advises an agreement that plugins can follow without knowing SoulMCP. `Tool`, `Tools` and the description therefore go into `soulkit-api`, which our plugins use already; another reader (a panel, a console) can use the same functions.
+
+**A new function of ours is one file and one line in its group.** It consists of the records for input and output, the class, the text and the body; node, name, schema, page handling, log and check come from there. This is the same `Tool` that other authors use, so there is no second way.
+
+## 3. The connection
+
+### 3.1 Threads
+
+| Thread | Exists | Does |
+|---|---|---|
+| Listener | while an active key exists and `stop` is not in force | accepts, checks address and lockout, hands over |
+| Workers, up to 8 | when needed, ends after 30 s without work | reads a request, runs the core, writes the answer |
+| Pictures | while one is made | section 9 |
+| Log | together with the listener | writes and flushes lines |
+
+Waiting calls (`jobs.wait`, `events.wait`, streams that listen) must not each hold a worker. They are parked: the connection goes to the listener's list, which wakes them when something happens or the time is up. 32 connections are the limit, so a list is enough and no async runtime is needed.
+
+Stacks of 256 kB, buffers from a pool that is emptied after 30 s of rest. Without a key none of it exists (M1).
+
+### 3.2 HTTP
+
+Only what MCP needs: `POST /mcp`, and `GET`/`DELETE` answered with 405. HTTP/1.1.
+
+| Rule | Reason |
+|---|---|
+| Head up to 16 kB, body up to 1 MB (8 MB for `files.write` and `plugins.install`), 10 s for the head, 30 s for the body | slow and huge requests |
+| The key is checked **after the head and before the body** | strangers make us read 16 kB at most |
+| `Content-Length` or `chunked`, never both; a repeated length, folded lines and spaces before the colon are refused | smuggling behind a proxy |
+| One request per connection, then closed (`Connection: close`) | simple and safe; costs one round trip, on TLS two. Keep-alive can follow if S1 measures that it matters |
+| `Origin` and `Host` checked | web pages that reach local services |
+| `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` have to match the body | demanded by MCP [R] |
+| The address of a client behind a proxy counts only from `trusted-proxies` | lockout and allowed addresses |
+
+### 3.3 Own code or a library
+
+| | Crates [T: `cargo tree`, Linux] | For | Against |
+|---|---|---|---|
+| `rmcp` 3.17 (official, Apache-2.0) with its HTTP server | 73, with tokio and hyper | both protocol generations, maintained, new parts soon | an async runtime in a plugin that shall rest; lists per key and lazily changing functions have to be fitted in; size |
+| `hyper` 1.13 (MIT) and own MCP | about 40 [A] | HTTP in good hands | still async |
+| `tiny_http` 0.12 | 11 with JSON | small | last release 2022 |
+| **`httparse` 1.10 (MIT/Apache-2.0), own rest** | **18** with JSON, hash and random numbers | small, blocking, exactly the rules above | we maintain it; 1,500 to 2,500 lines [A] |
+
+**Chosen: own code on `httparse`**, because the current MCP has no sessions any more: a request is a POST with a JSON object, an answer is a JSON object or a short stream. The conformance suite says whether we do it right, and a fuzzer whether it holds. **The trial decides (V1).** `soulmcp-core` does not see the difference: if we change to `rmcp`, only `soulmcp-http` and the messages are replaced.
+
+TLS: `rustls` with `ring`, which SoulEdit uses already; there it added about 1 MB to the package together with the HTTP client [T]. Certificate files are read again when they change. No ACME: a proxy does that better.
+
+### 3.4 Protocol versions
+
+The core works with one form of request (method, name, arguments, client, what the client can do, key). Two thin translators make it: one for 2026-07-28 (all in `_meta`, `server/discover`), one for 2025-11-25, 2025-06-18 and 2025-03-26 (`initialize`). For the older ones we issue no session id, which they allow [R], so there is no state in them either. When nobody needs the older ones any more, one file is deleted.
+
+## 4. From request to answer
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant W as Worker thread
+    participant G as Gate (core)
+    participant S as Server tick
+    A->>W: POST /mcp, key
+    W->>W: head, key, limits
+    W->>W: body, JSON, function in the view of the key?
+    W->>G: input checked against its description
+    G->>G: rights, limit, confirmation, log line "begins"
+    alt runs beside the ticks
+        G->>G: run here
+    else needs the server
+        G->>S: next step, with budget
+        S-->>G: plain data
+    end
+    G->>W: result, log line "done"
+    W->>W: shorten, pages, JSON
+    W-->>A: answer
+```
+
+**Where a function runs**
+
+| Kind | Used by | Rule |
+|---|---|---|
+| **Beside** | files, log, search, pictures, audit | never touches the world directly |
+| **Global step** | most reading functions | copies plain data and leaves; JSON is made outside. Share of the tick for all agents together 2 ms (`tick_time_left` is asked, too) |
+| **In slices** | counting, searching | continues in the next tick |
+| **Job** | everything above | section 7 |
+
+A function gets a `Budget`; whoever has used it up is put aside. In the test build a function that takes more than 2 ms in one go fails its test.
+
+Chunks are read through `capture_queued` and `read_queued` from our own thread [R], never by loading in a tick.
+
+## 5. The register of functions
+
+```text
+Tool { name, node, title, text, input: Schema, output: Schema, class, marks, long, run }
+Register { tools: sorted by name, by_name, groups, guides, resources, prompts, events }
+View     { key, tools: indices, list_json, search_index }
+```
+
+- The register is rebuilt when a plugin comes, goes or is reloaded; that is rare and takes well below a millisecond for 300 functions [A]. It is made beside the ticks and swapped as an `Arc`.
+- A view is made when a key first calls after a change and dropped after an hour. `list_json` is the finished answer for the list, so a list costs one copy. The order is fixed by name, which MCP asks for [R].
+- **Forbidden means: not in the view.** `call`, `find_functions` and the list have no other source. The error for "forbidden" and "unknown" is made in one place that cannot tell the two apart.
+- **Search:** words of name, title, text and a small list of synonyms ("tps" → lag, "wand" → region), scored by where they stand. No model, no index file. V6 says whether that is enough.
+- **Schemas** come from `record!`: name, type, documentation, may be missing, words, bounds. No `anyOf` at the top, no references, because some clients cannot do that [R].
+
+## 6. Rights
+
+```rust
+enum Answer { Yes, Off, Key, Plugin, Missing(Node) }   // who said no, for /soulmcp test and the log
+```
+
+- Entries of level and key are sorted once into a list by exactness; the answer for a node is the most exact entry, "no" first. The result for every function is worked out when the view is made: a call checks one bit, then the rights that depend on the arguments (world, command, private data).
+- **Order:** stop → `functions.off` → key → arguments. One function in the core; the table of the specification 6.3 and 6.5 is its test.
+- **People** (creating keys, confirming, stopping) are players or the console and are asked with `has_permission` as everywhere.
+- **Agents are not asked about in the permission provider.** It knows UUIDs of players only [R], and Soulshale advises against inventing some. If they offer programs there one day, it becomes one more step between key and arguments.
+- **At once:** each change raises a number; a call whose view has an older number gets a new view first. Jobs check before each step. Streams that listen send `tools/list_changed`.
+- **`command.run` (a):** one `ProgramSender` for each running line, level 0. Its `permission` answers from the view: yes for the nodes that belong to the commands allowed by name, no for all others. So the server itself refuses what the first word does not show, for example inside `execute`. The first word is resolved through `server_commands` (aliases, namespace) before. With `commands.free = true` and the right for it, the sender has level 4 and every node.
+- Soulshale keeps refusing `commands.blocked` and what only the console may change. `/soulmcp` refuses the sender kind of programs.
+- **Fixed commands (a):** functions such as `plugins.switch` run one line that is put together from checked parts (a plugin's id from the list, never free text), with only the node for this line. Their text goes to the agent as text; we take nothing apart that Soulshale may word differently tomorrow.
+
+## 7. Confirmation, jobs, events
+
+**Confirmation.** A waiting question holds the function, the *checked* input, its SHA-256, the text for people and a time limit. A yes starts exactly this input; nothing is parsed a second time. Before it starts, the rights are checked again. For the agent it is a job with the state `waiting for a person`, so every client can wait for it.
+
+The text for people is made by us from the input: a sentence of the function with its values, cleaned. The agent's own words ("because …") stand below it, marked as such.
+
+**Jobs.** `Jobs` holds at most 64: number, key, function, state, share done, result (up to 60 kB, one hour). Long work of our plugins runs there; SoulMCP keeps their order number and hears the end as an event (`<plugin>:done`, SoulKit 13). In S7 the same list gets MCP's Tasks as a second front.
+
+**Events.** A ring of 1,000 entries, 1 MB at most, each with a running number. A handler of Soulshale is switched on with the first agent that waits for this kind and rests 10 minutes after the last (`set_armed` [R]). Chat is only kept while `chat.read` is allowed for at least one key.
+
+## 8. Functions of other plugins
+
+The basis exists: Soulshale's calls between plugins (`soulshale.interop`), which work for native, WASM and Java plugins, and SoulKit's extensions (architecture 13), which find a plugin whichever starts first. The interface of a plugin is called `<plugin>:tools`; SoulMCP finds it through `apis()` and `PLUGIN_API_ADDED`.
+
+```mermaid
+sequenceDiagram
+    participant P as Plugin "shop"
+    participant S as Soulshale
+    participant M as SoulMCP
+    P->>S: offers "shop:tools" with describe and its functions
+    S-->>M: PLUGIN_API_ADDED
+    M->>P: describe
+    P-->>M: names, texts, fields, classes
+    M->>M: check, new register, new views
+    Note over M: agents that listen hear "the list has changed"
+    M->>P: price {item, _by: {...}}
+    P-->>M: {coins: 12.5}
+    P--xS: is switched off
+    S-->>M: PLUGIN_API_REMOVED, functions disappear
+```
+
+| Point | Decision |
+|---|---|
+| Functions | each one a function of its own in the offer. **`change` and `danger` are always *restricted***, `read` is open unless it is marked as private; `describe` is open, because it gives no power. The helper in SoulKit does this from the class, so an author cannot forget it |
+| Data | CBOR as everywhere between plugins, up to 1 MB [R]; JSON is made only at the edge. `soulkit-api` gets the conversion in both directions |
+| Description | version of the agreement, functions (name, title, text, JSON Schema of input and output, class, further nodes, marks), resources, prompts, events, guide; unknown fields are ignored, so that newer plugins work with an older SoulMCP |
+| Who calls | The caller is SoulMCP, which Soulshale vouches for (`caller()`). The field `_by` names the agent, whether a person confirmed, and `preview`. A plugin that relies on `_by` has to look at `caller()` first, since any plugin can write such a field; the helper does that |
+| `Unclear` | **never called again.** The agent gets "it is not known whether this happened, look first", the log the same. `NotFound`, `Disabled`, `Denied` and the like did certainly not run |
+| Long work | the function answers with an order (SoulKit's `Orders`), or late, up to 30 s |
+| Refusal | SoulKit's `{refused, text}`; the text reaches the agent, cleaned |
+| Question | `{ask, text}`: nothing has happened yet; the gate of section 7 asks a person and calls again with `_by.confirmed` and the same input |
+| Raw data (pictures) | a field of bytes with a type |
+| Limits | 128 functions (SoulKit allows 256 entries), 64 kB description, 2 s for `describe` |
+| Java | the same two calls; the reference holds an example. A small library only if V4 says that it is needed |
+| Lines for an author | specification 16.2; V4 measures it |
+
+**In our plugins** the functions lie in the repository of each plugin (`<plugin>/src/tools.rs`); they need only `soulkit-api`, which is there already. They call the same code as commands and the interface for plugins. SoulMCP's version does not depend on theirs.
+
+Soulshale plans no register of its own for now; a helper in the SDK may follow. Then the module in SoulKit becomes a thin layer on it, and authors do not notice. The agreement is written down so that somebody without SoulKit can follow it, and offered to Soulshale for its documentation.
+
+## 9. Pictures
+
+Soulshale draws no pictures and does not want to; it gives the colours and the blocks in bulk, which is enough.
+
+**From above.** For each column the uppermost visible block, its `map_color` [R], light or dark by the height of its northern neighbour, water by depth. Chunk after chunk: a 512 × 512 area needs 1,024 chunks, but only one row of chunks at a time (32 × about 100 kB [A]) and the picture (1 MB). PNG with the `png` crate, which SoulEdit has.
+
+**At an angle, or from a point (S4).** A ray for each pixel through a packed copy of the area (up to 128 × 128 × 384, 2 bytes a block = 12.6 MB), shapes from `state_outline`, light by the side of a face, shadow of the sun as an option. 1024 × 768 rays with 100 to 300 steps are below a second on one thread [A].
+
+Grid, numbers and the frame are drawn with a small font of our own. One picture at a time; everything is freed afterwards.
+
+## 10. Log, undo, stop
+
+- **Log:** lines go through a bounded queue to the thread that writes. For *change* and *danger* the call waits until the line "begins" is written; if writing fails, the call is refused, not carried out in silence. Cleaning of secrets happens before the queue.
+- **Undo:** `Undo { number, key, function, how }`, where `how` is one of: an edit of SoulEdit, a kept file, an old value, a backup. Written to the disk with the log line.
+- **Stop:** one atomic value, read before each request and each step of a job, set without any lock; the state is kept in a file. Connections are shut down from outside.
+- **Files:** opened piece by piece relative to an open folder, links not followed (`openat2` with `RESOLVE_BENEATH` on Linux; step by step elsewhere). No check of a path followed by an opening by name.
+- **Crash:** at the start jobs that began and did not end are found in the log and reported to the key as interrupted.
+
+## 11. What comes from SoulKit
+
+| Part | State |
+|---|---|
+| Commands, settings with checks, messages, extensions, orders, refusals, pages | there |
+| **Module `tools`**: `Tool`, `Tools`, the description | new, in `soulkit-api` (section 2) |
+| **JSON Schema and JSON ↔ data from `record!`** | new, in `soulkit-api`; also useful for the generated reference |
+| `record!` with an example, bounds and a title for a field | small addition |
+| Reading a folder safely (section 10) | SoulEdit has something like it for its schematics; moves to SoulKit if both fit, otherwise it stays here |
+| HTTP server | stays in SoulMCP until a second plugin needs it |
+
+## 12. Native and WASM
+
+SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer's `network.http` answers on the game's port only, without encryption [R]. A second build would be another product with worse protection.
+
+**Plugins built as WASM add functions like all others**, with the same source. The operator allows the call with the right `plugins.call.<id>`, as Soulshale demands [R].
+
+## 13. Tests
+
+| Where | What |
+|---|---|
+| `soulmcp-core` | table of rights; all functions × all levels as a stored list, so that a change of a level is seen in the review; pages while entries come and go; budgets (M8); secrets; forbidden = unknown, byte for byte |
+| `soulmcp-http` | cases of smuggling, slow clients, wrong headers; fuzzing of head, body and JSON |
+| `soulkit-api::tools` | descriptions with faults, too large, names twice; class and *restricted* always fit together; from native, WASM and Java |
+| Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
+| `scripts/agent.py` | server in a container, example plugin `shop` in three builds, conformance suite, Inspector; reload, stop during work, crash during work |
+| `scripts/tasks.py` | P1 to P12 with a real model, by hand before a release: prepares the world, starts Claude Code without a surface, checks the state of the server, writes the table |
+| Cost | M1 to M6 on the build server; no load on the shared test server |
+
+A security review by somebody who did not write it, before S2 goes out: at least the connection, keys, rights, files, confirmation.
+
+## 14. Order of the work
+
+```mermaid
+flowchart LR
+    MC1 --> MC2 --> MC4
+    MC1 --> MC3 --> MC4
+    K9 --> MC3
+    MC4["MC4 trial"] --> D{"V1 to V7"}
+    D --> MC5 & MC6 & MC7 & MC8
+    MC5 & MC6 & MC7 & MC8 --> MC9["MC9 review, first version"]
+    MC9 --> MC10 & MC11 & MC12 & MC13
+    MC11 --> MC14
+    MC9 --> MC15 & MC16
+    A(["(a) in Soulshale"]) -.-> MC17
+    MC8 --> MC17 --> MC16
+```
+
+| Package | Contents | Needs | Step |
+|---|---|---|---|
+| **MC1** Foundation | repository, crates, settings, commands, quick check; `Tool`, register, views, rights with the whole table | | S1 |
+| **MC2** Connection | `soulmcp-http`, both protocol generations, keys, limits, lockout, stop, conformance | MC1 | S1 |
+| **K9** SoulKit | module `tools`, schema and JSON from `record!`, the agreement in writing | | S1 |
+| **MC3** Extensions | finding, asking, calling; `shop` as native, WASM, Java | MC1, K9 | S1 |
+| **MC4** Trial | 6 to 8 functions, map picture, confirmation, log; measurements and V1 to V7; report with yes or no | MC2, MC3 | S1 |
+| **MC5** Finding and long work | `find_functions`, three doors, jobs, undo | MC4 | S2 |
+| **MC6** Players and chat | specification 12.3 (S2), 12.4 | MC4 | S2 |
+| **MC7** Worlds and blocks | 12.6 (S2), `game.lookup` | MC4 | S2 |
+| **MC8** Server | log file, backup, restart, settings of the server | MC4 | S2 |
+| **MC17** Commands | `command.run`, the fixed commands with their functions (lag, plugins, settings, schedule, restore) | MC8, **(a)** | with (a), S2 at the earliest |
+| **MC9** First version | TLS, clients tried one by one, tasks P1 to P12 as far as possible, security review, documentation | MC5 to MC8 | S2 |
+| **MC10** Files, settings, plugins | 12.9 (S3, S4) as far as it does not need (a) | MC9 | S3, S4 |
+| **MC11** Building | functions in SoulEdit; there also shapes, several steps as one undo, and edits without a player that leave out what belongs to somebody (asked through SoulGuard and SoulPlots) | MC9 | S3 |
+| **MC12** Events, resources, prompts | warnings and errors of the log with (b) | MC9; (b) for one kind | S3 |
+| **MC13** Pictures at an angle, search, entities | | MC9 | S4 |
+| **MC14** SoulGuard, SoulPlots | one package in each repository | MC11 as a model | S5 |
+| **MC15** Displays, game data, spawn points | 12.8 | MC9 | S5 |
+| **MC16** Installing, data packs, foreign interfaces, OAuth, Tasks, Events | | MC10, MC17 | S6, S7 |
+
+After the trial four people can work side by side, each in folders of their own. SoulEdit, SoulGuard and SoulPlots keep precedence: SoulMCP needs from them only `tools.rs`.
+
+## 15. Soulshale's advice, and what follows
+
+Their answer describes `dev` as read, is advice and no promise. What the plan relies on was checked at the same commit.
+
+| Point | Advice | In the plan |
+|---|---|---|
+| Place | a native plugin, off by default, on `127.0.0.1`; no control socket, no RCON | as planned: without a key nothing listens |
+| Agent as sender | partly there; an issue is welcome | issue (a); until then no `command.run`, no agent as console |
+| Rights without a player | not there; no invented UUIDs; SoulMCP keeps rights and groups itself, everything denied until allowed | section 6; our first idea of a UUID for each key is dropped |
+| Functions of other plugins | `interop`, an agreement `<plugin>:tools` with `describe`, changing ones restricted, pass on the agent's name, never repeat after `Unclear` | section 8, all taken over |
+| Administration | few calls; much only as commands | specification 12, column *Today*; fixed commands with (a) |
+| Live console lines | missing; an issue is welcome; until then the file | issue (b); `log.read` reads the file |
+| Installing | file and `plugins load`; pins keep refusing | specification 12.9; native plugins need a restart |
+| Pictures | from above in the plugin; no 3D in the server | section 9; both are made in the plugin |
+| Safety | a list *never*, a list *only after a person agreed*, free lines off by default, hashed keys, limits, a log of our own | specification 7.3 says what is fixed and what the owner decides |
+
+## 16. Gaps in Soulshale
+
+Checked at `aef2b5cf3`. None of these is worked around.
+
+| | Missing | Needed for | Weight |
+|---|---|---|---|
+| **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest**; full text attached |
+| **(b)** | live console lines in batches | waiting for warnings and errors | middle; full text attached |
+| **G3** | list of all plugins with state and error; on, off, load as calls | typed answers instead of text | low once (a) is there |
+| **G4** | named backup, list, restore as calls | the same | low once (a) is there |
+| **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle |
+| **G6** | settings: catalogue, set, secret or not, needs a restart; the same for the schedule | the same | middle |
+| **G7** | encrypted HTTP for plugins on the game's port or through the tunnel | rented servers with one port | middle |
+| **G8** | a connection to a plugin wakes the sleeping server | agents at night | low |
+| **G9** | a ban with an end and a source | `players.ban` for a time | low |
+| **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low |
+
+The texts of G3 to G10 are in a file of their own. They can wait until the trial has shown that the whole is worth it.
+
+**If (a) comes late:** S1, building, players, worlds, files and the functions of other plugins do not notice. What is missing then is "do anything a command can do", and the reason for lag beyond what we can count ourselves. **If it does not come at all**, that stays so; we would not fall back on the console.
+
+## 17. Risks
+
+| Risk | What we do |
+|---|---|
+| Somebody gives everything to an agent that reads the chat | separate levels, free commands off by default, questions, `after-foreign-text`, a warning at the place where it is decided; it remains possible, and we say so |
+| An agent builds over somebody's house, because protection only knows players | specification 15: owned places are left out or a person is asked; until MC11 the area of the key |
+| MCP changes again (it became stateless only this year) | own translators of a few hundred lines, conformance suite before each release |
+| A hole in our own HTTP part | few features, key before body, fuzzing, local by default, review; exchange possible |
+| Models choose badly among so many functions | V6 before building broadly; tasks before each release |
+| Questions for a yes annoy, people switch them off | only for real dangers; measured in 20.4; "for one hour" |
+| (a) comes late or differently | specification 12.11 shows what works without it; the package MC17 stands alone |
+| The functions of other plugins are badly described | budgets, a check with a clear message, a guide with good examples |
+| Effort beside SoulEdit, SoulGuard, SoulPlots | the trial is small and ends with a decision |
