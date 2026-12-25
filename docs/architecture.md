@@ -261,6 +261,8 @@ Soulshale draws no pictures and does not want to; it gives the colours and the b
 
 **At an angle, or from a point (S4).** A ray for each pixel through a packed copy of the area (up to 128 × 128 × 384, 2 bytes a block = 12.6 MB), shapes from `state_outline`, light by the side of a face, shadow of the sun as an option. 1024 × 768 rays with 100 to 300 steps are below a second on one thread [A].
 
+**As text** (`functions/world/area.rs`). `world.blocks` and `world.heights` copy a box row by row of chunks beside the ticks, never load or generate one, and say how many are missing. Each section is counted by the numbers of its palette, so a name is looked up once and not for each block. An answer stays within `answers.size-kb`.
+
 Grid, numbers and the frame are drawn with a small font of our own. One picture at a time; everything is freed afterwards.
 
 ## 10. Log, undo, stop
