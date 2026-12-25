@@ -10,6 +10,7 @@ use soulmcp_core::Core;
 use soulmcp_core::chat::{Chat, Said, Typed, is_public, typed};
 use soulmcp_core::gate::now;
 
+use super::super::happening;
 use super::super::tick::failed;
 
 static CHAT: Mutex<Chat> = Mutex::new(Chat::new());
@@ -30,13 +31,15 @@ fn keep(player: Player, name: String, to: Option<String>, text: &str) {
     if to.is_some() && !HEARS_PRIVATE.load(Ordering::Acquire) {
         return;
     }
-    chat().keep(Said {
+    let said = Said {
         at: now(),
         by: name,
         player: Some(player.uuid().to_u128()),
         to,
         text: text.to_owned(),
-    });
+    };
+    happening::said(&said);
+    chat().keep(said);
 }
 
 /// Is ready to listen. In `load`; until [`follow`] wants it the server does not even make these

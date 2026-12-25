@@ -317,6 +317,8 @@ fn watch(state: &Arc<State>, server: &Server<Desk>, tls: Option<&Tls>, is_over: 
         }
         state.gate.tidy(&state.core, state.as_ref());
         functions::chat::follow(&state.core, state.gate.is_over());
+        functions::happening::look(state);
+        state.ask_news();
         let settings = state.core.settings.get();
         if state.gate.undos.is_due(now(), &settings.undo) {
             let own = Arc::clone(state);
@@ -335,6 +337,8 @@ fn watch(state: &Arc<State>, server: &Server<Desk>, tls: Option<&Tls>, is_over: 
         let own = Arc::clone(state);
         is_told = scheduler::run_async(move || own.connection.update(&own)).is_ok();
     }
+    // The last key may be gone, and nobody looks after this from now on.
+    state.gate.tidy_events(&state.core, state.as_ref());
 }
 
 fn stop_file(state: &State) -> PathBuf {

@@ -11,6 +11,7 @@ use soulkit_server::sdk::event::{
 use soulkit_server::sdk::{Load, Mode, Priority, Result, scheduler};
 use soulmcp_core::gate::now;
 
+use super::happening;
 use super::server::restart;
 
 /// A backup.
@@ -92,6 +93,7 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
             backup.state = state;
         }
         BELL.notify_all();
+        happening::backup(event.ok());
         Ok(())
     })?;
     let schedule = load
@@ -99,13 +101,15 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
         .priority(Priority::MONITOR);
     schedule.ignore_cancelled().handle(|_, _, event| {
         let mut known = known();
+        let due = now() + u64::from(event.seconds());
         known.plan = Some(Plan {
             number: known.plans,
-            due: now() + u64::from(event.seconds()),
+            due,
         });
         known.plans += 1;
         BELL.notify_all();
         drop(known);
+        happening::restart(Some(due));
         if !IS_OURS.swap(false, Ordering::AcqRel) {
             // It has taken the place of ours, if there was one. It touches a file.
             scheduler::run_async(restart::called_off)?;
@@ -115,6 +119,7 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
     load.on::<ServerRestartCancel>().handle(|_, _, _| {
         known().plan = None;
         BELL.notify_all();
+        happening::restart(None);
         // It touches a file.
         scheduler::run_async(restart::called_off)?;
         Ok(())

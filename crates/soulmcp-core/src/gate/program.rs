@@ -286,7 +286,7 @@ impl Gate {
         }
         if let Err(error) = runner.beside(&job, Some(&person)) {
             let why = format!("A person has agreed, but it cannot begin. {error}");
-            self.jobs.end(number, Told::error(why), Instant::now());
+            self.end_job(number, Told::error(why));
             self.settle(core);
         }
     }

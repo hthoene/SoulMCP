@@ -4,7 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use super::form::{self, Given};
-use super::{Read, Wish, Wrong, call, client, code, list, unknown};
+use super::{List, Read, Wish, Wrong, client, code, common, list, unknown};
 use crate::told::unbase64;
 
 /// The version.
@@ -30,6 +30,41 @@ fn plain(value: &str) -> Option<String> {
         Some(coded) => String::from_utf8(unbase64(coded)?).ok(),
         None => Some(value.to_owned()),
     }
+}
+
+impl List {
+    const ALL: [Self; 4] = [Self::Functions, Self::Prompts, Self::Resources, Self::Kinds];
+
+    /// What stands in the messages about it, and how a request asks for them.
+    const fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Functions => ("tools", "toolsListChanged"),
+            Self::Prompts => ("prompts", "promptsListChanged"),
+            Self::Resources => ("resources", "resourcesListChanged"),
+            Self::Kinds => ("events", "eventsListChanged"),
+        }
+    }
+}
+
+/// `events/poll`. Our marks are the numbers of events.
+fn poll(params: &Map<String, Value>) -> Result<Wish, Wrong> {
+    let wrong = |text| Wrong::new(400, code::PARAMS, text);
+    let name = params.get("name").and_then(Value::as_str);
+    let name = name.ok_or_else(|| wrong("name has to be a kind of event."))?;
+    let after = match params.get("cursor") {
+        None | Some(Value::Null) => None,
+        Some(mark) => {
+            let mark = mark.as_str().and_then(|mark| mark.parse().ok());
+            Some(mark.ok_or_else(|| wrong("This cursor is unknown."))?)
+        }
+    };
+    let number = |name: &str| params.get(name).and_then(Value::as_u64);
+    Ok(Wish::Poll {
+        name: name.to_owned(),
+        after,
+        limit: number("maxEvents"),
+        since: number("maxAgeMs"),
+    })
 }
 
 pub(super) fn read<'h>(
@@ -72,22 +107,29 @@ pub(super) fn read<'h>(
     }
     let wish = match method {
         "server/discover" => Wish::Discover,
-        "tools/list" => list(params)?,
-        "tools/call" => {
-            let wish = call(params)?;
-            let named = params.get("name").and_then(Value::as_str);
-            if head("mcp-name").and_then(plain).as_deref() != named {
-                return Err(differs("Mcp-Name"));
-            }
-            wish
-        }
         "subscriptions/listen" => {
             let kinds = params.get("notifications");
-            let functions = kinds.and_then(|kinds| kinds.get("toolsListChanged"));
-            Wish::Listen(functions == Some(&Value::Bool(true)))
+            let is_wanted = |list: &List| {
+                let said = kinds.and_then(|kinds| kinds.get(list.names().1));
+                said == Some(&Value::Bool(true))
+            };
+            Wish::Listen(List::ALL.into_iter().filter(is_wanted).collect())
         }
-        other => return Err(unknown(other)),
+        "events/list" => list(Wish::Kinds, params)?,
+        "events/poll" => poll(params)?,
+        other => common(other, params).unwrap_or_else(|| Err(unknown(other)))?,
     };
+    // The head repeats what a request is about.
+    let about = match wish {
+        Wish::Call { .. } | Wish::Prompt { .. } | Wish::Poll { .. } => Some("name"),
+        Wish::Read(_) => Some("uri"),
+        _ => None,
+    };
+    if let Some(about) = about
+        && head("mcp-name").and_then(plain).as_deref() != params.get(about).and_then(Value::as_str)
+    {
+        return Err(differs("Mcp-Name"));
+    }
     // It stands beside the fields of the function, so no model can write it.
     let given = params.get("requestState").and_then(Value::as_str);
     let given = given.map(|token| {
@@ -133,12 +175,11 @@ fn of_stream(id: &Value) -> Value {
 }
 
 /// The first message of a stream that listens: what it will tell.
-pub fn listens(id: &Value, functions: bool) -> Value {
-    let kinds = if functions {
-        json!({ "toolsListChanged": true })
-    } else {
-        json!({})
-    };
+pub fn listens(id: &Value, lists: &[List]) -> Value {
+    let kinds = lists
+        .iter()
+        .map(|list| (list.names().1.to_owned(), true.into()));
+    let kinds: Map<_, _> = kinds.collect();
     json!({
         "jsonrpc": "2.0",
         "method": "notifications/subscriptions/acknowledged",
@@ -146,11 +187,11 @@ pub fn listens(id: &Value, functions: bool) -> Value {
     })
 }
 
-/// Tells that the functions are other ones now.
-pub fn functions_changed(id: &Value) -> Value {
+/// Tells that a list is another one now.
+pub fn changed(id: &Value, list: List) -> Value {
     json!({
         "jsonrpc": "2.0",
-        "method": "notifications/tools/list_changed",
+        "method": format!("notifications/{}/list_changed", list.names().0),
         "params": { "_meta": of_stream(id) },
     })
 }

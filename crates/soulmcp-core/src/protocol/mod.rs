@@ -9,6 +9,8 @@ pub mod form;
 pub mod legacy;
 pub mod modern;
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value, json};
 
 use form::Given;
@@ -27,6 +29,10 @@ pub mod code {
     pub const HEADER: i32 = -32020;
     /// This version is not spoken here.
     pub const VERSION: i32 = -32022;
+    /// There is no such kind of event.
+    pub const UNKNOWN: i32 = -32023;
+    /// Something here is broken.
+    pub const BROKEN: i32 = -32603;
 }
 
 /// All versions that are spoken, the best one first.
@@ -64,8 +70,49 @@ pub enum Wish {
         /// Its fields.
         input: Value,
     },
-    /// To hear of changes; whether of those of its functions.
-    Listen(bool),
+    /// To hear of changes in these lists.
+    Listen(Vec<List>),
+    /// The list of what it can read by an address.
+    Resources,
+    /// The list of addresses with blanks.
+    Templates,
+    /// To read what stands at this address.
+    Read(String),
+    /// The list of ready-made tasks.
+    Prompts,
+    /// A ready-made task.
+    Prompt {
+        /// Its name.
+        name: String,
+        /// What belongs into its blanks.
+        given: BTreeMap<String, String>,
+    },
+    /// The list of kinds of events.
+    Kinds,
+    /// What has happened.
+    Poll {
+        /// The kind.
+        name: String,
+        /// Where the answer before has ended; `None` for the first time.
+        after: Option<u64>,
+        /// How many events it takes at most.
+        limit: Option<u64>,
+        /// How old they may be, in milliseconds.
+        since: Option<u64>,
+    },
+}
+
+/// A list of which a stream tells that it is another one now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum List {
+    /// The functions.
+    Functions,
+    /// The ready-made tasks.
+    Prompts,
+    /// What can be read by an address.
+    Resources,
+    /// The kinds of events.
+    Kinds,
 }
 
 /// A request.
@@ -128,6 +175,13 @@ impl Wrong {
             text: text.into(),
             data: None,
         }
+    }
+
+    /// Says more, for programs.
+    #[must_use]
+    pub fn with(mut self, data: Value) -> Self {
+        self.data = Some(data);
+        self
     }
 
     fn of(mut self, id: &Value) -> Self {
@@ -250,12 +304,44 @@ fn call(params: &Map<String, Value>) -> Result<Wish, Wrong> {
     Ok(Wish::Call { name, input })
 }
 
-/// `tools/list`. The list comes in one piece, so nobody can have a mark to go on from.
-fn list(params: &Map<String, Value>) -> Result<Wish, Wrong> {
+/// What all versions have. `None` for another method.
+fn common(method: &str, params: &Map<String, Value>) -> Option<Result<Wish, Wrong>> {
+    Some(match method {
+        "tools/list" => list(Wish::List, params),
+        "tools/call" => call(params),
+        "resources/list" => list(Wish::Resources, params),
+        "resources/templates/list" => list(Wish::Templates, params),
+        "resources/read" => {
+            let uri = params.get("uri").and_then(Value::as_str);
+            let uri = uri.map(|uri| Wish::Read(uri.to_owned()));
+            uri.ok_or_else(|| Wrong::new(400, code::PARAMS, "uri has to be an address."))
+        }
+        "prompts/list" => list(Wish::Prompts, params),
+        "prompts/get" => prompt(params),
+        _ => return None,
+    })
+}
+
+/// A list. Each comes in one piece, so nobody can have a mark to go on from.
+fn list(wish: Wish, params: &Map<String, Value>) -> Result<Wish, Wrong> {
     if params.get("cursor").is_some_and(|cursor| !cursor.is_null()) {
         return Err(Wrong::new(400, code::PARAMS, "This cursor is unknown."));
     }
-    Ok(Wish::List)
+    Ok(wish)
+}
+
+/// `prompts/get`.
+fn prompt(params: &Map<String, Value>) -> Result<Wish, Wrong> {
+    let wrong = |text| Wrong::new(400, code::PARAMS, text);
+    let name = params.get("name").and_then(Value::as_str);
+    let name = name.ok_or_else(|| wrong("name has to be the name of a prompt."))?;
+    let given = match params.get("arguments") {
+        None | Some(Value::Null) => BTreeMap::new(),
+        Some(given) => serde_json::from_value(given.clone())
+            .map_err(|_| wrong("arguments has to be an object of texts."))?,
+    };
+    let name = name.to_owned();
+    Ok(Wish::Prompt { name, given })
 }
 
 fn unknown(method: &str) -> Wrong {

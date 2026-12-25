@@ -1,7 +1,8 @@
 //! Our own functions for agents: a file each, in the folder of its group. What a function takes and
 //! answers are records; name, schema, right, check and log come from there.
 //!
-//! A new function is a file with an [`Own`], and its name in the group.
+//! A new function is a file with an [`Own`], and its name in the group. Resources and prompts are in
+//! [`more`], kinds of events in [`happening`].
 
 mod advancements;
 mod backups;
@@ -10,15 +11,18 @@ pub mod chat;
 mod config;
 mod datapacks;
 mod entities;
+mod events;
 mod files;
 #[cfg(test)]
 mod finding;
 mod game;
+pub mod happening;
 #[cfg(feature = "invented")]
 pub mod invented;
 mod jobs;
 mod log;
 mod me;
+mod more;
 mod names;
 pub mod operator;
 mod places;
@@ -126,6 +130,7 @@ const ALL: &[&[Entry]] = &[
     config::GROUP,
     datapacks::GROUP,
     entities::GROUP,
+    events::GROUP,
     files::GROUP,
     game::GROUP,
     chat::GROUP,
@@ -158,6 +163,7 @@ pub fn source(others: &[Source]) -> Source {
     let tools = tools.chain(invented::tools().into_iter().map(Arc::new));
     Source {
         tools: tools.collect(),
+        more: Arc::clone(&more::OURS),
         ..Source::default()
     }
 }

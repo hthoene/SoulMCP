@@ -14,7 +14,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
     (
         "none",
         None,
-        &["me", "jobs.cancel", "jobs.list", "jobs.wait"],
+        &["events.wait", "me", "jobs.cancel", "jobs.list", "jobs.wait"],
     ),
     (
         "look",
@@ -26,6 +26,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "datapacks.list",
             "entities.get",
             "entities.list",
+            "events.wait",
             "game.lookup",
             "jobs.cancel",
             "jobs.list",

@@ -64,8 +64,8 @@ class Agent:
         if self.version == NEW:
             params["_meta"] = {f"{META}protocolVersion": NEW, f"{META}clientCapabilities": {}}
             head["Mcp-Method"] = method
-            if "name" in params:
-                head["Mcp-Name"] = params["name"]
+            if named := params.get("name") or params.get("uri"):
+                head["Mcp-Name"] = named
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
         line = self.connection()
         line.request("POST", "/mcp", body, head | others)

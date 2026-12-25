@@ -18,6 +18,7 @@ use soulkit_api::tools::{Class, json as data};
 
 use crate::core::Core;
 use crate::doors::{self, DOORS, FIND, PREVIEW};
+use crate::events::Events;
 use crate::guard::Guard;
 use crate::hide::plain;
 use crate::jobs::{Asked, Job, Jobs};
@@ -25,18 +26,22 @@ use crate::journal::{Journal, Line, Shown, What};
 use crate::key::{Confirm, Hash, Key, hash, split};
 use crate::lock::Lock;
 use crate::protocol::form::{self, Given};
-use crate::protocol::{Ask, Era, Said, VERSIONS, Wish, Wrong, code, legacy, modern};
+use crate::protocol::{Ask, Era, Said, VERSIONS, Wish, Wrong, code, legacy};
 use crate::register::{Function, Register};
 use crate::search::search;
 use crate::settings::{Listen, Settings};
 use crate::told::{Done, Question, Stop, Told};
 use crate::undo::{New, NoRoom, Undos, Whose};
 use crate::usage::{Full, Seen, Usage};
-use crate::view::View;
+use crate::view::{View, WAIT};
 
+mod beside;
+mod happened;
+mod listen;
 mod program;
 mod work;
 
+pub use happened::{Heard, ToldEvent};
 pub use work::Far;
 
 /// How long programs may keep the list of functions.
@@ -73,6 +78,9 @@ pub trait Runner: Send + Sync {
 
     /// Tells them that whoever sits at the program of the agent has answered, and whether they agree.
     fn settled(&self, job: &Job, agrees: bool);
+
+    /// Hears that other kinds of [`events`](Gate::events) are followed now than before.
+    fn follows(&self);
 
     /// Shows a line of the log on the console.
     fn log(&self, line: &str);
@@ -355,6 +363,8 @@ pub struct Gate {
     pub journal: Journal,
     /// What can be taken back.
     pub undos: Undos,
+    /// What has happened, for agents that wait for it.
+    pub events: Events,
     guard: Guard,
     /// The questions that programs of agents show.
     programs: program::Programs,
@@ -395,6 +405,7 @@ impl Gate {
             jobs: Jobs::default(),
             journal: Journal::new(folder),
             undos: Undos::open(folder),
+            events: Events::new(now()),
             guard: Guard::default(),
             programs: program::Programs::default(),
             usages: Mutex::default(),
@@ -410,6 +421,7 @@ impl Gate {
         self.is_over.store(is_over, Ordering::Release);
         core.changed();
         self.jobs.ring();
+        self.events.ring_all();
         self.settle(core);
     }
 
@@ -550,10 +562,8 @@ impl Gate {
         usage.see(Seen { at, from }, client.as_deref());
         usage.shows(ask.shows_questions);
         usage.stays(client.as_deref(), Instant::now());
-        if !matches!(ask.wish, Wish::Call { .. })
-            && let Err(full) = other(core, &view, &usage)
-        {
-            return failed(ask.wrong(429, code::REQUEST, full.why()));
+        if let Err(wrong) = beside::take(core, &view, &usage, &ask) {
+            return failed(wrong);
         }
         let mut named = None;
         let result = match &ask.wish {
@@ -573,7 +583,7 @@ impl Gate {
                 result
             }
             Wish::Call { name, input } => {
-                let is_gone = || way.is_gone();
+                let is_gone = || way.is_gone() || self.may_go_on(core, visitor).is_err();
                 let called = self.call(
                     core,
                     runner,
@@ -594,14 +604,28 @@ impl Gate {
                     Some(program::Way::Kept) => return None,
                 }
             }
-            Wish::Listen(functions) => {
+            Wish::Listen(hears) => {
                 let Some(_running) = usage.listen() else {
                     let text = "This key listens in too many streams already.";
                     return failed(ask.wrong(429, code::REQUEST, text));
                 };
                 // Whoever has hung up does not hear of an error either.
-                let _ = self.listen(core, visitor, &ask, *functions, client.as_deref(), way);
+                let _ = self.listen(core, visitor, &ask, hears, client.as_deref(), way);
                 return None;
+            }
+            _ => {
+                let whose = beside::Whose {
+                    core,
+                    runner,
+                    view: &view,
+                    visitor,
+                    usage: &usage,
+                    is_gone: &|| way.is_gone() || self.may_go_on(core, visitor).is_err(),
+                };
+                match self.beside(whose, &ask) {
+                    Ok(result) => result,
+                    Err(wrong) => return failed(wrong),
+                }
             }
         };
         let message = Some(ask.result(result, &self.ours));
@@ -609,55 +633,6 @@ impl Gate {
             session: named,
             ..Answer::new(200, message)
         })
-    }
-
-    /// Tells an agent of changes until one of the two has enough.
-    fn listen(
-        &self,
-        core: &Core,
-        visitor: &Visitor,
-        ask: &Ask,
-        functions: bool,
-        client: Option<&str>,
-        way: &mut dyn Way,
-    ) -> io::Result<()> {
-        let usage = self.usage(&visitor.id);
-        let list = || {
-            let view = core.view(&visitor.id)?;
-            let is_short = is_short(core, &view, &usage, client);
-            Some((view, is_short))
-        };
-        // Always read before anything is looked at, and both before the agent knows that we listen,
-        // so that no change falls in between.
-        let mut seen = core.changes();
-        let mut known = list();
-        way.send(&modern::listens(&ask.id, functions))?;
-        loop {
-            if self.may_go_on(core, visitor).is_err() {
-                return way.send(&ask.result(modern::stream_ends(&ask.id), &self.ours));
-            }
-            core.wait_change(seen, KEEP_ALIVE);
-            if way.is_gone() {
-                return Ok(());
-            }
-            let changes = core.changes();
-            if changes == seen {
-                usage.stays(client, Instant::now());
-                way.keep_alive()?;
-                continue;
-            }
-            seen = changes;
-            let Some((view, is_short)) = list() else {
-                continue;
-            };
-            let was = known.replace((Arc::clone(&view), is_short));
-            let is_same = was.is_some_and(|(known, was_short)| {
-                doors::is_same_list((&known, was_short), (&view, is_short))
-            });
-            if functions && !is_same {
-                way.send(&modern::functions_changed(&ask.id))?;
-            }
-        }
     }
 
     /// Calls a function by the name the agent knows. The error is about a function that does not
@@ -794,7 +769,7 @@ impl Gate {
         };
         let time = Instant::now();
         let tool = &function.tool;
-        if let Some(missing) = lacks(view, function) {
+        if let Some(missing) = view.lacks(function) {
             return refused(format!(
                 "Your key does not have the right {missing} for this."
             ));
@@ -1156,7 +1131,7 @@ impl Gate {
             format!("A person has said no, so nothing has happened: {why}")
         };
         self.write_job(core, runner, job, Some(person), why);
-        self.jobs.end(job.number, Told::error(text), Instant::now());
+        self.end_job(job.number, Told::error(text));
         self.settle(core);
     }
 
@@ -1223,10 +1198,12 @@ impl Gate {
         if !self.jobs.is_empty() {
             for job in self.jobs.tidy(Instant::now()) {
                 self.write_job(core, runner, &job, None, "nobody has answered");
+                self.tell_job(&job);
             }
             self.jobs
                 .retain(|id| core.key(id).is_some_and(|key| counts(&key).is_ok()));
         }
+        self.tidy_events(core, runner);
         self.settle(core);
     }
 
@@ -1241,6 +1218,7 @@ impl Gate {
             }
         }
         self.jobs.retain(|own| own != id);
+        self.events.forget(id);
     }
 
     /// One line a minute for all calls of a key that were over a limit.
@@ -1345,14 +1323,6 @@ fn in_words(data: &Value) -> String {
     format!("{}…", text.chars().take(MOST).collect::<String>())
 }
 
-/// The first right a function needs beside its own that the key does not have.
-fn lacks<'a>(view: &View, function: &'a Function) -> Option<&'a str> {
-    let tool = &function.tool;
-    let private = tool.private.then_some(crate::node::PRIVATE);
-    let mut needed = tool.needs.iter().map(String::as_str).chain(private);
-    needed.find(|right| !view.rights.allow(right))
-}
-
 /// Whether a key counts now, or why not.
 fn counts(key: &Key) -> Result<(), &'static str> {
     if key.is_paused {
@@ -1445,13 +1415,24 @@ fn instructions(view: &View) -> String {
     if !groups.is_empty() && groups.len() < 800 {
         text = format!("{text} Groups of functions: {groups}.");
     }
+    if view.function(WAIT).is_some() {
+        text.push_str(
+            " events_wait tells you when something happens, such as a player joining or a job of \
+             yours ending.",
+        );
+    }
     text
 }
 
 fn discover(view: &View) -> Map<String, Value> {
+    let tells = json!({ "listChanged": true });
+    let mut capabilities = json!({ "tools": tells, "prompts": tells, "resources": tells });
+    if view.function(WAIT).is_some() {
+        capabilities["extensions"] = json!({ "io.modelcontextprotocol/events": tells });
+    }
     let mut result = fields(json!({
         "supportedVersions": VERSIONS,
-        "capabilities": { "tools": { "listChanged": true } },
+        "capabilities": capabilities,
         "instructions": instructions(view),
     }));
     result.append(&mut fresh());
@@ -1461,7 +1442,7 @@ fn discover(view: &View) -> Map<String, Value> {
 fn initialize(view: &View, version: &str, ours: &Value) -> Map<String, Value> {
     fields(json!({
         "protocolVersion": legacy::agreed(version),
-        "capabilities": { "tools": {} },
+        "capabilities": { "tools": {}, "prompts": {}, "resources": {} },
         "serverInfo": ours,
         "instructions": instructions(view),
     }))

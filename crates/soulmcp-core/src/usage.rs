@@ -55,6 +55,8 @@ struct Used {
     calls: Bucket,
     pictures: Bucket,
     others: Bucket,
+    /// Requests for events.
+    polls: Bucket,
     connections: usize,
     at_once: u32,
     listening: u32,
@@ -235,6 +237,13 @@ impl Usage {
     pub fn other(&self, limits: &Limits, now: Instant) -> Result<(), Full> {
         let a_minute = limits.requests_a_minute;
         let taken = self.used().others.take(a_minute, a_minute, now);
+        taken.map_err(Full::Others)
+    }
+
+    /// Takes a request for events. There may be as many as of all others together.
+    pub fn poll(&self, limits: &Limits, now: Instant) -> Result<(), Full> {
+        let a_minute = limits.requests_a_minute;
+        let taken = self.used().polls.take(a_minute, a_minute, now);
         taken.map_err(Full::Others)
     }
 

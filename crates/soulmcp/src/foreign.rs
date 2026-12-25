@@ -14,8 +14,9 @@ use soulkit_api::{Api, Fault};
 use soulkit_server::api::{Extensions, Gate, News};
 use soulkit_server::sdk::calls::{Data, apis};
 use soulkit_server::sdk::{Ctx, Error, ErrorCode, Load, Mode, Owner, Result, warn};
-use soulmcp_core::register::Source;
+use soulmcp_core::register::{More, Source};
 
+mod news;
 mod run;
 
 /// How long a call may take. The server ends each with an answer after 30 seconds; this is for a
@@ -44,6 +45,7 @@ struct Shared {
 struct Found {
     api: &'static Api,
     source: Source,
+    reading: news::Reading,
 }
 
 /// The calls whose answer is still to come.
@@ -203,14 +205,26 @@ impl Shared {
                 for left_out in &adds.left_out {
                     let (name, why) = (&left_out.name, &left_out.why);
                     warn!(
-                        "{plugin} offers a function for agents that does not count, {name}: {why}"
+                        "{plugin} offers something for agents that does not count, {name}: {why}"
                     );
                 }
                 let source = Source {
                     guide: adds.guide,
+                    more: Arc::new(More {
+                        resources: adds.resources,
+                        prompts: adds.prompts,
+                        kinds: adds.events,
+                    }),
                     ..Source::new(Some(&plugin), adds.tools)
                 };
-                locked(&self.found).insert(plugin, Found { api, source });
+                locked(&self.found).insert(
+                    plugin,
+                    Found {
+                        api,
+                        source,
+                        reading: news::Reading::default(),
+                    },
+                );
             }
             News::Gone { plugin } => {
                 locked(&self.found).remove(&plugin);

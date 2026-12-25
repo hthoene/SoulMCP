@@ -1,4 +1,5 @@
-//! The example of SoulMCP: a plugin that offers functions to AI agents. It knows nothing of SoulMCP
+//! The example of SoulMCP: a plugin that offers functions to AI agents, with something to read by an
+//! address, a ready-made task and an event. It knows nothing of SoulMCP
 //! and runs without it. The same source makes the native and the WASM build, and `java/Shop.java`
 //! is the same plugin in Java.
 
@@ -8,7 +9,7 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use soulkit_api::orders::new_id;
-use soulkit_api::tools::{Follow, Instead, Progress, Tool, Tools};
+use soulkit_api::tools::{Feed, Follow, Instead, Kind, Progress, Prompt, Resource, Tool, Tools};
 use soulkit_api::{Refused, record};
 use soulkit_server::sdk::{self, prelude::*};
 
@@ -25,6 +26,24 @@ record! {
     pub struct Price {
         /// Coins for one piece; missing if it is not for sale.
         coins: Option<f64>,
+    }
+}
+
+record! {
+    /// An item for sale.
+    pub struct Item {
+        /// Which one.
+        item: String,
+        /// Coins for one piece.
+        coins: f64,
+    }
+}
+
+record! {
+    /// All there is.
+    pub struct Prices {
+        /// What is for sale.
+        items: Vec<Item>,
     }
 }
 
@@ -67,6 +86,8 @@ struct Shop {
     prices: BTreeMap<String, f64>,
     /// What is on its way, by the id of the order, and since when.
     deliveries: BTreeMap<String, (Delivery, Instant)>,
+    /// What agents can wait for. It keeps nothing while none does.
+    feed: Feed,
 }
 
 impl Shop {
@@ -105,6 +126,7 @@ impl Shop {
 
 impl Plugin for Shop {
     fn load(load: &mut Load<Self>) -> Result<Self> {
+        let feed = Feed::new();
         Tools::new(load, "shop")
             .guide("Ask for the price before you change it.")
             .add(
@@ -112,6 +134,19 @@ impl Plugin for Shop {
                 |shop, _, ask: Ask| {
                     Ok(Price {
                         coins: shop.prices.get(&ask.item).copied(),
+                    })
+                },
+            )
+            .add(
+                Tool::read("prices", "Everything the shop sells, with its price."),
+                |shop, _, ()| {
+                    let items = shop.prices.iter();
+                    let items = items.map(|(item, coins)| Item {
+                        item: item.clone(),
+                        coins: *coins,
+                    });
+                    Ok(Prices {
+                        items: items.collect(),
                     })
                 },
             )
@@ -130,7 +165,9 @@ impl Plugin for Shop {
                         let NewPrice { item, coins } = new;
                         return Err(Instead::Ask(format!("{item} for {coins} coins")));
                     }
-                    shop.prices.insert(new.item, coins);
+                    let NewPrice { item, .. } = new;
+                    shop.prices.insert(item.clone(), coins);
+                    shop.feed.tell("repriced", || Item { item, coins });
                     Ok(Changed { before, coins })
                 },
             )
@@ -143,10 +180,33 @@ impl Plugin for Shop {
                 |shop, _, wanted: Delivery| Err::<Delivery, _>(shop.order(wanted)),
             )
             .orders(|shop, _, _, follow| shop.delivery(&follow))
+            .resource(
+                Resource::new("prices", "Everything the shop sells.", "prices").title("Price list"),
+            )
+            .prompt(
+                Prompt::new(
+                    "sale",
+                    "Makes something cheaper.",
+                    "Make {item} a tenth cheaper in the shop.\nNot below {least} coins.",
+                )
+                .title("Sale")
+                .blank("item", "The item, for example minecraft:diamond.")
+                .may_blank("least", "The lowest price.")
+                .needs("price")
+                .needs("set-price"),
+            )
+            .events(
+                [Kind::new("repriced", "An item costs something else.", "price").of::<Item>()],
+                &feed,
+            )
             .register()?;
         let prices = [("minecraft:diamond".to_owned(), 12.5)].into();
         let deliveries = BTreeMap::new();
-        Ok(Self { prices, deliveries })
+        Ok(Self {
+            prices,
+            deliveries,
+            feed,
+        })
     }
 }
 

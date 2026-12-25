@@ -274,10 +274,19 @@ settings! {
 }
 
 settings! {
+    /// What agents can wait for with events.wait.
+    pub struct Happening {
+        /// Milliseconds a tick takes on average within five seconds from which on it counts as slow
+        /// for server.slow. Above 50 the server falls behind.
+        slow_ms: u32 = 50 => Whole(1, 10_000),
+    }
+}
+
+settings! {
     /// What players say and do. You answer for what leaves the server through an agent.
     pub struct Private {
         /// Lines of the chat that are kept for chat.read, in memory only, and only while there is a
-        /// key that may read them. 0 keeps none.
+        /// key that may read them. 0 keeps none, and events.wait tells of none.
         chat_lines: usize = 2000 => Whole(0, 2000),
         /// Commands of your plugins whose words log.read may show to every agent: ["home", "warp"].
         /// The harmless commands of the game are known. Of all others only the name is shown, since
@@ -313,6 +322,7 @@ settings! {
         limits: Limits,
         answers: Answers,
         log: Log,
+        events: Happening,
         private: Private,
         undo: Undoing,
         files: Files,

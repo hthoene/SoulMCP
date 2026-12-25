@@ -29,6 +29,10 @@ const FUNCTIONS: &str = "\
 What agents can call, and the levels a key can begin with. `soulmcp key allow` and `deny` change it
 for a single key. Functions of other plugins are not here: `/soulmcp functions` lists them.";
 
+const BESIDE: &str = "\
+They have no right of their own: a key has each with the functions it needs. Whoever has
+`events.wait` hears of the events of its functions. Those of other plugins come on top.";
+
 /// The permissions that belong to no command.
 const EXTRA: &[(&str, &str)] = &[
     (
@@ -83,6 +87,29 @@ fn the_reference_is_up_to_date() {
         })
     });
     page.table(columns, rows);
+    page.section("Resources, prompts and events", BESIDE);
+    let full = views.last().unwrap();
+    let resources = full.resources().map(|one| {
+        let about = &one.what;
+        [code(&one.uri()), about.text.clone(), code(&about.function)]
+    });
+    page.table(["Resource", "What it holds", "Needs"], resources);
+    let prompts = full.prompts().map(|one| {
+        let blanks = one.what.blanks.iter().map(|blank| code(&blank.name));
+        let needs = one.needs.iter().map(|name| code(name));
+        [
+            code(&one.called()),
+            one.what.text.clone(),
+            blanks.collect::<Vec<_>>().join(", "),
+            needs.collect::<Vec<_>>().join(", "),
+        ]
+    });
+    page.table(["Prompt", "What it does", "Fields", "Needs"], prompts);
+    let kinds = full.kinds().map(|one| {
+        let about = &one.what;
+        [code(&one.name), about.text.clone(), code(&about.function)]
+    });
+    page.table(["Event", "When", "Needs"], kinds);
     page.section("Permissions", PERMISSIONS);
     page.permissions(ALL, EXTRA, "soulmcp", format!("{root}/crates/soulmcp"));
     page.section("Settings", SETTINGS);
