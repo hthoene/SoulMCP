@@ -23,6 +23,8 @@ record! {
         undone: String,
         /// The number with which undo.run does it once more; missing if that is not possible.
         undo: Option<u64>,
+        /// What else you should know.
+        note: Option<String>,
     }
 }
 
@@ -56,12 +58,13 @@ impl Own for Run {
             number: undo.number,
             is_undone: false,
         };
-        (way.back)(call, &undo, &undo.new.how.data)?;
+        let note = (way.back)(call, &undo, &undo.new.how.data)?;
         taken.is_undone = true;
         drop(taken);
         let answer = Answer {
             undone: undo.new.about,
             undo: call.undo(),
+            note,
         };
         Ok(answer.into())
     }

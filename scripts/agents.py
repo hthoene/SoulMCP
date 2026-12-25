@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """SoulMCP as agents see it, on a real server: both forms of the protocol, rights that change, the
-lockout, the emergency stop, and what the functions say of a small world.
+lockout, the emergency stop, what the functions say of a small world, and a world that is deleted and
+brought back, also by a server that is killed meanwhile.
 
-usage: agents.py
+usage: agents.py [trial]...
+
+Without a word all of them, side by side: connection, looks, paused, deletes, killed.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
 """
 
 import base64
+import contextlib
 import http.client
 import json
 import re
 import socket
+import sys
 import threading
 import time
 
@@ -224,9 +229,130 @@ def test(name):
     return server
 
 
-TRIALS = {"connection": test, "looks": looks, "paused": paused}
+class Worlds:
+    """A server with the world `old`, which an agent may delete."""
+
+    def __init__(self, name):
+        self.server = Place()
+        own = TARGET / "server" / f"{name}-world"
+        own.mkdir(parents=True, exist_ok=True)
+        settings = own / "soulshale.toml"
+        settings.write_text('[extra-worlds.old]\ngenerator = "flat"\n')
+        self.server.begin(name, {".": [settings]})
+        self.agent = self.server.agent("gardener", "operate")
+        self.server.expect("loaded", "execute in minecraft:old run forceload add 0 0 40 40", "force loaded")
+        self.server.expect("something in it", f"execute in minecraft:old run {self.MARK}", "Changed the block")
+        well, told = self.agent.call("worlds_delete", world="old")
+        self.server.check("not one of the settings", not well and "soulshale.toml" in told, told)
+        self.server.stop()
+        settings = self.server.folder / "soulshale.toml"
+        settings.write_text(settings.read_text().replace("[extra-worlds.old]", "[unused]"))
+        self.server.run()
+        self.place = self.server.folder / "world/dimensions/minecraft/old"
+
+    MARK = "setblock 5 100 5 diamond_block"
+
+    def call(self, what, function, is_right=lambda told: True, **given):
+        start = time.monotonic()
+        well, told = self.agent.call(function, **given)
+        self.seconds = time.monotonic() - start
+        self.server.check(f"{what} ({self.seconds:.2f} s)", well and is_right(told), str(told)[:1500])
+        return told if well else {}
+
+    def is_whole(self, what):
+        """Whether the world is loaded and has in it what we have put there."""
+        self.server.expect(what, "execute in minecraft:old if block 5 100 5 diamond_block", "Test passed")
+
+    def kept(self):
+        """The kept worlds."""
+        return list((self.server.folder / "plugins/soulmcp/undo").glob("*/world"))
+
+
+def deletes(name):
+    """An agent deletes a world after a yes, and takes that back."""
+    worlds = Worlds(name)
+    server, agent, call = worlds.server, worlds.agent, worlds.call
+    call("worlds.list", "worlds_list", lambda told: told["not-loaded"] == ["old"])
+    for world, why in {"world": "main world", "world_nether": "main world", "nowhere": "There is: old"}.items():
+        well, told = agent.call("worlds_delete", world=world)
+        server.check(f"does not delete {world}", not well and why in told, told)
+    call("worlds.load", "worlds_load", lambda told: told["loaded"] and not told["already"], world="old")
+    worlds.is_whole("it is there")
+    call("unloads", "worlds_load", lambda told: not told["loaded"], world="old", loaded=False)
+    call("loads again", "worlds_load", lambda told: told["loaded"], world="old")
+    call("says what would happen", "worlds_delete", lambda told: told["size-mb"] >= 1 and "undo" not in told,
+         world="old", preview=True)  # fmt: skip
+    call("asks", "worlds_delete", lambda told: "nobody is in it" in told["what"], world="old")
+    server.check("nothing has happened", worlds.place.is_dir() and not worlds.kept(), "it is gone")
+    server.expect("the yes", "soulmcp yes 1", "")
+    server.check("it is deleted", until(20, lambda: worlds.kept() and not worlds.place.exists()), worlds.kept())
+    call("its end", "jobs_wait", lambda told: told["result"]["undo"] == 1, job=1)
+    call("it is gone", "worlds_list", lambda told: len(told["worlds"]) == 3 and told["not-loaded"] == [])
+    well, told = agent.call("worlds_load", world="old")
+    server.check("cannot be loaded", not well, told)
+    call("undo.list", "undo_list", lambda told: told["undos"][0]["number"] == 1)
+    call("undo.run", "undo_run", lambda told: "note" not in told, number=1)
+    worlds.is_whole("it is back")
+    server.check("in one place", worlds.place.is_dir() and not worlds.kept(), worlds.kept())
+    server.expect("agrees for ever", "soulmcp key confirm gardener never", "")
+    call("deletes again", "worlds_delete", lambda told: told["undo"] == 2, world="old")
+    server.expect("a person takes it back", "soulmcp undo 2", "")
+    server.check("and it is there", until(20, worlds.place.is_dir), "it is not")
+    server.stop()
+    server.check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
+def killed(name):
+    """The server is killed while a world is deleted or brought back. It is whole in one place then."""
+    worlds = Worlds(name)
+    server, agent, call = worlds.server, worlds.agent, worlds.call
+    server.expect("agrees for ever", "soulmcp key confirm gardener never", "")
+    call("loads", "worlds_load", world="old")
+    call("deletes", "worlds_delete", world="old")
+    deleting = worlds.seconds
+    call("takes it back", "undo_run", number=1)
+    restoring = worlds.seconds
+    seen = set()
+    for part in (0.1, 0.3, 0.5, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.4, 1.7):
+        for function, given, seconds in (("worlds_delete", {"world": "old"}, deleting), ("undo_run", {}, restoring)):
+            if function == "undo_run":
+                undos = agent.call("undo_list")[1]["undos"]
+                if not undos:
+                    call("deletes", "worlds_delete", world="old")
+                    undos = agent.call("undo_list")[1]["undos"]
+                given = {"number": undos[0]["number"]}
+
+            def cut_off():
+                # The connection ends with the server.
+                with contextlib.suppress(OSError, http.client.HTTPException):
+                    agent.call(function, **given)
+
+            caller = threading.Thread(target=cut_off)
+            caller.start()
+            time.sleep(seconds * part)
+            server.process.kill()
+            server.process.wait()
+            caller.join()
+            places = [worlds.place.is_dir(), len(worlds.kept())]
+            seen.add((function, *places))
+            server.check(f"{function}, killed at {part}: in one place", places in ([True, 0], [False, 1]), places)
+            server.run()
+            undos = agent.call("undo_list")[1]["undos"]
+            if not worlds.place.is_dir():
+                call("takes it back", "undo_run", number=undos[0]["number"])
+            else:
+                server.check("nothing to take back", undos == [], undos)
+            call("loads", "worlds_load", world="old")
+            worlds.is_whole(f"{function}, killed at {part}: whole")
+    server.check("it was killed before and after", len(seen) == 4, seen)
+    server.stop()
+    return server
+
+
+TRIALS = {"connection": test, "looks": looks, "paused": paused, "deletes": deletes, "killed": killed}
 
 
 if __name__ == "__main__":
     build(".", "native")
-    trials(lambda name: TRIALS[name](name), TRIALS)
+    trials(lambda name: TRIALS[name](name), sys.argv[1:] or TRIALS)

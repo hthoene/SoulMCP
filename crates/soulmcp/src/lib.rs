@@ -8,6 +8,7 @@ mod commands;
 mod connection;
 mod foreign;
 mod functions;
+mod heard;
 #[cfg(test)]
 mod reference;
 mod state;
@@ -49,6 +50,7 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         let own = Arc::clone(&state);
         let foreign = Foreign::new(move |others| own.offer(others));
         foreign.listen(load)?;
+        heard::listen(load)?;
         state.connect(foreign.clone(), Arc::clone(kit.texts()));
         Ok(Self { state, foreign })
     }

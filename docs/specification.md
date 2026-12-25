@@ -512,7 +512,7 @@ Because not every client shows resources, everything important can also be had t
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
 | `worlds.list`, `worlds.get` | worlds with size, players, loaded chunks, border, spawn, rules, time | r | yes | S1 |
-| `worlds.load`, `worlds.delete` | loads or unloads a world; deletes one with a question that says what is in it, and can be undone | c, d | yes | S2 |
+| `worlds.load`, `worlds.delete` | loads or unloads a world; deletes one with a question that says how large it is, who is in it and until when it is kept, and can be undone. Not the main world, nor one that the settings of the server load. Where SoulWorlds runs, its functions take their place | c, d | yes | S2 |
 | `worlds.set` | time, weather, border, spawn, difficulty, game rules | c | yes | S2 |
 | `worlds.find` | nearest biome, nearest structure | r | yes | S4 |
 | `world.map` | picture from above, with grid and coordinates | r | yes | S1 |

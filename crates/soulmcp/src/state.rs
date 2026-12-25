@@ -196,7 +196,7 @@ impl State {
 
     /// Takes the functions of all other plugins, and tells the console what does not count.
     pub fn offer(&self, others: Vec<Source>) {
-        let ours = std::iter::once(functions::source());
+        let ours = std::iter::once(functions::source(&others));
         let left_out = self.core.offer(ours.chain(others).collect());
         let waiting = self.core.waiting_plugins();
         let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);

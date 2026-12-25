@@ -29,7 +29,11 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
     ),
     ("moderate", Some("look"), &["undo.list", "undo.run"]),
     ("build", Some("look"), &["undo.list", "undo.run"]),
-    ("operate", Some("moderate"), &[]),
+    (
+        "operate",
+        Some("moderate"),
+        &["worlds.delete", "worlds.load"],
+    ),
     ("full", None, &["*", "soulmcp.world.*"]),
 ];
 

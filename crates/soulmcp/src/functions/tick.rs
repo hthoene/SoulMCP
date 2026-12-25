@@ -1,7 +1,8 @@
 //! Looking at a world while it ticks, without holding it up.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -25,20 +26,68 @@ pub fn failed(error: Error) -> Stop {
     Stop::Failed(format!("The server says: {error}."))
 }
 
-/// Keeps an empty server from pausing: while it does, no world ticks.
-struct Awake;
+/// How many of us need the server awake.
+static AWAKE: Mutex<u32> = Mutex::new(0);
+
+/// Keeps an empty server from pausing: while it does, no world ticks, and none is loaded.
+pub struct Awake;
 
 impl Awake {
-    fn hold() -> std::result::Result<Self, Stop> {
-        raw::server::set_pause_allowed(false).map_err(failed)?;
+    pub fn hold() -> std::result::Result<Self, Stop> {
+        let mut holds = AWAKE.lock().unwrap_or_else(PoisonError::into_inner);
+        if *holds == 0 {
+            raw::server::set_pause_allowed(false).map_err(failed)?;
+        }
+        *holds += 1;
         Ok(Self)
     }
 }
 
 impl Drop for Awake {
     fn drop(&mut self) {
-        // It fails only while we are unloaded, which allows the pause too.
-        let _ = raw::server::set_pause_allowed(true);
+        let mut holds = AWAKE.lock().unwrap_or_else(PoisonError::into_inner);
+        *holds -= 1;
+        if *holds == 0 {
+            // It fails only while we are unloaded, which allows the pause too.
+            let _ = raw::server::set_pause_allowed(true);
+        }
+    }
+}
+
+/// Runs something short between two ticks, where no world is loaded or unloaded and no backup
+/// begins. It has either run when this returns, or it never does.
+pub fn between_ticks<T: Send + 'static>(
+    call: &Call<'_>,
+    run: impl FnOnce() -> T + Send + 'static,
+) -> std::result::Result<T, Stop> {
+    let _awake = Awake::hold()?;
+    let (sender, answer) = channel();
+    let is_taken = Arc::new(AtomicBool::new(false));
+    let taken = Arc::clone(&is_taken);
+    let task = scheduler::run_on(Owner::Global, 0, move |_| {
+        if !taken.swap(true, Ordering::AcqRel) {
+            // Whoever waits does so until this is there.
+            let _ = sender.send(run());
+        }
+        Ok(())
+    });
+    let task = task.map_err(failed)?;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        match answer.recv_timeout(Duration::from_millis(50)) {
+            Ok(answer) => return Ok(answer),
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(Stop::refused("The server is stopping."));
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let is_late = call.gate.is_over() || Instant::now() > end;
+                if is_late && !is_taken.swap(true, Ordering::AcqRel) {
+                    let _ = task.cancel();
+                    let why = "The server has not come to it within 10 seconds: it hangs.";
+                    return Err(Stop::Failed(why.to_owned()));
+                }
+            }
+        }
     }
 }
 

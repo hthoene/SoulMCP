@@ -56,7 +56,7 @@ fn planned(line: &[&str]) -> Tool {
 #[test]
 fn the_right_function_is_among_the_first_three() {
     let (state, _) = State::open(&folder("finding"));
-    let mut ours = super::source();
+    let mut ours = super::source(&[]);
     let is_new = |tool: &Tool| ours.tools.iter().all(|known| known.name != tool.name);
     let planned: Vec<_> = lines(PLANNED)
         .map(|line| planned(&line))

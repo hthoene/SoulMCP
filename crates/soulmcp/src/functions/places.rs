@@ -2,15 +2,25 @@
 
 use std::collections::BTreeMap;
 
+use soulkit_server::sdk::abi::worlds::world_flag;
 use soulkit_server::sdk::raw;
 use soulkit_server::sdk::{BlockPos, Ctx, Player, Result, Vec3, World, WorldHandle};
 use soulkit_server::worlds;
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
-/// All a key may touch, the main world first.
+/// Whether a world is loaded. The server also knows those that were until now, or will be.
+pub fn is_loaded(world: World) -> bool {
+    let mut flags = 0;
+    // A handle from before the world was unloaded is an error.
+    let known = world.info(|info| flags = info.flags);
+    known.is_ok() && flags & world_flag::LOADED != 0
+}
+
+/// All loaded worlds a key may touch, the main world first.
 pub fn seen(call: &Call<'_>) -> Vec<(World, String)> {
     let all = World::all().unwrap_or_default().into_iter();
+    let all = all.filter(|world| is_loaded(*world));
     let named = all.filter_map(|world| Some((world, worlds::usual_name(world)?)));
     named
         .filter(|(_, name)| call.view.rights.may_touch(name))
