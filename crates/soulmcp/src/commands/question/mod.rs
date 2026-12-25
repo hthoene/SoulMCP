@@ -42,13 +42,17 @@ impl Kind<SoulMcp> for Question {
     }
 }
 
-/// What people see when an agent waits for them. What the agent has written is plain text, on one
-/// line and marked as such.
+/// What people see when an agent waits for them: first what we know, then what the agent has
+/// written, as plain text on a line of its own that says so.
 pub fn asked(job: &Job) -> Vec<Message> {
     let asked = &job.asked;
     let line = Message::new("question.asked");
     let line = line.arg(Message::text(&asked.key).tone(Tone::Accent));
-    let mut lines = vec![line.arg(plain(&asked.text)).arg(asked.function.as_str())];
+    let question = &asked.question;
+    let mut lines = vec![line.arg(plain(&question.text)).arg(asked.function.as_str())];
+    if let Some(words) = &question.words {
+        lines.push(Message::new("question.words").arg(plain(words)));
+    }
     let input = plain(&asked.shown.to_string());
     if input != "{}" {
         let is_long = input.chars().count() > MOST_LETTERS;

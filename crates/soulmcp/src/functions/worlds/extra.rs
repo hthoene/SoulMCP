@@ -20,6 +20,7 @@ use soulmcp_core::undo::sync;
 use soulmcp_core::worlds::{in_settings, on_disk};
 
 use super::super::places::{self, is_loaded, key};
+use super::super::players::Known;
 use super::super::tick::{Awake, between_ticks, failed, look};
 use crate::heard;
 
@@ -171,13 +172,16 @@ fn loaded(id: &str) -> Option<World> {
     all.find(|world| world.dimension().is_ok_and(|own| own == id) && is_loaded(*world))
 }
 
-/// The names of the players in a world.
-pub fn players(world: World) -> Vec<(Player, String)> {
+/// The players in a world.
+pub fn players(world: World) -> Vec<Known> {
     let all = Player::positions().unwrap_or_default().into_iter();
     let inside = all.filter(|at| key(at.world) == key(world.0));
     inside
         .map(|at| Player::new(at.player))
-        .filter_map(|player| Some((player, player.name().ok()?)))
+        .filter_map(|player| {
+            let (id, name) = (player.uuid(), player.name().ok()?);
+            Some(Known { id, name })
+        })
         .collect()
 }
 
@@ -196,16 +200,16 @@ fn empty(call: &Call<'_>, world: World) -> Result<Vec<String>, Stop> {
             return Ok(sent.into_iter().collect());
         }
         if call.gate.is_over() || Instant::now() > end {
-            let names: Vec<_> = inside.into_iter().map(|(_, name)| name).collect();
+            let names: Vec<_> = inside.into_iter().map(|who| who.name).collect();
             let why = format!(
                 "These players cannot leave the world: {}.",
                 names.join(", ")
             );
             return Err(Stop::Refused(why));
         }
-        for (player, name) in inside {
+        for Known { id, name } in inside {
             // Whoever has gone at this moment is not inside either.
-            if player.move_to(&spawn).is_ok() {
+            if Player::new(id).move_to(&spawn).is_ok() {
                 sent.insert(name);
             }
         }

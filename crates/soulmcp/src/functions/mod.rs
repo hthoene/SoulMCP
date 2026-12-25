@@ -32,7 +32,7 @@ use soulkit_api::{Fields, Unknown, Value as _};
 use soulkit_server::sdk::calls::Data;
 use soulmcp_core::gate::Call;
 use soulmcp_core::register::Source;
-use soulmcp_core::told::{Done, Picture, Stop};
+use soulmcp_core::told::{Done, Picture, Question, Stop};
 
 /// A function of ours.
 trait Own {
@@ -44,12 +44,14 @@ trait Own {
 
     /// Looks whether the call can work, and says what exactly would happen: "Delete the world old:
     /// 812 MB, nobody is in it, kept for 30 days". A function that can ask a person fills this in.
+    /// What the agent has written for others to read stands apart, in [`Question::words`], and what
+    /// may be different when somebody agrees, such as who has to leave, in [`Question::facts`].
     ///
     /// It comes first in each run, so `run` need not repeat it, and also before a person is asked:
     /// what is refused here is never asked about. What it says is the question, and `None` asks with
     /// the preview, or else the title. [`Stop::Ask`] asks also where the class alone does not, such as
     /// for a change of very much; after a yes and in a preview it holds nothing up.
-    fn check(_: &Call<'_>, _: &Self::Input) -> Result<Option<String>, Stop> {
+    fn check(_: &Call<'_>, _: &Self::Input) -> Result<Option<Question>, Stop> {
         Ok(None)
     }
 
@@ -73,7 +75,7 @@ impl<T> From<T> for Reply<T> {
 /// A function in the list of its group.
 pub struct Entry {
     tool: fn() -> Tool,
-    check: fn(&Call<'_>) -> Result<Option<String>, Stop>,
+    check: fn(&Call<'_>) -> Result<Option<Question>, Stop>,
     run: fn(&Call<'_>) -> Result<Done, Stop>,
 }
 
@@ -89,9 +91,14 @@ impl Entry {
             check: |call| F::check(call, &read(&call.input)?),
             run: |call| {
                 let input = read(&call.input)?;
-                match F::check(call, &input) {
-                    Err(Stop::Ask(_)) if call.is_confirmed || call.is_preview => {}
-                    checked => drop(checked?),
+                let question = match F::check(call, &input) {
+                    Err(Stop::Ask(question)) if call.is_confirmed || call.is_preview => {
+                        Some(question)
+                    }
+                    checked => checked?,
+                };
+                if let Some(question) = &question {
+                    call.still_fits(question)?;
                 }
                 let Reply { answer, picture } = F::run(call, input)?;
                 let data = json::from_data(answer.into_data());
@@ -139,7 +146,7 @@ pub fn source(others: &[Source]) -> Source {
 }
 
 /// Looks whether a call of one of ours can work, and says what would happen.
-pub fn check(call: &Call<'_>) -> Result<Option<String>, Stop> {
+pub fn check(call: &Call<'_>) -> Result<Option<Question>, Stop> {
     entry(call).map_or(Ok(None), |entry| (entry.check)(call))
 }
 

@@ -6,12 +6,12 @@ use soulkit_api::tools::Tool;
 use soulkit_server::sdk::OfflinePlayer;
 use soulmcp_core::gate::Call;
 use soulmcp_core::players::Banned;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::New;
 
 use super::super::undo::again;
 use super::super::{Own, Reply, voice};
-use super::who::{self, Known, listed, names};
+use super::who::{self, Known, ids, listed, names};
 use super::{access, unban};
 
 /// Letters of a reason. It has to fit on a screen.
@@ -128,7 +128,7 @@ impl Own for BanThem {
             .undo()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let plan = plan(input)?;
         let all = plan.all();
         if all.is_empty() {
@@ -139,17 +139,20 @@ impl Own for BanThem {
             .iter()
             .filter(|who| access::is_operator(who.id));
         let operators: Vec<_> = operators.map(|who| who.name.as_str()).collect();
-        let mut text = format!("Ban {}", listed(&all));
-        if !plan.reason.is_empty() {
-            let _ = write!(text, ", because of: {}", plan.reason);
-        }
+        let mut text = format!("Ban {}.", listed(&all));
         if !operators.is_empty() {
-            let _ = write!(text, ". Operators among them: {}", listed(&operators));
+            let _ = write!(text, " Operators among them: {}.", listed(&operators));
         }
+        let facts = operators.iter().map(|name| format!("operator {name}"));
+        let question = Question::from(text)
+            .with_words(&plan.reason)
+            .with_facts(facts);
+        let mut whom = ids(&plan.players);
+        whom.extend(plan.addresses.iter().cloned());
         if !plan.addresses.is_empty() || !operators.is_empty() {
-            return Err(Stop::Ask(text));
+            return Err(Stop::Ask(question.with_facts(whom)));
         }
-        who::question(call, all.len(), text)
+        who::question(call, whom, question)
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
@@ -169,9 +172,8 @@ impl Own for BanThem {
             !has_played.unwrap_or(true) && !access::is_online(who.id)
         });
         answer.never_here = never.map(|who| who.name.clone()).collect();
-        let id = |who: &Known| soulkit::uuid::write(who.id.to_u128());
         let back = unban::Input {
-            players: plan.players.iter().map(id).collect(),
+            players: ids(&plan.players),
             addresses: plan.addresses.clone(),
         };
         let kept = call.can_undo(New {

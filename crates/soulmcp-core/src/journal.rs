@@ -228,6 +228,20 @@ fn end_of(path: &Path) -> io::Result<String> {
     })
 }
 
+/// A value for people who want to see all of it: only without secrets.
+pub fn whole(value: &Value, name: &str) -> Value {
+    match value {
+        Value::Null => Value::Null,
+        _ if is_secret(name) => "<hidden>".into(),
+        Value::Array(all) => all.iter().map(|one| whole(one, name)).collect(),
+        Value::Object(all) => {
+            let whole = |(name, one): (&String, _)| (name.clone(), self::whole(one, name));
+            Value::Object(all.iter().map(whole).collect())
+        }
+        other => other.clone(),
+    }
+}
+
 /// A value for people and the log: without secrets, long texts shortened.
 pub fn shown(value: &Value, name: &str) -> Value {
     match value {

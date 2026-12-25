@@ -2,10 +2,11 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulmcp_core::gate::{Call, now};
 use soulmcp_core::time;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::{New, NoRoom, Undo};
 use soulmcp_core::worlds::{can_move, size};
 
+use super::super::players::{Known, ids, listed, names};
 use super::super::undo;
 use super::super::{Own, Reply};
 use super::extra::{self, Extra, alone};
@@ -43,8 +44,46 @@ pub struct Delete;
 struct Plan {
     extra: Extra,
     bytes: u64,
-    players: Vec<String>,
+    players: Vec<Known>,
     going: Vec<Undo>,
+}
+
+impl Plan {
+    /// What a person reads. They agree to those who are inside now, and to what goes for good now.
+    fn question(&self, call: &Call<'_>) -> Question {
+        let inside = match self.players.as_slice() {
+            [] if self.extra.world.is_none() => "it is not loaded".to_owned(),
+            [] => "nobody is in it".to_owned(),
+            players => {
+                let names = listed(&names(players));
+                format!("players in it, who go to the main world: {names}")
+            }
+        };
+        let until = until(call);
+        let day = until.split('T').next().unwrap_or_default();
+        let mut text = format!(
+            "Delete the world {}: {} MB, {inside}. It is kept until {day}, and can be brought \
+             back until then.",
+            self.extra.name,
+            megabytes(self.bytes),
+        );
+        if !self.going.is_empty() {
+            let going: Vec<_> = self
+                .going
+                .iter()
+                .map(|undo| undo.new.about.as_str())
+                .collect();
+            text += " For its room something older goes for good: ";
+            text += &going.join(" ");
+        }
+        let going = self
+            .going
+            .iter()
+            .map(|undo| format!("undo {}", undo.number));
+        Question::from(text)
+            .with_facts(ids(&self.players))
+            .with_facts(going)
+    }
 }
 
 impl Own for Delete {
@@ -62,46 +101,21 @@ impl Own for Delete {
             .long()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
-        let plan = plan(call, &input.world)?;
-        let inside = match plan.players.as_slice() {
-            [] if plan.extra.world.is_none() => "it is not loaded".to_owned(),
-            [] => "nobody is in it".to_owned(),
-            names => {
-                // A person reads the question in the chat.
-                let some: Vec<_> = names.iter().take(10).map(String::as_str).collect();
-                let more = match names.len() - some.len() {
-                    0 => String::new(),
-                    more => format!(" and {more} more"),
-                };
-                let some = some.join(", ");
-                format!("players in it, who go to the main world: {some}{more}")
-            }
-        };
-        let until = until(call);
-        let day = until.split('T').next().unwrap_or_default();
-        let mut text = format!(
-            "Delete the world {}: {} MB, {inside}. It is kept until {day}, and can be brought \
-             back until then.",
-            plan.extra.name,
-            megabytes(plan.bytes),
-        );
-        if !plan.going.is_empty() {
-            let going: Vec<_> = plan.going.into_iter().map(|undo| undo.new.about).collect();
-            text += " For its room something older goes for good: ";
-            text += &going.join(" ");
-        }
-        Ok(Some(text))
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
+        Ok(Some(plan(call, &input.world)?.question(call)))
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
         let _alone = alone()?;
         let plan = plan(call, &input.world)?;
+        // Whoever was deleted a moment before this one has changed what goes.
+        call.still_fits(&plan.question(call))?;
+        let named: Vec<_> = plan.going.iter().map(|undo| undo.number).collect();
         let going = plan.going.into_iter().map(|undo| undo.new.about);
         let mut answer = Answer {
             name: plan.extra.name.clone(),
             size_mb: megabytes(plan.bytes),
-            moved_players: plan.players,
+            moved_players: names(&plan.players),
             kept_until: until(call),
             gone_for_good: going.collect(),
             undo: None,
@@ -112,7 +126,7 @@ impl Own for Delete {
         if let Some(world) = plan.extra.world {
             answer.moved_players = extra::unload(call, &plan.extra, world)?;
         }
-        match keep(call, &plan.extra, plan.bytes) {
+        match keep(call, &plan.extra, plan.bytes, &named) {
             Ok(number) => answer.undo = Some(number),
             Err(why) => {
                 // It is as whole as before, and should be as loaded.
@@ -130,9 +144,10 @@ impl Own for Delete {
     }
 }
 
-/// Moves a world that is not loaded to where it is kept, and answers the number to undo it.
-fn keep(call: &Call<'_>, extra: &Extra, bytes: u64) -> Result<u64, Stop> {
-    let kept = call.can_undo(New {
+/// Moves a world that is not loaded to where it is kept, and answers the number to undo it. Only the
+/// `named` entries may go for its room.
+fn keep(call: &Call<'_>, extra: &Extra, bytes: u64, named: &[u64]) -> Result<u64, Stop> {
+    let new = New {
         about: format!(
             "The world {} ({} MB) was deleted.",
             extra.name,
@@ -140,7 +155,8 @@ fn keep(call: &Call<'_>, extra: &Extra, bytes: u64) -> Result<u64, Stop> {
         ),
         how: undo::world(extra),
         kept_bytes: Some(bytes),
-    })?;
+    };
+    let kept = call.can_undo_instead(new, named)?;
     let from = extra::server()?.join(&extra.folder);
     extra::move_folder(call, &extra.id, &from, &kept.folder().join(undo::KEPT))?;
     Ok(kept.has_happened())
@@ -180,13 +196,14 @@ fn plan(call: &Call<'_>, name: &str) -> Result<Plan, Stop> {
             megabytes(bytes),
             settings.undo.size_mb
         )),
+        NoRoom::Unnamed => Stop::refused("There is no room for it."),
         NoRoom::Failed(error) => failed(error),
     })?;
     let players = extra.world.map(extra::players).unwrap_or_default();
     Ok(Plan {
         extra,
         bytes,
-        players: players.into_iter().map(|(_, name)| name).collect(),
+        players,
         going,
     })
 }

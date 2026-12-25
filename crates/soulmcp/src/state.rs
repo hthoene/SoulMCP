@@ -19,7 +19,7 @@ use soulmcp_core::jobs::Job;
 use soulmcp_core::key::{Hash, hash, hex, whole};
 use soulmcp_core::keys::write_private;
 use soulmcp_core::register::{LeftOut, Source, Why};
-use soulmcp_core::told::{Done, Stop};
+use soulmcp_core::told::{Done, Question, Stop};
 
 use crate::commands::question::{self, CONFIRM};
 use crate::connection::{Connection, beside};
@@ -66,7 +66,7 @@ impl Runner for State {
         foreign.run(plugin, &call)
     }
 
-    fn check(&self, call: Call<'_>) -> Result<Option<String>, Stop> {
+    fn check(&self, call: Call<'_>) -> Result<Option<Question>, Stop> {
         match call.function.plugin {
             Some(_) => Ok(None),
             None => functions::check(&call),

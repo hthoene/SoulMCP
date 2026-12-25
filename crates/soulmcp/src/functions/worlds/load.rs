@@ -2,8 +2,9 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulkit_server::sdk::abi::worlds::environment;
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 
+use super::super::players::{ids, listed, names, question};
 use super::super::{Own, Reply};
 use super::extra::{self, alone};
 use crate::heard;
@@ -49,7 +50,7 @@ impl Own for Load {
             .long()
     }
 
-    fn check(call: &Call<'_>, input: &Input) -> Result<Option<String>, Stop> {
+    fn check(call: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
         let extra = extra::find(call, &input.world)?;
         kind(input.environment.as_deref())?;
         if heard::is_backup_running() {
@@ -58,13 +59,16 @@ impl Own for Load {
             ));
         }
         let Some(world) = extra.world.filter(|_| !input.loaded) else {
-            return Ok(Some(format!("Load the world {}", extra.name)));
+            return Ok(Some(format!("Load the world {}.", extra.name).into()));
         };
-        let players = extra::players(world).len();
-        Ok(Some(format!(
-            "Unload the world {}; players in it: {players}",
-            extra.name
-        )))
+        let (name, players) = (&extra.name, extra::players(world));
+        let text = if players.is_empty() {
+            format!("Unload the world {name}: nobody is in it.")
+        } else {
+            let whom = listed(&names(&players));
+            format!("Unload the world {name}. Players in it, who go to the main world: {whom}.")
+        };
+        question(call, ids(&players), text.into())
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {

@@ -27,7 +27,7 @@ impl Foreign {
         let input = call.input.clone();
         match self.call(plugin, &call.function.tool.name, input, by.clone()) {
             Ok(Answer::Done(data)) => Ok(json::from_data(data).into()),
-            Ok(Answer::Ask(text)) => Err(Stop::Ask(text)),
+            Ok(Answer::Ask(text)) => Err(Stop::Ask(text.into())),
             Ok(Answer::Order(order)) => self.follow(plugin, call, &order, &by),
             Err(fault) if fault.is_unclear() => Err(Stop::Unclear(fault.to_string())),
             Err(fault @ (Fault::Refused(_) | Fault::Missing(_))) => {
