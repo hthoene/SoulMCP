@@ -349,7 +349,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 [[package]]
 name = "soulkit"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=a22631d6fda858a36ce6c37be10a8ebdefe80ee7#a22631d6fda858a36ce6c37be10a8ebdefe80ee7"
+source = "git+https://github.com/hthoene/SoulKit?rev=02a28967f8ded14d39fb01da3bd672554d0d8f45#02a28967f8ded14d39fb01da3bd672554d0d8f45"
 dependencies = [
  "serde_json",
  "toml",
@@ -358,7 +358,7 @@ dependencies = [
 [[package]]
 name = "soulkit-api"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=a22631d6fda858a36ce6c37be10a8ebdefe80ee7#a22631d6fda858a36ce6c37be10a8ebdefe80ee7"
+source = "git+https://github.com/hthoene/SoulKit?rev=02a28967f8ded14d39fb01da3bd672554d0d8f45#02a28967f8ded14d39fb01da3bd672554d0d8f45"
 dependencies = [
  "serde_json",
  "soulkit",
@@ -368,7 +368,7 @@ dependencies = [
 [[package]]
 name = "soulkit-server"
 version = "0.7.0"
-source = "git+https://github.com/hthoene/SoulKit?rev=a22631d6fda858a36ce6c37be10a8ebdefe80ee7#a22631d6fda858a36ce6c37be10a8ebdefe80ee7"
+source = "git+https://github.com/hthoene/SoulKit?rev=02a28967f8ded14d39fb01da3bd672554d0d8f45#02a28967f8ded14d39fb01da3bd672554d0d8f45"
 dependencies = [
  "serde_json",
  "soulkit",

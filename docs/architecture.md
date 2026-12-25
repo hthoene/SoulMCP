@@ -241,7 +241,7 @@ sequenceDiagram
 | Description | functions (name, title, text, JSON Schema of input and output, class, further nodes, marks) and guide; the version of the interface is that of the agreement. Resources, prompts and events come with MC12. Unknown fields are ignored, so that newer plugins work with an older SoulMCP |
 | Who calls | The caller is SoulMCP, which Soulshale vouches for (`caller()`). The field `_by` names the agent, whether a person confirmed, and `preview`. A plugin that relies on `_by` has to look at `caller()` first, since any plugin can write such a field; the helper does that |
 | `Unclear` | **never called again.** The agent gets "it is not known whether this happened, look first", the log the same. `NotFound`, `Disabled`, `Denied` and the like did certainly not run |
-| Long work | the function answers late, up to 30 s; orders (SoulKit's `Orders`) with MC5, which has the jobs for them |
+| Long work | the function answers late, up to 30 s, or with the id of an *order*: the work goes on there. The thread of the job then asks the function `order` of the same interface once a second how far it is, passes that on, and tells it to stop once the job is cancelled or the key may not do it any more. If the plugin goes or does not know the order any more, the agent hears that a part may have happened. No event is used for the end: the SDK can subscribe to events of other plugins only in `load`, when it is not known which there are, and an event would not say how far the work is |
 | Refusal | SoulKit's `{refused, text}`; the text reaches the agent, cleaned |
 | Question | `{ask, text}`: nothing has happened yet; the gate of section 7 asks a person and calls again with `_by.confirmed` and the same input |
 | Raw data (pictures) | a field of bytes with a type |
@@ -300,7 +300,7 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | `soulmcp-http` | cases of smuggling, slow clients, wrong headers; fuzzing of head, body and JSON |
 | `soulkit-api::tools` | descriptions with faults, too large, names twice; class and *restricted* always fit together; from native, WASM and Java |
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
-| `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, price, preview, refusal, question and yes, reload, shut out and let in |
+| `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, price, preview, refusal, question and yes, work that goes on, listed and cancelled, reload, shut out and let in |
 | `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person; a world deleted and brought back, also with the server killed meanwhile |
 | Conformance suite | by hand when the protocol part changes. It sends no key, so a proxy in front adds one. What asks for the suite's own example functions, prompts or resources does not apply |
 | `scripts/tasks.py` | P1 to P12 with a real model, by hand before a release: prepares the world, starts Claude Code without a surface, checks the state of the server, writes the table |
@@ -346,6 +346,15 @@ flowchart LR
 | **MC15** Displays, game data, spawn points | 12.8 | MC9 | S5 |
 | **MC16** Installing, data packs, foreign interfaces, OAuth, Tasks, Events | | MC10, MC17 | S6, S7 |
 
+### The decision for the broad build
+
+Decided on 2026-12-25, after V1 to V7 (specification 20.5): **SoulMCP is built broadly.** Six of the seven questions were answered with yes. V5, the tasks, was not, for one reason: nothing offered to delete a world, so four of five runs asked for its folder by a path they had guessed. Therefore:
+
+- `worlds.delete` comes first in MC7, as a function of its own.
+- MC5 to MC8 are built side by side on `main`, with Soulshale 0.1.0-beta.39. What needs a later Soulshale waits for its release and holds nothing else up.
+- The check of a call before a person is asked lands before the rest of MC5, because the other packages fill it in.
+- The runs with models are repeated before the first version goes out.
+
 ### What the runs with models ask of the packages
 
 Seven runs of a model at `scripts/bench.py` (specification 20.5). The planned functions there only gave fixed answers, so what did not fit together in them is no fault to repair but something the real ones have to get right:
@@ -384,24 +393,25 @@ Their answer describes `dev` as read, is advice and no promise. What the plan re
 
 ## 16. Gaps in Soulshale
 
-Checked at `aef2b5cf3`. None of these is worked around.
+Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered all of them on 2026-12-25. **No date is promised for any**, so the plan does not count on one.
 
-| | Missing | Needed for | Weight |
-|---|---|---|---|
-| **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest**; full text attached |
-| **(b)** | live console lines in batches | waiting for warnings and errors | middle; full text attached |
-| **G3** | list of all plugins with state and error; on, off, load as calls | typed answers instead of text | low once (a) is there |
-| **G4** | named backup, list, restore as calls | the same | low once (a) is there |
-| **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle |
-| **G6** | settings: catalogue, set, secret or not, needs a restart; the same for the schedule | the same | middle |
-| **G7** | encrypted HTTP for plugins on the game's port or through the tunnel | rented servers with one port | middle |
-| **G8** | a connection to a plugin wakes the sleeping server | agents at night | low |
-| **G9** | a ban with an end and a source | `players.ban` for a time | low |
-| **G11** | reading the texts of `Player::client` without `unsafe` | the address of a player in `players.list`, for keys with `soulmcp.see.private` | low |
-| **G12** | since when the server runs | `server.status` | low |
-| **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low |
+| | Missing | Needed for | Weight | Answer |
+|---|---|---|---|---|
+| **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest** | agreed (R98) |
+| **(b)** | live console lines in batches | waiting for warnings and errors | middle | agreed (R99) |
+| **G3** | list of all plugins with state and error; on, off, load as calls | typed answers instead of text | low once (a) is there | yes, large, not scheduled: on, off, on at the next start, each with a reason; loading only for Java plugins |
+| **G4** | named backup, list, restore as calls | the same | low once (a) is there | yes, as a part of a larger plan for backups (R95); named ones are never rotated away |
+| **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle | yes, large, not scheduled; `lag` first, one measurement at a time |
+| **G6** | settings: catalogue, set, secret or not, needs a restart; the same for the schedule | the same | middle | yes, large, not scheduled; a secret is named without its value, several settings change in one call |
+| **G7** | encrypted HTTP for plugins on the game's port | rented servers with one port | middle | yes, later and small: the owner gives certificate and key as files, without them it is off. Not through Soulshale's tunnel |
+| **G8** | a connection to a plugin wakes the sleeping server | agents at night | | **no**, struck from the plan: every scanner of ports would wake it. Who wants agents at night switches the sleep off or uses `server.keep_awake` |
+| **G9** | a ban with an end and a source | `players.ban` for a time | low | yes, small: end and source |
+| **G11** | reading the texts of `Player::client` without `unsafe` | the address of a player in `players.list`, for keys with `soulmcp.see.private` | low | on `dev`: `Player::client_details()`, comes with the next release |
+| **G12** | since when the server runs | `server.status` | low | on `dev`: `server::uptime()`, comes with the next release |
+| **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low | no: `describe` of the agreement (section 8) is enough and stays |
+| **G13** | subscribing to an event of another plugin after `load` in the SDK; the server itself allows it | hearing from plugins that are only found later | low, orders do without | reported |
 
-The texts of G3 to G10 are in a file of their own. They can wait until the trial has shown that the whole is worth it.
+Events to agents (MC12) need nothing new: an answer written bit by bit works on today's port, with a line at least every 30 seconds.
 
 **If (a) comes late:** S1, building, players, worlds, files and the functions of other plugins do not notice. What is missing then is "do anything a command can do", and the reason for lag beyond what we can count ourselves. **If it does not come at all**, that stays so; we would not fall back on the console.
 

@@ -1,6 +1,7 @@
 //! Functions of other plugins: finds the plugins that offer some, reads what they say of them, and
 //! calls them. The agreement is `docs/tools.md` of SoulKit.
 
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -8,19 +9,23 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use soulkit::config::Api as ApiSettings;
-use soulkit_api::tools::{self, Answer, By, Offered, call_later};
+use soulkit_api::tools::{self, Answer, By, Follow, Offered, Progress, call_later, follow_later};
 use soulkit_api::{Api, Fault};
 use soulkit_server::api::{Extensions, Gate, News};
 use soulkit_server::sdk::calls::{Data, apis};
 use soulkit_server::sdk::{Ctx, Error, ErrorCode, Load, Mode, Owner, Result, warn};
 use soulmcp_core::register::Source;
 
+mod run;
+
 /// How long a call may take. The server ends each with an answer after 30 seconds; this is for a
 /// server that is too busy to do so.
 const PATIENCE: Duration = Duration::from_secs(40);
 
 /// What the answer of a call is, or why there is none.
-type Answered = std::result::Result<Answer, Fault>;
+type Answered<T = Answer> = std::result::Result<T, Fault>;
+/// What to do with the answer when it comes.
+type Reply<T> = Box<dyn FnOnce(&Ctx<'_>, Answered<T>) -> Result<()> + Send>;
 
 /// The functions of other plugins. Clones share them.
 #[derive(Clone)]
@@ -46,7 +51,8 @@ struct Found {
 struct Waiting {
     is_closed: bool,
     calls: u64,
-    open: BTreeMap<u64, Sender<Answered>>,
+    /// Dropping what it holds ends the waiting.
+    open: BTreeMap<u64, Box<dyn Any + Send>>,
 }
 
 impl fmt::Debug for Foreign {
@@ -96,29 +102,57 @@ impl Foreign {
     ///
     /// If a fault [is unclear](Fault::is_unclear), the function may have run. Whoever calls again
     /// then may do it twice.
-    pub fn call(&self, plugin: &str, function: &str, input: Data, by: By) -> Answered {
+    fn call(&self, plugin: &str, function: &str, input: Data, by: By) -> Answered {
+        self.ask(plugin, |api, reply| {
+            call_later(api, Owner::Background, function, input, by, reply)
+        })
+    }
+
+    /// Asks a plugin how far work is that goes on there, or tells it to stop.
+    fn ask_how_far(&self, plugin: &str, follow: Follow, by: By) -> Answered<Progress> {
+        self.ask(plugin, |api, reply| {
+            follow_later(api, Owner::Background, follow, by, reply)
+        })
+    }
+
+    /// Hands `send` the plugin and what takes its answer, and waits for that.
+    fn ask<T: Send + 'static>(
+        &self,
+        plugin: &str,
+        send: impl FnOnce(&'static Api, Reply<T>) -> Answered<()>,
+    ) -> Answered<T> {
         let found = locked(&self.shared.found)
             .get(plugin)
             .map(|found| found.api);
         let api = found.ok_or_else(|| Fault::Missing("the plugin is gone".to_owned()))?;
-        let (sender, answer) = channel();
+        let (sender, answer) = channel::<Answered<T>>();
         let number = locked(&self.shared.waiting).open(sender)?;
         let shared = Arc::clone(&self.shared);
-        let reply = move |_: &Ctx<'_>, answer: Answered| {
-            if let Some(waits) = locked(&shared.waiting).open.remove(&number) {
-                // Nobody waits any more if it took too long.
+        let reply = move |_: &Ctx<'_>, answer: Answered<T>| {
+            let waits = locked(&shared.waiting).open.remove(&number);
+            // Nobody waits any more if it took too long.
+            if let Some(waits) = waits.and_then(|waits| waits.downcast::<Sender<_>>().ok()) {
                 let _ = waits.send(answer);
             }
             Ok(())
         };
-        let answer =
-            call_later(api, Owner::Background, function, input, by, reply).and_then(|()| {
-                answer
-                    .recv_timeout(PATIENCE)
-                    .unwrap_or_else(|end| Err(lost(end)))
-            });
+        let answer = send(api, Box::new(reply)).and_then(|()| {
+            answer
+                .recv_timeout(PATIENCE)
+                .unwrap_or_else(|end| Err(lost(end)))
+        });
         locked(&self.shared.waiting).open.remove(&number);
         answer
+    }
+
+    /// Waits so long, or until this plugin stops.
+    fn pause(&self, time: Duration) {
+        let (sender, end) = channel::<()>();
+        let number = locked(&self.shared.waiting).open(sender);
+        if let Ok(number) = number {
+            let _ = end.recv_timeout(time);
+            locked(&self.shared.waiting).open.remove(&number);
+        }
     }
 
     /// Ends all waiting, for the time when this plugin stops: its answers do not come any more.
@@ -140,12 +174,12 @@ fn lost(end: RecvTimeoutError) -> Fault {
 
 impl Waiting {
     /// The number of a new call.
-    fn open(&mut self, sender: Sender<Answered>) -> std::result::Result<u64, Fault> {
+    fn open<T: Send + 'static>(&mut self, sender: Sender<T>) -> std::result::Result<u64, Fault> {
         if self.is_closed {
             return Err(Fault::Missing("SoulMCP is stopping".to_owned()));
         }
         self.calls += 1;
-        self.open.insert(self.calls, sender);
+        self.open.insert(self.calls, Box::new(sender));
         Ok(self.calls)
     }
 }
@@ -245,7 +279,7 @@ mod tests {
         let gone = foreign.call("shop", "price", data!({}), by());
         assert!(matches!(gone, Err(Fault::Missing(_))), "{gone:?}");
 
-        let (sender, answer) = channel();
+        let (sender, answer) = channel::<()>();
         let mut waiting = Waiting::default();
         assert_eq!(waiting.open(sender), Ok(1));
         *locked(&foreign.shared.waiting) = waiting;
@@ -253,7 +287,7 @@ mod tests {
         let end = answer.recv_timeout(PATIENCE).unwrap_err();
         assert!(lost(end).is_unclear() && lost(RecvTimeoutError::Timeout).is_unclear());
         // And no new one begins.
-        let stopping = locked(&foreign.shared.waiting).open(channel().0);
+        let stopping = locked(&foreign.shared.waiting).open(channel::<()>().0);
         assert!(matches!(stopping, Err(Fault::Missing(_))));
     }
 }
