@@ -162,6 +162,9 @@ settings! {
         pictures_a_minute: u32 = 20 => Whole(0, 1000),
         /// Questions to people that wait for an answer.
         questions: u32 = 5 => Whole(0, 64),
+        /// New questions to people a minute, so that nobody has to read one after the other from an
+        /// agent that takes each of them back.
+        questions_a_minute: u32 = 6 => Whole(0, 1000),
         /// Milliseconds of a tick that all agents together may take on average for looking at worlds.
         tick_ms: u32 = 2 => Whole(0, 50),
         /// Wrong keys from an address within a minute until it is shut out for 10 minutes. A right
@@ -179,11 +182,12 @@ settings! {
 }
 
 settings! {
-    /// What agents do is written into log/<day>.jsonl, refused calls too.
+    /// What agents do is written into log/<day>.jsonl, refused calls too. Of a day with very much there
+    /// are several files.
     pub struct Log {
         /// Days it is kept.
         days: u32 = 90 => Whole(1, 3650),
-        /// Megabytes all of it takes at most. The oldest day goes first.
+        /// Megabytes all of it takes at most. The oldest file goes first.
         size_mb: u64 = 1000 => Whole(1, 1_000_000),
         /// Whether the console shows it as well, for servers that collect their log elsewhere.
         also_console: bool = false => Switch,

@@ -127,7 +127,7 @@ Gives a key another level. What it is allowed or denied besides stays.
 Gives a key a limit of its own; 0 means none.
 
 - `key` – the name of a key
-- `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions
+- `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions, questions-a-minute
 - `most` – a whole number from 0 to 100000
 - Permission: `soulmcp.key.limit`
 
@@ -330,6 +330,7 @@ Limits for each key that has none of its own (/soulmcp key limit). 0 means no li
 | `jobs-at-once` | `4` | Jobs that run at the same time: work that takes long, such as a backup. |
 | `pictures-a-minute` | `20` | Pictures a minute. |
 | `questions` | `5` | Questions to people that wait for an answer. |
+| `questions-a-minute` | `6` | New questions to people a minute, so that nobody has to read one after the other from an agent that takes each of them back. |
 | `tick-ms` | `2` | Milliseconds of a tick that all agents together may take on average for looking at worlds. |
 | `wrong-keys` | `10` | Wrong keys from an address within a minute until it is shut out for 10 minutes. A right key opens all the same. Addresses of this machine are only slowed down. |
 
@@ -343,12 +344,12 @@ How long answers may be. Agents pay for each word and lose sight of long ones.
 
 ### `[log]`
 
-What agents do is written into log/\<day>.jsonl, refused calls too.
+What agents do is written into log/\<day>.jsonl, refused calls too. Of a day with very much there are several files.
 
 | Setting | Default | What it does |
 |---|---|---|
 | `days` | `90` | Days it is kept. |
-| `size-mb` | `1000` | Megabytes all of it takes at most. The oldest day goes first. |
+| `size-mb` | `1000` | Megabytes all of it takes at most. The oldest file goes first. |
 | `also-console` | `false` | Whether the console shows it as well, for servers that collect their log elsewhere. |
 
 ### `[private]`

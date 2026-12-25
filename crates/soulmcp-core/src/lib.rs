@@ -40,6 +40,7 @@ pub mod restart;
 pub mod rights;
 pub mod server_log;
 pub mod settings;
+mod share;
 pub mod time;
 pub mod told;
 pub mod undo;

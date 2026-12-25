@@ -147,6 +147,7 @@ fn a_plugin_is_allowed_and_shut_out() {
 fn asks(state: &State, input: &str) {
     use soulkit_api::sdk::calls::Data;
     use soulmcp_core::jobs::Asked;
+    use soulmcp_core::journal::Shown;
     use soulmcp_core::told::Question;
 
     let id = state.core.keys().find("helper").unwrap().to_owned();
@@ -155,11 +156,11 @@ fn asks(state: &State, input: &str) {
         key: "helper".to_owned(),
         function: "players.kick".to_owned(),
         input: Data::Fields([("why".to_owned(), Data::from(input))].into()),
-        shown: serde_json::json!({ "why": input }),
+        shown: Shown::of(&serde_json::json!({ "why": input })),
         question: Question::from("Kick").with_words(&input[..3]),
     };
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    state.gate.jobs.ask(asked, until, 9).unwrap();
+    state.gate.jobs.ask(asked, until, 9, || Ok(())).unwrap();
 }
 
 #[test]

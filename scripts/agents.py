@@ -279,6 +279,25 @@ def test(name):
     status, message = new.ask("tools/list", Origin="https://example.com")
     check("a web page", status == 403, status)
 
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "me", "arguments": {}}}).encode()
+
+    def halfway(meanwhile, sign):
+        """The status of a call whose last byte comes after that."""
+        line = http.client.HTTPConnection("127.0.0.1", server.port, timeout=20)
+        line.putrequest("POST", "/mcp")
+        head = {"Authorization": f"Bearer {old.key}", "Content-Type": "application/json", "Content-Length": len(body)}
+        for name, value in (head | {"Accept": "application/json", "MCP-Protocol-Version": OLD}).items():
+            line.putheader(name, value)
+        line.endheaders(body[:-1])
+        time.sleep(0.3)
+        expect(meanwhile, f"soulmcp {meanwhile}", sign)
+        line.send(body[-1:])
+        return line.getresponse().status
+
+    check("a call that was let in before", halfway("key list", "old") == 200, "no")
+    check("a call from before a pause", halfway("key pause old", "rests") == 403, "it ran")
+    expect("goes on", "soulmcp key resume old", "goes on")
+
     line, stream = new.request("subscriptions/listen", {"notifications": {"toolsListChanged": True}})
     heard = []
     threading.Thread(target=lambda: heard.extend(iter(stream.readline, b"")), daemon=True).start()

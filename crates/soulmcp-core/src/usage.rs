@@ -14,6 +14,7 @@ const FOREIGN: Duration = Duration::from_mins(30);
 const STREAMS: u32 = 4;
 /// Connections a key has beside those of its calls and streams, for short requests.
 const SPARE: u32 = 2;
+const MINUTE: Duration = Duration::from_secs(60);
 /// Pictures right after each other.
 const PICTURES_IN_A_ROW: u32 = 5;
 
@@ -55,8 +56,19 @@ struct Used {
     foreign: Option<Instant>,
     /// Functions a person has agreed to for a while.
     always: BTreeMap<String, Instant>,
+    refused: Option<Refused>,
+    questions: Bucket,
     seen: Option<Seen>,
     client: Option<String>,
+}
+
+/// Calls over a limit since the last line of the log about them.
+#[derive(Clone, Debug)]
+struct Refused {
+    /// The function of the first one.
+    function: String,
+    since: Instant,
+    count: u32,
 }
 
 /// When and from where a key was used last.
@@ -81,6 +93,12 @@ pub enum Full {
     Others(Duration),
     /// Too many pictures a minute: again after this time.
     Pictures(Duration),
+    /// So many questions wait already.
+    Questions(u32),
+    /// Too many new questions a minute: again after this time.
+    NewQuestions(Duration),
+    /// All keys together have so many jobs that have not ended.
+    AllJobs(usize),
 }
 
 /// What one key has used.
@@ -194,6 +212,45 @@ impl Usage {
         taken.map_err(Full::Pictures)
     }
 
+    /// Takes one new question of the limit.
+    pub fn question(&self, own: OwnLimits, limits: &Limits, now: Instant) -> Result<(), Full> {
+        let a_minute = own.questions_a_minute.unwrap_or(limits.questions_a_minute);
+        let taken = self.used().questions.take(a_minute, a_minute, now);
+        taken.map_err(Full::NewQuestions)
+    }
+
+    /// Counts a call over a limit. Whether it is the first one for a while, which has a line in the
+    /// log; those after it share one.
+    pub fn refuse(&self, function: &str, now: Instant) -> bool {
+        let mut used = self.used();
+        if let Some(refused) = &mut used.refused {
+            refused.count = refused.count.saturating_add(1);
+            return false;
+        }
+        used.refused = Some(Refused {
+            function: function.to_owned(),
+            since: now,
+            count: 0,
+        });
+        true
+    }
+
+    /// How many calls more were over a limit, with the function of the first one, once a minute is
+    /// over. Then it begins anew.
+    pub fn refused(&self, now: Instant) -> Option<(u32, String)> {
+        let mut used = self.used();
+        let refused = used.refused.as_mut()?;
+        if now.saturating_duration_since(refused.since) < MINUTE {
+            return None;
+        }
+        if refused.count == 0 {
+            used.refused = None;
+            return None;
+        }
+        refused.since = now;
+        Some((std::mem::take(&mut refused.count), refused.function.clone()))
+    }
+
     /// Notes that the agent has read text of strangers.
     pub fn has_read_foreign(&self, now: Instant) {
         self.used().foreign = Some(now);
@@ -208,6 +265,11 @@ impl Usage {
     /// Lets a function run without a question until then.
     pub fn agree(&self, function: &str, until: Instant) {
         self.used().always.insert(function.to_owned(), until);
+    }
+
+    /// Forgets what a person has agreed to for a while.
+    pub fn agree_no_more(&self) {
+        self.used().always.clear();
     }
 
     /// Whether a person has agreed to this function for a while.

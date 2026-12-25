@@ -46,6 +46,8 @@ pub struct OwnLimits {
     pub pictures_a_minute: Option<u32>,
     /// Questions to people that wait at the same time.
     pub questions: Option<u32>,
+    /// New questions to people a minute.
+    pub questions_a_minute: Option<u32>,
 }
 
 /// The hash of a secret.
@@ -88,12 +90,12 @@ pub struct Key {
 }
 
 impl Key {
-    /// Whether a secret opens it at this time. Takes as long for a wrong one as for the right one.
-    pub fn is_opened_by(&self, secret: &str, now: u64) -> bool {
-        let hash = hash(secret);
+    /// Whether the secret with this hash opens it at this time. Takes as long for a wrong one as for
+    /// the right one.
+    pub fn is_opened_by(&self, hash: &Hash, now: u64) -> bool {
         let before = self.before.filter(|(_, until)| now < *until);
-        let is_now = is_same(&hash, &self.hash);
-        let is_before = before.is_some_and(|(before, _)| is_same(&hash, &before));
+        let is_now = is_same(hash, &self.hash);
+        let is_before = before.is_some_and(|(before, _)| is_same(hash, &before));
         is_now | is_before
     }
 

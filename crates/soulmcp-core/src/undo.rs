@@ -17,6 +17,7 @@ use soulkit::files::Problem;
 
 use crate::keys::write_private;
 use crate::settings::Undoing;
+use crate::share::who_gives_way;
 
 const FOLDER: &str = "undo";
 /// The highest number there was, if its entry is gone. An old number in an answer or in the log
@@ -207,8 +208,8 @@ impl Undos {
     }
 
     /// Writes an entry before its work begins, and answers its number. Its folder is there and
-    /// empty then. Old ones go if there are too many: those that keep nothing by their number,
-    /// the others by their size, so that many small changes never push out a world. Of those with a
+    /// empty then. Old ones go if there are too many: those that keep nothing by their number, first
+    /// of the key that has the most, the others by their size, so that many small changes never push out a world. Of those with a
     /// size only the `named` ones may go.
     pub fn begin(
         &self,
@@ -234,9 +235,14 @@ impl Undos {
             let small = inner.all.values();
             let small = small
                 .filter(|(state, undo)| *state == State::Kept && undo.new.kept_bytes.is_none());
-            let small: Vec<_> = small.map(|(_, undo)| undo.clone()).collect();
-            let more = (small.len() + 1).saturating_sub(settings.entries);
-            going.extend(small.into_iter().take(more));
+            let mut small: BTreeMap<_, _> = small.map(|(_, undo)| (undo.number, undo)).collect();
+            while small.len() >= settings.entries.max(1) {
+                let all = small.values().map(|undo| (undo.id.as_str(), undo.number));
+                let Some(oldest) = who_gives_way(all, whose.id) else {
+                    break;
+                };
+                going.extend(small.remove(&oldest).cloned());
+            }
         }
         inner.last += 1;
         let undo = Undo {
@@ -519,10 +525,17 @@ mod tests {
             undos.makes_room(1_000_001, &settings(3)),
             Err(NoRoom::TooLarge)
         ));
+        let other = Whose { id: "k2", ..WHOSE };
+        // Those of the key that has more go first.
+        let number = undos.begin(other, new(None), &[], 5, &settings(3)).unwrap();
+        undos.has_happened(number);
+        done(&undos, None, 5);
+        done(&undos, None, 5);
+        assert_eq!(undos.list(Some("k2")).len(), 1);
         let unnamed = undos.begin(WHOSE, new(Some(500_000)), &[2], 5, &settings(3));
         assert!(matches!(unnamed, Err(NoRoom::Unnamed)) && undos.folder(1).exists());
         done(&undos, Some(500_000), 5);
-        assert_eq!(numbers(&undos), [6, 5, 4, 3]);
+        assert_eq!(numbers(&undos), [9, 8, 7, 6]);
         assert!(!undos.folder(1).exists());
     }
 

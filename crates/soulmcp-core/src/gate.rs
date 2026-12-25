@@ -21,8 +21,8 @@ use crate::core::Core;
 use crate::doors::{self, DOORS, FIND, PREVIEW};
 use crate::guard::Guard;
 use crate::jobs::{Asked, Job, Jobs};
-use crate::journal::{Journal, Line, What, shown};
-use crate::key::{Confirm, Key, hash, split};
+use crate::journal::{Journal, Line, Shown, What};
+use crate::key::{Confirm, Hash, Key, hash, split};
 use crate::protocol::{Ask, Era, VERSIONS, Wish, Wrong, code, legacy, modern};
 use crate::register::{Function, Register};
 use crate::settings::{Listen, Settings};
@@ -37,6 +37,8 @@ pub use work::Far;
 
 /// How long programs may keep the list of functions.
 const LIST_MS: u32 = 10_000;
+/// Letters of a name an agent has made up that stand in the log.
+const MOST_NAME: usize = 80;
 /// How often a quiet stream says that it is still there.
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
@@ -246,6 +248,8 @@ pub struct Visitor {
     pub id: String,
     /// Where they are.
     pub from: IpAddr,
+    /// The hash of the secret they have shown. It is looked at again when their request is whole.
+    pub hash: Hash,
 }
 
 /// A request that is not let in.
@@ -298,7 +302,7 @@ struct Run<'a> {
     visitor: &'a Visitor,
     usage: &'a Usage,
     input: Data,
-    shown: &'a Value,
+    shown: &'a Shown,
     is_preview: bool,
     /// The job it is.
     job: Option<&'a Job>,
@@ -383,16 +387,12 @@ impl Gate {
         }
         let time = Instant::now();
         let known = bearer.and_then(split).and_then(|(id, secret)| {
-            let key = core.key(id);
-            let is_opened = |key: &Arc<Key>| key.is_opened_by(secret, now());
-            // An unknown id takes as long as a wrong secret.
-            let key = key.or_else(|| {
-                std::hint::black_box(hash(secret));
-                None
-            });
-            key.filter(is_opened).map(|key| (id.to_owned(), key))
+            // Before the id is looked for: an unknown one takes as long as a wrong secret.
+            let hash = std::hint::black_box(hash(secret));
+            let key = core.key(id).filter(|key| key.is_opened_by(&hash, now()));
+            key.map(|key| (id.to_owned(), key, hash))
         });
-        let Some((id, key)) = known else {
+        let Some((id, key, hash)) = known else {
             // Asked only now: whoever has a key does not answer for others at their address.
             if let Some(left) = self.guard.shut_out(from, time) {
                 return Err(Closed {
@@ -412,7 +412,19 @@ impl Gate {
             return Err(closed(403, Some(why)));
         }
         counts(&key).map_err(|why| closed(403, Some(why)))?;
-        Ok(Visitor { id, from })
+        Ok(Visitor { id, from, hash })
+    }
+
+    /// Whether somebody who was let in may still go on: much can have changed until their request was
+    /// whole. The error is the status, and why.
+    fn may_go_on(&self, core: &Core, visitor: &Visitor) -> Result<(), (u16, Option<&'static str>)> {
+        if self.is_over() {
+            return Err((503, None));
+        }
+        let key = core.key(&visitor.id);
+        let key = key.filter(|key| key.is_opened_by(&visitor.hash, now()));
+        let key = key.ok_or((401, None))?;
+        counts(&key).map_err(|why| (403, Some(why)))
     }
 
     /// Answers a request with a status and a message; `None` if the answer has gone its own way.
@@ -426,6 +438,10 @@ impl Gate {
         way: &mut dyn Way,
     ) -> Option<(u16, Option<Value>)> {
         let failed = |wrong: Wrong| Some((wrong.status, Some(wrong.message())));
+        if let Err((status, why)) = self.may_go_on(core, visitor) {
+            let wrong = why.map(|why| Wrong::new(status, code::REQUEST, why).message());
+            return Some((status, wrong));
+        }
         let agent = head("user-agent").map(str::to_owned);
         let ask = match Ask::read(head, body) {
             Ok(Some(ask)) => ask,
@@ -506,8 +522,7 @@ impl Gate {
         let mut known = list();
         way.send(&modern::listens(&ask.id, functions))?;
         loop {
-            let key = core.key(&visitor.id);
-            if self.is_over() || key.is_none_or(|key| counts(&key).is_err()) {
+            if self.may_go_on(core, visitor).is_err() {
                 return way.send(&ask.result(modern::stream_ends(&ask.id), &self.ours));
             }
             core.wait_change(seen, KEEP_ALIVE);
@@ -551,6 +566,21 @@ impl Gate {
             }
             return Ok(Told::fields(doors::find(view, what, text("group"))));
         }
+        let settings = core.settings.get();
+        let time = Instant::now();
+        // Also for a name that does not exist: each has a line in the log.
+        let _running = match usage.begin(view.key.limits, &settings.limits, time) {
+            Ok(running) => running,
+            Err(full) => {
+                let name: String = name.chars().take(MOST_NAME).collect();
+                if usage.refuse(&name, time) {
+                    let why = Some("over the limit of calls");
+                    let line = line(What::Refused, view, visitor, &name);
+                    let _ = self.write(core, runner, &Line { why, ..line });
+                }
+                return Ok(Told::error(too_much(full)));
+            }
+        };
         let door = DOORS.iter().find(|(door, _)| *door == name);
         let Some((door, class)) = door else {
             let function = view.find(name);
@@ -604,7 +634,7 @@ impl Gate {
         visitor: &Visitor,
         name: &str,
     ) -> String {
-        let name: String = name.chars().take(80).collect();
+        let name: String = name.chars().take(MOST_NAME).collect();
         let why = Some("unknown or not allowed");
         let line = line(What::Refused, view, visitor, &name);
         let _ = self.write(core, runner, &Line { why, ..line });
@@ -622,7 +652,7 @@ impl Gate {
         format!("Unknown tool: {name}.{hint}")
     }
 
-    /// Checks a call against limits, rights, its description and the wish of people to be asked.
+    /// Checks a call against rights, its description and the wish of people to be asked.
     #[allow(clippy::too_many_arguments, reason = "all of it is about one request")]
     fn begin(
         &self,
@@ -635,19 +665,16 @@ impl Gate {
         is_gone: &dyn Fn() -> bool,
     ) -> Told {
         let refused = |why: String| {
+            let brief = Shown::of(input).brief();
             let line = Line {
-                input: Some(input),
+                input: Some(&brief),
                 why: Some(&why),
                 ..line(What::Refused, view, visitor, &function.name)
             };
             let _ = self.write(core, runner, &line);
             Told::error(why)
         };
-        let (settings, time) = (core.settings.get(), Instant::now());
-        let _running = match usage.begin(view.key.limits, &settings.limits, time) {
-            Ok(running) => running,
-            Err(full) => return refused(too_much(full)),
-        };
+        let time = Instant::now();
         let tool = &function.tool;
         if let Some(missing) = lacks(view, function) {
             return refused(format!(
@@ -671,7 +698,7 @@ impl Gate {
                 return refused(format!("The input does not fit: {wrong}. {fields}"));
             }
         };
-        let shown = shown(input, "");
+        let shown = Shown::of(input);
         let run = Run {
             view,
             visitor,
@@ -786,22 +813,23 @@ impl Gate {
             shown: run.shown.clone(),
             question,
         };
-        let own = run.view.key.limits.questions;
-        let most = match own.unwrap_or(settings.limits.questions) {
-            0 => usize::MAX,
-            most => usize::try_from(most).unwrap_or(usize::MAX),
-        };
+        let own = run.view.key.limits;
+        let most = own.questions.unwrap_or(settings.limits.questions);
+        let may = || run.usage.question(own, &settings.limits, Instant::now());
         let asks = match run.job {
             Some(job) => {
-                let job = self.jobs.ask_first(job.number, asked.question, until, most);
+                let question = asked.question;
+                let job = self.jobs.ask_first(job.number, question, until, most, may);
+                let Some(job) = job else {
+                    return Told::error("Nothing has happened: the job is gone.");
+                };
                 job.map(|job| (job, true))
             }
-            None => self.jobs.ask(asked, until, most),
+            None => self.jobs.ask(asked, until, most, may),
         };
-        let Some((job, is_new)) = asks else {
-            return Told::error(format!(
-                "{most} of your calls wait for a person already. Wait for them with jobs_wait first."
-            ));
+        let (job, is_new) = match asks {
+            Ok(asked) => asked,
+            Err(full) => return Told::error(too_much(full)),
         };
         if is_new {
             self.tell_people(core, runner, run, &job);
@@ -854,6 +882,7 @@ impl Gate {
 
     /// Writes a question down and shows it to those who may answer it.
     fn tell_people(&self, core: &Core, runner: &dyn Runner, run: &Run<'_>, job: &Job) {
+        self.journal.numbered(job.number);
         let about = job.asked.question.to_string();
         let line = Line {
             input: Some(run.shown),
@@ -882,8 +911,9 @@ impl Gate {
         let visitor = Visitor {
             id: String::new(),
             from: IpAddr::from([0, 0, 0, 0]),
+            hash: Hash::default(),
         };
-        let shown = shown(&data::from_data(input.clone()), "");
+        let shown = Shown::of(&data::from_data(input.clone()));
         let run = Run {
             view: &view,
             visitor: &visitor,
@@ -1006,6 +1036,7 @@ impl Gate {
     /// Looks after what ends by itself: questions nobody answers, and the work of keys that do not
     /// count any more. Once a second is often enough.
     pub fn tidy(&self, core: &Core, runner: &dyn Runner) {
+        self.write_refused(core, runner, Instant::now());
         if self.jobs.is_empty() {
             return;
         }
@@ -1014,6 +1045,36 @@ impl Gate {
         }
         self.jobs
             .retain(|id| core.key(id).is_some_and(|key| counts(&key).is_ok()));
+    }
+
+    /// One line a minute for all calls of a key that were over a limit.
+    fn write_refused(&self, core: &Core, runner: &dyn Runner, time: Instant) {
+        let usages = self.usages.lock().unwrap_or_else(PoisonError::into_inner);
+        let refused = usages.iter().filter_map(|(id, usage)| {
+            let (count, function) = usage.refused(time)?;
+            Some((id.clone(), count, function))
+        });
+        let refused: Vec<_> = refused.collect();
+        drop(usages);
+        for (id, count, function) in refused {
+            let key = core.key(&id).map(|key| key.name.clone());
+            let why = format!("{count} calls more over the limit within a minute, also of others");
+            let line = Line {
+                what: What::Refused,
+                key: key.as_deref().unwrap_or_default(),
+                id: &id,
+                from: None,
+                function: &function,
+                input: None,
+                job: None,
+                about: None,
+                undo: None,
+                person: None,
+                ms: None,
+                why: Some(&why),
+            };
+            let _ = self.write(core, runner, &line);
+        }
     }
 
     fn write(&self, core: &Core, runner: &dyn Runner, line: &Line<'_>) -> io::Result<()> {
@@ -1155,6 +1216,17 @@ fn too_much(full: Full) -> String {
         }
         Full::Jobs(most) => format!(
             "{most} jobs of yours run already. Nothing has happened; wait for one with jobs_wait first."
+        ),
+        Full::Questions(most) => format!(
+            "{most} of your calls wait for a person already. Nothing has happened; wait for them \
+             with jobs_wait first."
+        ),
+        Full::NewQuestions(time) => format!(
+            "Too many questions to people. Nothing has happened; try again in {} seconds.",
+            seconds(time)
+        ),
+        Full::AllJobs(most) => format!(
+            "{most} jobs of all agents have not ended. Nothing has happened; try again later."
         ),
         Full::AtOnce(most) => format!(
             "{most} of your calls run already. Nothing has happened; try again when one has ended."

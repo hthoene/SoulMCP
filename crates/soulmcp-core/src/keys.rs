@@ -37,7 +37,8 @@ const ABOUT: &str = "\
 #   ends      the day or time it ends: 2027-01-31
 #   addresses the only addresses it may come from: [\"10.0.0.5\", \"192.168.0.0/16\"]
 #   paused    true lets it rest
-#   limits    calls-a-minute, calls-at-once, pictures-a-minute
+#   limits    calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions,
+#             questions-a-minute
 ";
 
 /// The words for [`Listing`].
@@ -114,6 +115,8 @@ struct WrittenLimits {
     pictures_a_minute: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     questions: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    questions_a_minute: Option<u32>,
 }
 
 impl WrittenLimits {
@@ -153,6 +156,7 @@ impl Written {
                 jobs_at_once: limits.jobs_at_once,
                 pictures_a_minute: limits.pictures_a_minute,
                 questions: limits.questions,
+                questions_a_minute: limits.questions_a_minute,
             },
         }
     }
@@ -213,6 +217,7 @@ impl Written {
                 jobs_at_once: self.limits.jobs_at_once,
                 pictures_a_minute: self.limits.pictures_a_minute,
                 questions: self.limits.questions,
+                questions_a_minute: self.limits.questions_a_minute,
             },
             made: made.transpose()?.unwrap_or(0),
         })
