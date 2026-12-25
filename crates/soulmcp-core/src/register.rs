@@ -12,7 +12,7 @@ use crate::node::FUNCTION;
 use crate::search::Index;
 
 /// The names of our groups. A plugin that is called like one of them gets another group.
-pub const OUR_GROUPS: [&str; 25] = [
+pub const OUR_GROUPS: [&str; 26] = [
     "advancements",
     "audit",
     "backups",
@@ -29,6 +29,7 @@ pub const OUR_GROUPS: [&str; 25] = [
     "jobs",
     "log",
     "me",
+    "pages",
     "players",
     "plugins",
     "rights",

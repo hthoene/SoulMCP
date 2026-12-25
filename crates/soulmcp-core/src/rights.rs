@@ -84,6 +84,24 @@ impl Rights {
         named && self.rules.allow(&node)
     }
 
+    /// Whether no world is closed to it, also none whose name nobody knows.
+    pub fn may_touch_all(&self) -> bool {
+        let is_closed = |entry: &Entry| !entry.allows() && entry.whole().starts_with(WORLD);
+        let is_open = self.worlds.is_none() && self.rules.allow(&format!("{WORLD}?"));
+        is_open && !self.rules.iter().any(is_closed)
+    }
+
+    /// Whether it has a right to a page of a plugin, one beginning with [`PAGE`](crate::node::PAGE).
+    /// A key that a player has made has only those they hold themself.
+    pub fn may_page(&self, node: &str) -> bool {
+        let entry = self.rules.decide(node).filter(|entry| entry.allows());
+        let is_held = |entry: &Entry| {
+            let ceiling = self.ceiling.as_ref();
+            ceiling.is_none_or(|ceiling| ceiling.contains(&entry.whole()))
+        };
+        entry.is_some_and(is_held)
+    }
+
     /// The entries of the level and the key.
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.rules.iter()

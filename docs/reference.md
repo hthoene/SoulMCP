@@ -251,6 +251,13 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it, or how far it is. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
 | `log.read` | read | What the server and its plugins have written into the log today, the newest first: errors, warnings, commands. For what is wrong ask for the level warning. The same line many times is told once with its number. Passwords, addresses and what may be private are hidden unless your key sees them. Who came and went stands at the end of the first page then, without since and until. The chat is in it only if your key may read it. |  | yes | yes | yes | yes | yes |
 | `me` | read | What your key may do here, and what a person has to agree to first. | yes | yes | yes | yes | yes | yes |
+| `pages.about` | read | What a page of a plugin is made of: each value with its path, what it may be and when it counts, and the buttons. Read it before you change something there. What the values are now, pages.read tells. |  |  |  |  | yes | yes |
+| `pages.change` | change | Changes settings and contents on the pages of a plugin: other values (set), entries of lists such as members (add, take), a new object (make) or none any more (remove). Name each value as you have seen it in from: if somebody has changed it meanwhile, nothing happens and you are told. Put changes that belong together into one call. A person is asked first about what can give power over the server. |  |  |  |  | yes | yes |
+| `pages.list` | read | The pages for settings and contents besides those of the game: protected regions, items and prices of a shop, limits, messages. Begin here to look at or change something like that, then pages.about. |  |  |  |  | yes | yes |
+| `pages.options` | read | What a plugin proposes for a value on one of its pages. For values that have options in pages.about. |  |  |  |  | yes | yes |
+| `pages.press` | change | Presses a button on a page of a plugin, such as one that resets something or sends a test message. It cannot be taken back, so a person is asked first unless the plugin says it is harmless. |  |  |  |  | yes | yes |
+| `pages.read` | read | What the values on a page of a plugin are now: settings, or the objects there, such as regions, warps or the items of a shop. Finds objects by a text (search), by values (where) and in an order (sort). Each value has the path that pages.change wants. |  |  |  |  | yes | yes |
+| `pages.saved` | read | Whether what you have changed on a page of a plugin is on the disk by now. Only for an answer that says it is not. |  |  |  |  | yes | yes |
 | `players.ban` | change | Bans players, such as griefers, or addresses: they are sent away and cannot come back until players.unban. There are no bans with an end. A person has to agree if it is many players, an operator or an address. |  |  | yes |  | yes | yes |
 | `players.bans` | read | Who is banned, players and addresses: since when, by whom and why. Addresses are numbers unless your key sees private data. |  | yes | yes | yes | yes | yes |
 | `players.find` | read | Finds players who have been here by a part of their name, whether they are online or not. players.get tells more of one. |  | yes | yes | yes | yes | yes |
@@ -269,7 +276,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `server.restart` | danger | Restarts the server after a countdown that players see, or calls a planned restart off with cancel. The connection breaks then; when the server is back, last-restart in server.status says that it worked. What server.set has changed is as before after it. |  |  |  |  | yes | yes |
 | `server.set` | change | Changes settings of the server: message of the day, player limit, view distance, protected spawn, when it pauses while empty. It counts at once and until the next restart. A shorter view distance takes work off a slow server. A person has to agree if nobody else could join. |  |  |  |  | yes | yes |
 | `server.status` | read | How the server is doing: whether it keeps up, memory, processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
-| `undo.list` | read | What you have done here and can take back, the newest first. undo.run does it. |  |  | yes | yes | yes | yes |
+| `undo.list` | read | What you have done here and can take back, the newest first. undo.run does it. Plugins that build have an undo of their own. |  |  | yes | yes | yes | yes |
 | `undo.run` | change | Takes back something you have done, such as a deleted world or a changed game rule, by its number. What others have changed since then in the same place is lost. |  |  | yes | yes | yes | yes |
 | `world.block` | read | One block in full: its properties, the text of a sign, the items in a chest, the book on a lectern, its biome. world.blocks tells many. |  | yes | yes | yes | yes | yes |
 | `world.blocks` | read | The blocks of a box: how many of each kind, or each block layer by layer. world.map shows a place faster, world.heights finds one to build. |  | yes | yes | yes | yes | yes |
@@ -350,6 +357,7 @@ those they have themself.
 | `soulmcp.key.unlock` | operators | `/soulmcp key unlock` |
 | `soulmcp.key.view` | operators | `/soulmcp key view` |
 | `soulmcp.log` | operators | `/soulmcp log` |
+| `soulmcp.page.<read\|change\|secret>.<plugin>.<page>` | operators | Giving a key this page of a plugin: to see it, to change it, or to set a password there. |
 | `soulmcp.reload` | operators | `/soulmcp reload` |
 | `soulmcp.see.private` | operators | Giving a key the right to see addresses of players, private messages, and when exactly somebody was here. |
 | `soulmcp.start` | operators | `/soulmcp start` |

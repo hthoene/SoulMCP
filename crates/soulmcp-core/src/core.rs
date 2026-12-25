@@ -16,7 +16,7 @@ use crate::key::{self, Confirm, Held, Key, Listing, OwnLimits};
 use crate::keys::{Keys, MOST_KEYS};
 use crate::level::{FULL, Levels};
 use crate::lock::Lock;
-use crate::node::{Entry, FUNCTION, PRIVATE, Rules};
+use crate::node::{Entry, FUNCTION, PAGE, PRIVATE, Rules};
 use crate::register::{LeftOut, Register, Source};
 use crate::rights::{Answer, Rights};
 use crate::settings::{Functions, NewPlugins, Settings};
@@ -114,7 +114,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Whether the functions of a plugin count; `None` if they wait for somebody to say so.
-fn counts(functions: &Functions, plugin: &str) -> Option<bool> {
+pub(crate) fn counts(functions: &Functions, plugin: &str) -> Option<bool> {
     let decided = functions.plugins.get(plugin).copied();
     decided.or_else(|| (functions.new == NewPlugins::Count).then_some(true))
 }
@@ -632,6 +632,10 @@ impl Core {
         let held = self.view_of(Arc::new(key.clone()));
         let held = held.functions().map(|function| &function.node);
         known.extend(held.filter(|node| may(node)).cloned());
+        let pages = rights
+            .entries()
+            .filter(|entry| entry.is_page() && entry.allows());
+        known.extend(pages.map(Entry::whole).filter(|node| may(node)));
         known.sort();
         known.dedup();
         key.ceiling = ceiling;
@@ -652,6 +656,13 @@ impl Core {
         if let Some(function) = view.functions().find(|function| !may(&function.node)) {
             return Err(text("key.not-held", name(&function.node)));
         }
+        let held = key.ceiling.iter().flatten();
+        if let Some(page) = held
+            .clone()
+            .find(|node| node.starts_with(PAGE) && !may(node))
+        {
+            return Err(text("key.not-held", page.clone()));
+        }
         match view.rights.beyond_functions(may) {
             Some(entry) => Err(text("key.not-held", entry.to_string())),
             None => Ok(()),
@@ -664,7 +675,8 @@ impl Rights {
     /// hold themself.
     fn beyond_functions(&self, may: &dyn Fn(&str) -> bool) -> Option<&Entry> {
         self.entries().find(|entry| {
-            let is_open = entry.is_function() || entry.is_world();
+            // Of functions and pages a key has only those its player holds.
+            let is_open = entry.is_function() || entry.is_world() || entry.is_page();
             entry.allows() && !is_open && (entry.is_group() || !may(entry.node()))
         })
     }

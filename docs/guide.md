@@ -2,7 +2,7 @@
 
 How to give an agent access to your server, decide what it may do, and keep an eye on it. Every command and setting is in the [reference](reference.md).
 
-[Set up](#set-up) · [Connect](#connect) · [Rights](#rights) · [Questions](#questions) · [Locks](#locks) · [Files and plugins](#files-and-plugins) · [What an agent sees](#what-an-agent-sees) · [Watch, stop, take back](#watch-stop-take-back) · [If it does not work](#if-it-does-not-work)
+[Set up](#set-up) · [Connect](#connect) · [Rights](#rights) · [Questions](#questions) · [Locks](#locks) · [Building](#building) · [Pages of plugins](#pages-of-plugins) · [Files and plugins](#files-and-plugins) · [What an agent sees](#what-an-agent-sees) · [Watch, stop, take back](#watch-stop-take-back) · [If it does not work](#if-it-does-not-work)
 
 Commands are written here as in the game, with `/`. On the console leave it out.
 
@@ -58,8 +58,8 @@ A key begins with a level:
 |---|---|
 | `look` | Looking: state, players, worlds, map, scoreboard, log |
 | `moderate` | `look`, and players, their advancements and chat |
-| `build` | `look`, and time, weather and rules of worlds, single blocks, spawning, changing and removing entities |
-| `operate` | Both, and worlds, backups, restart and settings |
+| `build` | `look`, and time, weather and rules of worlds, single blocks, spawning, changing and removing entities, and building with SoulEdit |
+| `operate` | Both, and worlds, backups, restart, settings, and the pages of plugins |
 | `full` | Every function, also those that plugins add later |
 | `none` | Nothing but what you allow one by one |
 
@@ -182,6 +182,28 @@ Some things are kept from every agent, also from one with the level `full`. You 
 - `/soulmcp key lock helper all` puts them back. `/soulmcp key rights helper` shows what is lifted.
 - **Only the console itself does this:** no player, not RCON and not the control socket of Soulshale. If the console in your panel is refused, it goes over one of these; type it where the server runs. The same holds for the level `full`, and for a new secret of a key that has either.
 - **Scheduled tasks and other plugins** can run lines as the console, and Soulshale does not tell SoulMCP which lines those are. Whoever may add tasks or plugins can lift locks.
+
+## Building
+
+With [SoulEdit](https://github.com/hthoene/SoulEdit) on the server, a version after 0.2.1, agents of the levels `build` and `operate` can build. Tell them what and where: *"Build a small house of oak beside the spawn."* SoulMCP needs no setting for it.
+
+- **One build, one undo.** Say "take it back", and the agent undoes its last build. It has a history of its own; `//undo` of players and that of agents never touch each other.
+- **What belongs to somebody is left out:** regions with owners or members of SoulGuard, and plots of SoulPlots. The agent says how much and whose. If you want just that place changed, say so: then SoulMCP asks a person, who sees whose it is.
+- **A region without owners counts as the server's,** so agents may build there. Give the spawn an owner if they shall not: `/rg addowner spawn <name>`.
+- **How much:** 5,000,000 blocks for each build, `api.max-changed-blocks-of-agents` in the settings of SoulEdit.
+- **Only in some worlds:** `/soulmcp key deny helper soulmcp.world.<world>`. No building at all: `/soulmcp key deny helper souledit.*`.
+- **Stop it in the middle:** `/soulmcp stop` ends the build within a moment. What was built until then can be undone after `/soulmcp start`.
+
+## Pages of plugins
+
+Plugins that offer pages for [SoulPanel](https://github.com/hthoene/SoulPanel) offer them to agents as well: their settings, regions, the items of a shop. SoulPanel itself need not be there. *"Make bread, apples and carrots in the shop 10 % cheaper."* Keys of the levels `operate` and `full` can do that.
+
+- **Page by page:** `/soulmcp key allow helper soulmcp.page.read.shop.*` lets a key see the pages of the plugin `shop`, `soulmcp.page.change.shop.items` lets it change one, and `/soulmcp key deny` takes that away. A key below `operate` also needs the functions: `/soulmcp key allow helper pages.*`.
+- **A person is asked** about what can give power over the server, such as a command the console runs, about a removal that cannot be taken back, and about whatever the plugin itself wants to have confirmed. The plugin says which values these are.
+- **Passwords** an agent never sees, only whether there is one. To set a new one it needs `soulmcp.page.secret.<plugin>.<page>`, which only `full` has.
+- **Nobody is overwritten:** if you have changed a value meanwhile, nothing happens and the agent is told what it is now. The same holds for `/soulmcp undo`.
+- **In the worlds of the key:** what lies in another world, such as a region, does not exist for it. The rights of a player inside such a plugin, such as who owns a region, do not count for agents: only the rights of the key do.
+- **Not there:** the pages of SoulMCP and SoulPanel. No agent changes its own rights through them.
 
 ## Files and plugins
 

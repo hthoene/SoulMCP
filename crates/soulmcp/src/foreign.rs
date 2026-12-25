@@ -17,6 +17,7 @@ use soulkit_server::sdk::{Ctx, Error, ErrorCode, Load, Mode, Owner, Result, warn
 use soulmcp_core::register::{More, Source};
 
 mod news;
+pub mod pages;
 mod run;
 
 /// How long a call may take. The server ends each with an answer after 30 seconds; this is for a

@@ -44,6 +44,10 @@ const EXTRA: &[(&str, &str)] = &[
         "Giving a key this function, such as `soulmcp.fn.players.list`.",
     ),
     (
+        "soulmcp.page.<read|change|secret>.<plugin>.<page>",
+        "Giving a key this page of a plugin: to see it, to change it, or to set a password there.",
+    ),
+    (
         "soulmcp.see.private",
         "Giving a key the right to see addresses of players, private messages, and when exactly somebody was here.",
     ),

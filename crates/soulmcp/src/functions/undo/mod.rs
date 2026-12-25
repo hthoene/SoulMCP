@@ -13,6 +13,7 @@ mod changed;
 mod entities;
 mod files;
 mod list;
+mod pages;
 mod places;
 pub mod room;
 mod run;
@@ -62,6 +63,7 @@ const WAYS: &[Way] = &[
     entities::REMOVED,
     entities::SPAWNED,
     files::WAY,
+    pages::WAY,
     places::WAY,
     scoreboard::WAY,
     world::WAY,
