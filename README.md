@@ -16,7 +16,7 @@ The [reference](docs/reference.md) lists commands, permissions and settings, the
 
 `scripts/package.sh` makes `dist/soulmcp.soul`. Before a push, `scripts/quick-check.sh` checks what the change can affect; `scripts/check.sh` checks everything.
 
-`scripts/server.py run` starts a server with it. `scripts/agents.py` tries it on a real server as an agent does. `scripts/extensions.py` tries it with [the example shop](examples/shop), which offers functions to agents as a native plugin, as WASM and in Java; for Java, `JAVA_HOME` names a JDK 25.
+`scripts/server.py run` starts a server with it. `scripts/agents.py` tries it on a real server as an agent does. `scripts/extensions.py` tries it with [the example shop](examples/shop), which offers functions to agents as a native plugin, as WASM and in Java; for Java, `JAVA_HOME` names a JDK 25. `scripts/bench.py` serves prepared worlds in which models can be tried, and writes down what they call.
 
 ## Licence
 

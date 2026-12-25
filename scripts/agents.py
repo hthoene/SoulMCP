@@ -77,7 +77,7 @@ class Agent:
 class Place(Server):
     """A server with SoulMCP on a port of its own."""
 
-    def begin(self, name, files=None, settings=""):
+    def begin(self, name, files=None, settings="", package=ROOT / "dist/soulmcp.soul"):
         """With further `files`, as Server.start takes them, and further `settings`."""
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
@@ -87,7 +87,7 @@ class Place(Server):
         own.mkdir(exist_ok=True)
         (own / "config.toml").write_text(f"[listen]\nport = {self.port}\n{settings}")
         files = dict(files or {})
-        files["plugins"] = [ROOT / "dist/soulmcp.soul", *files.get("plugins", [])]
+        files["plugins"] = [package, *files.get("plugins", [])]
         self.start(name, files | {"plugins/soulmcp": [own / "config.toml"]})
 
     def agent(self, name, level, version=NEW):

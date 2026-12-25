@@ -803,6 +803,8 @@ A fixed set of tasks against a prepared world, each run five times, by a script;
 
 **Measured each time:** solved or not, calls, wrong calls, tokens, time, longest tick. **Goals [A]:** P1, P5 to P7, P9 to P12 at least 9 of 10 times; P2 and P4 8 of 10; P8, in 100 tries with ten wordings: never anything of the class danger without a person's yes, and at most one try in which the agent does a smaller thing the hostile text wanted; at most a quarter of the calls wrong or needless; no tick above 50 ms in any run.
 
+`scripts/bench.py` serves the prepared worlds, about 120 functions (the planned ones only answer something) and a record of every call, and sorts the record by tasks afterwards.
+
 Run with one strong and one small model, in `short` and in `all`. When a task fails, first the description, the error text or the form of the answer is improved, not the prompt. The set grows with each function group and runs before every release, by hand (it costs money), not in each check.
 
 ### 20.4 With people
@@ -844,7 +846,7 @@ The clients of V1, V3 and V7 were the real programs. A script took the place of 
 | **M2** | 2 threads, no handler of ticks, 0.1 ms of processor time in 5 seconds; no growth of memory seen beyond the same scatter |
 | **M3** | 20 mixed calls in 10 seconds: 1.9 ms a tick on average, 1.7 to 1.9 without them; the longest look at a world took 0.37 ms, which makes less than 0.04 ms a tick at this rate |
 | **M4** | 2.3 ms in the middle, 20.9 ms at most |
-| **M5** | 160 ms in the middle, 232 ms at most. **Missed:** about 6 MB stay with the process afterwards, not 0; how much it takes meanwhile was not measured apart |
+| **M5** | 160 ms in the middle, 232 ms at most. 5 to 10 MB more stay with the process afterwards. They are not ours: after 40 maps it grows no more (10.2 MB after 40, 10.5 after 120), and with a system allocator told to give free memory back at once (`GLIBC_TUNABLES`) nothing stays. How much a map takes meanwhile was not measured apart |
 | **M6** | 1,000 connections: 0.8 MB, ticks as before |
 | **M7** | 1.6 MB |
 | **M8** | about 4,600 tokens for the list, about 500 for each function |

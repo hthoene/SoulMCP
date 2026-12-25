@@ -11,6 +11,10 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+# Functions of a file that only answer something, for scripts/bench.py. Never in a package.
+invented = []
+
 [dependencies]
 soulkit = { workspace = true, features = ["commands", "config"] }
 serde_json.workspace = true
