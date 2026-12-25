@@ -9,6 +9,8 @@ use soulkit_server::worlds;
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
+use super::world::Area;
+
 /// Whether a world is loaded. The server also knows those that were until now, or will be.
 pub fn is_loaded(world: World) -> bool {
     let mut flags = 0;
@@ -41,6 +43,27 @@ pub fn find(call: &Call<'_>, name: Option<&str>) -> std::result::Result<(World, 
             None => "Your key may see no world.".to_owned(),
         })
     })
+}
+
+/// The lowest and the highest y of a world.
+pub fn heights(world: World) -> std::result::Result<(i32, i32), Stop> {
+    let mut heights = (0, 0);
+    let info = world.info(|info| {
+        let height = i32::try_from(info.height).unwrap_or_default();
+        heights = (info.min_y, info.min_y + height - 1);
+    });
+    info.map_err(super::tick::failed)?;
+    Ok(heights)
+}
+
+/// Whether two positions are the same.
+pub fn is_same(one: BlockPos, other: BlockPos) -> bool {
+    (one.x, one.y, one.z) == (other.x, other.y, other.z)
+}
+
+/// Refuses a place outside of a world.
+pub fn is_inside(world: World, at: BlockPos) -> std::result::Result<(), Stop> {
+    Area::new(at, at).is_in(world)
 }
 
 /// How many players each world has.

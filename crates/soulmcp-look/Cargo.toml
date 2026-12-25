@@ -1,6 +1,6 @@
 [package]
 name = "soulmcp-look"
-description = "The pictures of SoulMCP: the ground of a world, seen from above."
+description = "The pictures of SoulMCP: a world from above, at an angle, and as somebody sees it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

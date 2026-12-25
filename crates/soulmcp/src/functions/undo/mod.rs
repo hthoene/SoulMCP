@@ -6,6 +6,8 @@
 
 mod again;
 mod bans;
+mod block;
+mod entities;
 mod files;
 mod list;
 mod places;
@@ -22,6 +24,8 @@ use super::Entry;
 
 pub use again::again;
 pub use bans::bans;
+pub use block::{DATA as BLOCK_DATA, block};
+pub use entities::{come_back, keep, removed, spawned};
 pub use files::files;
 pub use places::places;
 pub use world::{KEPT, world};
@@ -40,4 +44,13 @@ struct Way {
     back: fn(call: &Call<'_>, undo: &Undo, data: &Value) -> Result<Option<String>, Stop>,
 }
 
-const WAYS: &[Way] = &[again::WAY, bans::WAY, files::WAY, places::WAY, world::WAY];
+const WAYS: &[Way] = &[
+    again::WAY,
+    bans::WAY,
+    block::WAY,
+    entities::REMOVED,
+    entities::SPAWNED,
+    files::WAY,
+    places::WAY,
+    world::WAY,
+];

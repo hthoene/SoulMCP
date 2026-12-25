@@ -108,7 +108,11 @@ make it night in the world | worlds.set
 who can build at this spot | soulguard.may, soulguard.at, soulplots.at
 expand a region | soulguard.change
 claim a plot for a player | soulplots.claim
-put a chest at a position | world.block
+put a chest at a position | world.put-block
+put up a sign with text | world.put-block
+what is in the chest at 10 64 10 | world.block
+show me the house from the front | world.view
+look at the house I have built | world.view, world.map
 send Lena a message | players.message
 how do I enchant a sword | game.lookup
 spawn three cows | entities.spawn

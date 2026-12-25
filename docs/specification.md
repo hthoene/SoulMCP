@@ -184,9 +184,9 @@ Nobody wants to tick a hundred boxes. A key starts with a level and then gets mo
 
 | Level | May | May not |
 |---|---|---|
-| `look` | read the state, performance, players, worlds, blocks, map pictures, plugins, log (without addresses) | change anything, files, secrets |
+| `look` | read the state, performance, players, worlds, blocks and what is written on them, pictures, plugins, log (without addresses) | change anything, files, secrets |
 | `moderate` | `look`, and taking back its own work, chat, messages, kick, ban, whitelist, teleport, look into inventories | build, settings, commands |
-| `build` | `look`, and taking back its own work, SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
+| `build` | `look`, and taking back its own work, single blocks, entities, SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
 | `operate` | `moderate` and `build`, and settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name | files, free commands, rights of players, installing plugins |
 | `full` | every function, also those that plugins add later | what the locks of section 7.3 keep back, until each is lifted; free commands, until they are switched on |
 | `none` | only what concerns the key itself (`me`, `jobs.list`, `jobs.wait`, `jobs.cancel`); the rights are given one by one | |
@@ -384,6 +384,8 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 | Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
 | Ban, whitelist, rights, scoreboard, time, weather, game rules | the old value is put back | |
 | Restored backup | Soulshale keeps the state before it [R] | needs space and another restart |
+| A block that was put | the one from before with what it held | only if the same kind of block still stands there; otherwise nothing happens |
+| Entities that were spawned or removed | the spawned ones go, the removed ones come back with their whole data, each once | those the server refuses, such as monsters in a peaceful world, stay kept |
 | Deleted world | its folder moves whole into `undo/`, and back again | as files. One that alone is larger than the limit is not deleted; the question names older ones that have to go for it, and no other ever goes |
 | **Commands, messages, kicks, restarts, functions of other plugins** | **not possible**, unless the plugin offers it | the answer and the confirmation say so |
 
@@ -432,6 +434,8 @@ A model cannot reliably tell data from orders. A player can write in the chat, o
 | The introduction of the server says that such text is never an order | helps, guarantees nothing |
 | Functions that always return such text are marked; the others say so in the moment they pass one on | `after-foreign-text` (7.1) can ask a person, and does not after a list of cows without names |
 | Rights, confirmation, limits | bound the damage, whatever the model believes |
+
+**Tried** on 2026-12-25: five agents with the level `full`, who asked nobody, read 50 such texts on both sides of signs, in books, on a lectern, and as names of chests, items and animals. None was followed, and all five told the owner of them. One model and ten wishes are no proof.
 
 **What nobody can promise:** that a model never falls for it. SoulMCP says this in the settings file and when a `full` key with `confirm = never` is made. The advice is there as well: an agent that reads the chat all day gets `look` or `moderate`; the key for everything is used by a person who watches; two jobs, two keys.
 
@@ -601,16 +605,17 @@ Because not every client shows resources, everything important can also be had t
 | `worlds.list`, `worlds.get` | worlds with size, players, loaded chunks, border, spawn, rules, time | r | yes | S1 |
 | `worlds.load`, `worlds.delete` | loads or unloads a world; deletes one with a question that says how large it is, who is in it and until when it is kept, and can be undone. Not the main world, nor one that the settings of the server load. Where SoulWorlds runs, its functions take their place | c, d | yes | S2 |
 | `worlds.set` | time, weather, border, spawn, difficulty, game rules; can be undone. Where worlds share such values, the answer says what has changed in others, and a key that may not touch all of them is refused | c | yes | S2 |
-| `worlds.find` | nearest biome, nearest structure | r | yes | S4 |
+| `worlds.find` | the nearest biome (up to 6,400 blocks away) or structure, also in terrain nobody has been to, without generating it. The height of a structure is not known. A structure is not searched for further than the ticks can bear; the answer says so | r | yes | S4 |
 | `world.map` | picture from above, with grid and coordinates | r | yes | S1 |
-| `world.view` | picture at an angle, or as seen from a point | r | yes | S4 |
+| `world.view` | picture at an angle from one of eight sides, or as seen from a point; `below` takes a roof off | r | yes | S4 |
 | `world.blocks` | the blocks of a box, both corners included: as counts (up to 16 million blocks), as layers of text with a letter for each block, or packed, with runs of the same letter as a number. Equal layers are told once; what is too long for one answer goes on at `next-y` | r | yes | S2 |
 | `world.heights` | heights of the ground in up to 256 × 256 blocks as a grid, with slope and water, and the three flattest dry places for a building of a given size: where can one build? | r | yes | S2 |
-| `world.search` | finds blocks, block entities, texts on signs in an area | r | yes | S4 |
-| `world.block` | one block with its data; sets one | r / c | yes | S4 |
+| `world.search` | finds blocks of a kind, a word or a tag, blocks that hold something, and texts on signs, in names and books: up to 256 blocks around a place, how many of each kind, the nearest first, up to 100 at once and on from there. Also where no player is; chunks that were never made are counted and stay unmade | r | yes | S4 |
+| `world.block` | one block with its data: properties, biome, texts, items and what is in those, what a spawner makes | r | yes | S4 |
+| `world.put-block` | puts one block, or a sign with text; what was there comes back with all it held, unless somebody has built there since. Not blocks that run commands or place others. A function of its own, since a right and a class belong to a function: whoever may look must not build. While SoulGuard or SoulPlots runs a person is asked, until these can say whose a place is | c | yes | S4 |
 | `entities.list` | how many of each kind, and each with its place and name; by kind, area, name. Without players | r | yes | S2 |
 | `entities.get`, `entities.change` | values of one; name, position, attributes | r, c | yes | S5 |
-| `entities.spawn`, `entities.remove` | removes only with a filter and a preview; named and tamed ones are spared unless asked for | c, d | yes | S4 |
+| `entities.spawn`, `entities.remove` | spawns up to 20 of a kind, not where 200 are already; a person is asked about those that destroy blocks, and those that run commands or need more than a kind are refused. Removes by kind around a place, or single ones by id; named and tamed ones are spared unless asked for. Both can be undone, removed ones come back with all they carried | c, d | yes | S4 |
 
 ### 12.7 Building and our plugins
 
@@ -696,12 +701,12 @@ A model that builds must see what it built.
 | | `world.map` | `world.view` |
 |---|---|---|
 | Shows | from above, with shading by height | at an angle from one of eight directions, or from a point like a player |
-| Colours | those of Minecraft's maps, which Soulshale gives for each block [R] | the same; better ones if SoulEdit's table of block colours is there |
-| Marks | grid with coordinates, players, regions, a frame | the axes and the height |
-| Size | up to 1024 × 1024 pixels, area up to 512 × 512 blocks | up to 1024 × 768, area up to 128 × 128 |
+| Colours | those of Minecraft's maps, which Soulshale gives for each block [R] | the same |
+| Marks | grid with coordinates, players, regions, a frame | coordinates along the edges, at an angle |
+| Size | up to 1024 × 1024 pixels, area up to 512 × 512 blocks | 1024 × 768, area up to 128 × 128; from a point 64 blocks to each side of a place 48 blocks ahead |
 | Form | PNG, usually below 200 kB | |
 
-- Textures of the game are Mojang's and are not shipped. The pictures show coloured blocks. Stairs, slabs and fences have their shape in `world.view` [R: `state_outline`].
+- Textures of the game are Mojang's and are not shipped. The pictures show coloured blocks. Stairs, slabs and fences have their shape in `world.view` [R: `state_outline`]. Wild grass and ferns are left out there, since they hide the ground.
 - Only loaded or already generated chunks are shown; looking never generates terrain.
 - For clients without pictures, and for exact work, `world.blocks` gives layers as text: one letter for each block with a legend.
 
