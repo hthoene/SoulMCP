@@ -136,7 +136,7 @@ impl Gate {
             input => format!("{title}: {input}").into(),
         });
         let settings = core.settings.get();
-        let most = run.view.key.limits.jobs_at_once;
+        let most = run.view.key.limits().jobs_at_once;
         let most = most.unwrap_or(settings.limits.jobs_at_once);
         let id = &run.visitor.id;
         let asked = Asked {
@@ -261,6 +261,7 @@ impl Gate {
                 person: None,
                 ms: None,
                 why: Some(why),
+                lifted: Vec::new(),
             };
             let _ = self.write(core, runner, &ended);
             let at = time::parse(&text("time")).unwrap_or_default();

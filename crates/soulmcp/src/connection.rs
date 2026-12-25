@@ -406,7 +406,7 @@ impl Service for Desk {
             ("/mcp", _) => return Err(Answer::empty(405)),
             _ => return Err(Answer::empty(404)),
         }
-        let own = core.key(&visitor.id).map(|key| key.limits);
+        let own = core.key(&visitor.id).map(|key| key.limits());
         let usage = gate.usage(&visitor.id);
         let connected = usage.connect(own.unwrap_or_default(), &core.settings.get());
         let connected = connected.map_err(|most| {

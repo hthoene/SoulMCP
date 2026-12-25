@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use crate::key::Key;
+use crate::hide::Hide;
+use crate::key::{Confirm, Key};
+use crate::lock::{About, LOCKS, Lock};
 use crate::node::Rules;
 use crate::register::{Function, Register};
 use crate::rights::{Answer, Rights};
@@ -72,6 +74,26 @@ impl View {
         self.functions()
             .find(|function| function.group() == group)?;
         self.register.guide(group)
+    }
+
+    /// Whether a lock is lifted, by itself or by what opens the same.
+    pub fn is_lifted(&self, lock: Lock) -> bool {
+        match lock {
+            Lock::Questions => self.key.asks() == Confirm::Never,
+            Lock::Private => self.rights.sees_private(),
+            Lock::Secrets | Lock::Limits => self.key.lifted.contains(&lock),
+        }
+    }
+
+    /// The locks that are lifted.
+    pub fn lifted(&self) -> impl Iterator<Item = &'static About> {
+        LOCKS.iter().filter(|about| self.is_lifted(about.lock))
+    }
+
+    /// Hides in texts what this key may not read.
+    pub fn hide(&self) -> Hide {
+        let shows_secrets = self.is_lifted(Lock::Secrets);
+        Hide::new(self.rights.sees_private()).with_secrets(shows_secrets)
     }
 
     /// Who decides about a function, for people.

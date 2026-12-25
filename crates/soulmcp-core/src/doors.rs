@@ -83,7 +83,7 @@ pub fn is_same_list<'a>(one: (&'a View, bool), other: (&'a View, bool)) -> bool 
             && (Arc::ptr_eq(&a.tool, &b.tool) || described(a, one.0) == described(b, other.0))
     };
     one.1 == other.1
-        && one.0.key.confirm == other.0.key.confirm
+        && one.0.key.asks() == other.0.key.asks()
         && shown(one).count() == shown(other).count()
         && shown(one).zip(shown(other)).all(is_same)
 }
@@ -174,7 +174,7 @@ pub fn asks_always(confirm: Confirm, function: &Function) -> bool {
 
 fn text(function: &Function, view: &View) -> String {
     let mut text = function.tool.text.clone();
-    if asks_always(view.key.confirm, function) {
+    if asks_always(view.key.asks(), function) {
         text.push_str(" A person has to agree first.");
     } else if function.tool.long {
         text.push_str(" If it takes long, you get a job number for jobs_wait.");

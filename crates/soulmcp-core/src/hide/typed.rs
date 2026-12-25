@@ -163,6 +163,8 @@ pub(super) struct Commands {
     shown: Vec<String>,
     /// Those for passwords beside the usual ones.
     logins: Vec<String>,
+    /// Whether the words behind those are shown.
+    pub(super) shows_logins: bool,
 }
 
 impl Commands {
@@ -171,10 +173,11 @@ impl Commands {
         Self {
             shown: own(shown),
             logins: own(logins),
+            shows_logins: false,
         }
     }
 
-    /// A line without the words of a command, unless they may be seen. Passwords are never seen.
+    /// A line without the words of a command, unless they may be seen.
     pub(super) fn without_words(&self, line: &str, sees_private: bool) -> Option<String> {
         if let Some((who, typed)) = line.split_once(COMMAND) {
             let start = who.len() + COMMAND.len();
@@ -227,7 +230,7 @@ impl Commands {
             let (command, words) = rest.split_once(' ').unwrap_or((rest, ""));
             let (name, end) = (own(command), from + command.len());
             if self.is_login(&name) {
-                return end;
+                return if self.shows_logins { typed.len() } else { end };
             }
             if !RUNNERS.contains(&name.as_str()) {
                 let is_shown = sees_private || self.is_harmless(&name, words);

@@ -23,6 +23,7 @@ use crate::hide::plain;
 use crate::jobs::{Asked, Job, Jobs};
 use crate::journal::{Journal, Line, Shown, What};
 use crate::key::{Confirm, Hash, Key, hash, split};
+use crate::lock::Lock;
 use crate::protocol::{Ask, Era, VERSIONS, Wish, Wrong, code, legacy, modern};
 use crate::register::{Function, Register};
 use crate::search::search;
@@ -127,7 +128,7 @@ impl Call<'_> {
     /// Takes one picture of the limit of the key.
     pub fn take_picture(&self) -> Result<(), Stop> {
         let settings = self.core.settings.get();
-        let own = self.view.key.limits;
+        let own = self.view.key.limits();
         let taken = self.usage.picture(own, &settings.limits, Instant::now());
         taken.map_err(|full| Stop::Refused(too_much(full)))
     }
@@ -496,7 +497,7 @@ impl Gate {
         usage.see(Seen { at, from }, client.as_deref());
         usage.stays(client.as_deref(), Instant::now());
         if !matches!(ask.wish, Wish::Call { .. })
-            && let Err(full) = usage.other(&core.settings.get().limits, Instant::now())
+            && let Err(full) = other(core, &view, &usage)
         {
             return failed(ask.wrong(429, code::REQUEST, too_much(full)));
         }
@@ -608,7 +609,7 @@ impl Gate {
             let Some(what) = text("what") else {
                 return Ok(Told::error("what has to say what you want to do."));
             };
-            if let Err(full) = usage.other(&core.settings.get().limits, Instant::now()) {
+            if let Err(full) = other(core, view, usage) {
                 return Ok(Told::error(too_much(full)));
             }
             return Ok(Told::fields(doors::find(view, what, text("group"))));
@@ -616,7 +617,7 @@ impl Gate {
         let settings = core.settings.get();
         let time = Instant::now();
         // Also for a name that does not exist: each has a line in the log.
-        let _running = match usage.begin(view.key.limits, &settings.limits, time) {
+        let _running = match usage.begin(view.key.limits(), &settings.limits, time) {
             Ok(running) => running,
             Err(full) => {
                 let name: String = plain(name).chars().take(MOST_NAME).collect();
@@ -759,10 +760,10 @@ impl Gate {
             is_gone,
         };
         let is_influenced = !doors::never_asks(function)
-            && view.key.confirm == Confirm::AfterForeignText
+            && view.key.asks() == Confirm::AfterForeignText
             && tool.class == Class::Change
             && usage.is_under_influence(time);
-        let asks = is_influenced || doors::asks_always(view.key.confirm, function);
+        let asks = is_influenced || doors::asks_always(view.key.asks(), function);
         if asks && !is_preview && !usage.is_agreed(&function.name, time) {
             return match self.would(core, runner, function, &run) {
                 Ok(question) => self.ask(core, runner, function, &run, question),
@@ -790,7 +791,7 @@ impl Gate {
         is_preview: bool,
         undo: &'a Cell<Option<u64>>,
     ) -> Call<'a> {
-        let is_agreed = run.view.key.confirm == Confirm::Never
+        let is_agreed = run.view.is_lifted(Lock::Questions)
             || run.usage.is_agreed(&function.name, Instant::now());
         // Whoever agrees to all of a function for a while agrees to whatever it does then.
         let job = run.job.filter(|_| run.person.is_some() && !is_agreed);
@@ -870,7 +871,7 @@ impl Gate {
             shown: run.shown.clone(),
             question,
         };
-        let own = run.view.key.limits;
+        let own = run.view.key.limits();
         let most = own.questions.unwrap_or(settings.limits.questions);
         let may = || run.usage.question(own, &settings.limits, Instant::now());
         let asks = match run.job {
@@ -1023,6 +1024,13 @@ impl Gate {
                 }
                 (What::Done, None, told)
             }
+            Err(Stop::Ask(question)) if run.view.is_lifted(Lock::Questions) => {
+                let why = format!(
+                    "Nothing has happened: the plugin of this function wants a person to agree, \
+                     although SoulMCP asks nobody for your key and has told it so. {question}"
+                );
+                (What::Refused, Some(why.clone()), Told::error(why))
+            }
             Err(Stop::Ask(question)) => match run.job.filter(|_| run.person.is_some()) {
                 None => return self.ask(core, runner, function, run, question),
                 Some(job) if question.goes_beyond(&job.asked.question) => {
@@ -1077,6 +1085,35 @@ impl Gate {
         self.jobs.end(job.number, Told::error(text), Instant::now());
     }
 
+    /// Notes that a person has lifted locks of a key or put them back, by a command. The line has
+    /// all that are lifted then, as each line of the key does.
+    pub fn locks_changed(
+        &self,
+        core: &Core,
+        runner: &dyn Runner,
+        id: &str,
+        (command, locks): (&str, &str),
+        person: &str,
+    ) {
+        let key = core.key(id).map(|key| key.name.clone());
+        let line = Line {
+            what: What::Changed,
+            key: key.as_deref().unwrap_or_default(),
+            id,
+            from: None,
+            function: command,
+            input: None,
+            job: None,
+            about: None,
+            undo: None,
+            person: Some(person),
+            ms: None,
+            why: Some(locks),
+            lifted: Vec::new(),
+        };
+        let _ = self.write(core, runner, &line);
+    }
+
     fn write_job(
         &self,
         core: &Core,
@@ -1098,6 +1135,7 @@ impl Gate {
             person,
             ms: None,
             why: (!why.is_empty()).then_some(why),
+            lifted: Vec::new(),
         };
         let _ = self.write(core, runner, &line);
     }
@@ -1154,6 +1192,7 @@ impl Gate {
                 person: None,
                 ms: None,
                 why: Some(&why),
+                lifted: Vec::new(),
             };
             let _ = self.write(core, runner, &line);
         }
@@ -1163,7 +1202,13 @@ impl Gate {
         let settings = core.settings.get();
         let own = core.key(line.id).and_then(|key| key.limits.log_mb_a_day);
         let most = settings.log.share(own);
-        let text = self.journal.write(line, now(), &settings.log, most)?;
+        let view = core.view(line.id);
+        let lifted = view.iter().flat_map(|view| view.lifted());
+        let line = Line {
+            lifted: lifted.map(|about| about.name).collect(),
+            ..line.clone()
+        };
+        let text = self.journal.write(&line, now(), &settings.log, most)?;
         if settings.log.also_console {
             runner.log(&text);
         }
@@ -1178,6 +1223,14 @@ fn is_short(core: &Core, view: &View, usage: &Usage, client: Option<&str>) -> bo
     usage.is_short(client, by, Instant::now(), |before| {
         doors::is_short(view, client, from, before)
     })
+}
+
+/// Takes a request that is no call of a function.
+fn other(core: &Core, view: &View, usage: &Usage) -> Result<(), Full> {
+    if view.is_lifted(Lock::Limits) {
+        return Ok(());
+    }
+    usage.other(&core.settings.get().limits, Instant::now())
 }
 
 /// When a question that is asked now means no.
@@ -1264,6 +1317,7 @@ fn line<'a>(what: What, view: &'a View, visitor: &'a Visitor, function: &'a str)
         person: None,
         ms: None,
         why: None,
+        lifted: Vec::new(),
     }
 }
 

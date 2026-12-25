@@ -198,6 +198,7 @@ enum Answer { Yes, Off, Key, Plugin, Missing(Node) }   // who said no, for /soul
 - **Agents are not asked about in the permission provider.** It knows UUIDs of players only [R], and Soulshale advises against inventing some. If they offer programs there one day, it becomes one more step between key and arguments.
 - **At once:** each change raises a number; a call whose view has an older number gets a new view first. Jobs check before each step. Streams that listen send `tools/list_changed`.
 - **`command.run` (a):** one `ProgramSender` for each running line, level 0. Its `permission` answers from the view: yes for the nodes that belong to the commands allowed by name, no for all others. So the server itself refuses what the first word does not show, for example inside `execute`. The first word is resolved through `server_commands` (aliases, namespace) before. With `commands.free = true` and the right for it, the sender has level 4 and every node.
+- **Locks** (`lock.rs`): `LOCKS` has each with its name, its text for the console and the place in the enum; commands, `keys.toml`, `key rights` and the log read that list. `View::is_lifted` answers for the view of a call, and only what a lock guards asks it: `Key::asks` and `Key::limits` for questions and limits, `View::hide` for texts. **A new lock is one entry, one text and the question at the place it guards.** All are in force unless `lifted` in `keys.toml` names them.
 - Soulshale keeps refusing `commands.blocked` and what only the console may change. `/soulmcp` refuses the sender kind of programs.
 - **Fixed commands (a):** functions such as `plugins.switch` run one line that is put together from checked parts (a plugin's id from the list, never free text), with only the node for this line. Their text goes to the agent as text; we take nothing apart that Soulshale may word differently tomorrow.
 
@@ -400,7 +401,7 @@ Their answer describes `dev` as read, is advice and no promise. What the plan re
 | Live console lines | missing; an issue is welcome; until then the file | issue (b); `log.read` reads the file |
 | Installing | file and `plugins load`; pins keep refusing | specification 12.9; native plugins need a restart |
 | Pictures | from above in the plugin; no 3D in the server | section 9; both are made in the plugin |
-| Safety | a list *never*, a list *only after a person agreed*, free lines off by default, hashed keys, limits, a log of our own | specification 7.3 says what is fixed and what the owner decides |
+| Safety | a list *never*, a list *only after a person agreed*, free lines off by default, hashed keys, limits, a log of our own | specification 7.3: *never* is the default, as locks, and the owner decides |
 
 ## 16. Gaps in Soulshale
 
@@ -427,6 +428,7 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 | **G17** | calls without `unsafe` for banned addresses, for the switch of the whitelist and with the name of a player who has never been here; the names on the whitelist | `players.ban`, `players.whitelist` without `unsafe` | middle | not asked yet |
 | **G18** | reading a recipe in the SDK, which can only make one | `game.lookup` | low; one file reads the record of the ABI with `unsafe` | reported |
 | **G19** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup` finds things by their ids only | low | reported |
+| **G20** | whether a line of the console was typed there (`attended`, which Soulshale has inside), for commands and `ServerCommand` | lifting locks and other things only the console may do: scheduled tasks, RCON and other plugins look the same today | high | asked through the manager |
 
 Events to agents (MC12) need nothing new: an answer written bit by bit works on today's port, with a line at least every 30 seconds.
 

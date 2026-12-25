@@ -144,7 +144,7 @@ settings! {
     pub struct Confirming {
         /// What new keys ask for: "danger", "all" (changes too), "after-foreign-text" (changes too,
         /// for half an hour after the agent has read text of strangers).
-        /// Only the console can switch the questions off, for a single key: /soulmcp key confirm.
+        /// Only the console can switch the questions off, for a single key: /soulmcp key unlock.
         default: Confirm = Confirm::Danger => Choice(&[
             ("danger", Confirm::Danger),
             ("all", Confirm::All),
@@ -164,6 +164,7 @@ settings! {
 
 settings! {
     /// Limits for each key that has none of its own (/soulmcp key limit). 0 means no limit.
+    /// /soulmcp key unlock lifts those of a single key, except the ones for the ticks and wrong keys.
     pub struct Limits {
         /// Calls a minute.
         calls_a_minute: u32 = 120 => Whole(0, 100_000),
@@ -254,8 +255,8 @@ settings! {
         /// The harmless commands of the game are known. Of all others only the name is shown, since
         /// what follows can be a message to somebody; soulmcp.see.private shows that, too.
         shown_commands: Vec<String> = Vec::new() => List(Text, 1000),
-        /// Commands of your plugins whose words are passwords, which log.read never shows:
-        /// ["unlock"]. Those of the usual plugins are known, such as /login and /register.
+        /// Commands of your plugins whose words are passwords: ["unlock"]. log.read shows them to no
+        /// agent, except with /soulmcp key unlock. Those of the usual plugins are known, such as /login and /register.
         login_commands: Vec<String> = Vec::new() => List(Text, 1000),
     }
 }

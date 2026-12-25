@@ -89,7 +89,7 @@ impl Own for Bans {
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
         let mut bans = access::bans()?;
         bans.sort_by_key(|ban| std::cmp::Reverse(ban.since));
-        let mut hide = Hide::new(call.view.rights.sees_private());
+        let mut hide = call.view.hide();
         let mut bans: Vec<_> = bans.into_iter().map(|ban| one(ban, &mut hide)).collect();
         // Only what is shown is searched, so that no address can be guessed.
         if let Some(part) = input.text.map(|text| text.to_lowercase()) {

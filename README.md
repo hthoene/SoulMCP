@@ -86,8 +86,10 @@ You need a test server with [Soulshale 0.1.0-beta.39](https://github.com/hthoene
 | `moderate` | `look`, and players and chat |
 | `build` | `look`, and building, time and weather |
 | `operate` | Both, and worlds, backups and settings |
-| `full` | Every function, also those that plugins add later. Private data stay hidden |
+| `full` | Every function, also those that plugins add later. Private data and passwords stay hidden, and danger asks a person, until you lift that lock |
 | `none` | Nothing but what you allow one by one |
+
+**Everything, if you want it:** `/soulmcp key unlock helper all` on the console lifts all locks of a key: it asks nobody any more, sees passwords and private data, and has no limits. The console says what each means, one can be lifted alone (`questions`, `secrets`, `private`, `limits`), and `/soulmcp key lock helper all` puts them back.
 
 Levels already have their place for functions that are still being built.
 

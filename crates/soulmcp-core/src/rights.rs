@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::key::Key;
 use crate::level::Levels;
+use crate::lock::Lock;
 use crate::node::{Entry, FUNCTION, PRIVATE, Rules, WORLD, above};
 
 /// Who has the last word about a right, and what it is.
@@ -33,6 +34,8 @@ pub struct Rights {
     ceiling: Option<BTreeSet<String>>,
     /// The worlds the key itself names. Both they and the rules have to allow a world.
     worlds: Option<Rules>,
+    /// Whether private data are open to it whatever the rules say.
+    is_private_open: bool,
 }
 
 impl Rights {
@@ -48,6 +51,7 @@ impl Rights {
                 .as_ref()
                 .map(|nodes| nodes.iter().cloned().collect()),
             worlds: worlds.map(|worlds| Rules::new(worlds.iter().filter_map(world))),
+            is_private_open: key.lifted.contains(&Lock::Private),
         }
     }
 
@@ -87,11 +91,11 @@ impl Rights {
 
     /// Whether it has a right beside the functions.
     pub fn allow(&self, node: &str) -> bool {
-        self.rules.allow(node)
+        self.is_private_open && node == PRIVATE || self.rules.allow(node)
     }
 
     /// Whether it may see private data of players.
     pub fn sees_private(&self) -> bool {
-        self.rules.allow(PRIVATE)
+        self.allow(PRIVATE)
     }
 }

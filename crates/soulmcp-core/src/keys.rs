@@ -12,6 +12,7 @@ use soulkit::files::Problem;
 use soulkit::message::{Message, Text};
 
 use crate::key::{Confirm, Hash, Held, Key, Listing, OwnLimits, from_hex, hex};
+use crate::lock::{LOCKS, Lock};
 use crate::net::Net;
 use crate::node::Entry;
 use crate::settings::CONFIRMS;
@@ -39,6 +40,7 @@ const ABOUT: &str = "\
 #   paused    true lets it rest
 #   limits    calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions,
 #             questions-a-minute, log-mb-a-day
+#   lifted    the locks the owner has lifted: questions, secrets, private, limits
 #   held      what the console has set, which only it loosens: pause, confirm, limits, rights
 ";
 
@@ -103,6 +105,8 @@ struct Written {
     made_by: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     held: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lifted: Vec<String>,
     secret_sha256: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     secret_before_sha256: Option<String>,
@@ -137,6 +141,13 @@ impl WrittenLimits {
     }
 }
 
+fn lock(typed: &str) -> Result<Lock, Message> {
+    let found = LOCKS.iter().find(|about| about.name == typed);
+    found
+        .map(|about| about.lock)
+        .ok_or_else(|| not("lifted", typed))
+}
+
 /// What is wrong with a value of a key.
 fn not(field: &str, value: &str) -> Message {
     Message::new("keyfile.wrong-value").arg(field).arg(value)
@@ -163,6 +174,11 @@ impl Written {
                 .held
                 .iter()
                 .map(|held| word(HOLDS, *held).to_owned())
+                .collect(),
+            lifted: LOCKS
+                .iter()
+                .filter(|about| key.lifted.contains(&about.lock))
+                .map(|about| about.name.to_owned())
                 .collect(),
             secret_sha256: hex(&key.hash),
             secret_before_sha256: before.map(|(hash, _)| hex(hash)),
@@ -226,6 +242,11 @@ impl Written {
             ceiling: self.only,
             by: self.made_by,
             held: held.collect::<Result<_, _>>()?,
+            lifted: self
+                .lifted
+                .iter()
+                .map(|typed| lock(typed))
+                .collect::<Result<_, _>>()?,
             before: before.zip(until),
             is_paused: self.paused,
             ends: ends.transpose()?,
@@ -413,6 +434,7 @@ mod tests {
             ceiling: Some(vec!["soulmcp.fn.me".to_owned()]),
             by: Some("ann".to_owned()),
             held: [Held::Pause, Held::Rights].into(),
+            lifted: [Lock::Secrets, Lock::Limits].into(),
             hash: hash("x"),
             before: Some((hash("y"), 1_800_000_000)),
             is_paused: true,
@@ -466,6 +488,7 @@ mod tests {
             "rights = ['a b']",
             "confirm = 'maybe'",
             "ends = 'x'",
+            "lifted = ['all']",
         ];
         for wrong in wrong {
             let (keys, problems) = read(&format!("[keys.k1]\n{good}[keys.k2]\n{good}{wrong}\n"));

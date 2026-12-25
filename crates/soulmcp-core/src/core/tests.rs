@@ -276,3 +276,74 @@ fn a_plugin_counts_only_if_somebody_lets_it() {
     assert_eq!(core.reload(), []);
     assert!(has_price());
 }
+
+#[test]
+fn only_the_console_lifts_locks_and_all_can_be_put_back() {
+    use crate::lock::LOCKS;
+
+    let core = open("core-locks");
+    let ann = By::Player {
+        id: "ann",
+        may: &|_| true,
+    };
+    let all: Vec<_> = LOCKS.iter().map(|about| about.lock).collect();
+    let lifted = |id: &str| -> Vec<_> {
+        let view = core.view(id).unwrap();
+        view.lifted().map(|about| about.name).collect()
+    };
+    let mine = core.create("a", "look", hash("x"), 0, ann).unwrap();
+    let strong = core.create("b", "full", hash("x"), 0, By::Console).unwrap();
+    for id in [&mine, &strong] {
+        assert_eq!(lifted(id), [""; 0]);
+        let refused = core.change(id, Change::Lift(all.clone()), ann).unwrap_err();
+        assert_eq!(refused.key, "key.only-console-lifts");
+        for about in LOCKS {
+            core.change(id, Change::Lift(vec![about.lock]), By::Console)
+                .unwrap();
+            assert_eq!(core.reload(), []);
+            assert_eq!(lifted(id), [about.name]);
+            // A player gets neither its secret nor more for it.
+            for change in [Change::Secret(hash("y"), None), right("*")] {
+                let refused = core.change(id, change, ann).unwrap_err();
+                assert_eq!(refused.key, "key.of-console");
+            }
+            core.change(id, Change::PutBack(vec![about.lock]), ann)
+                .unwrap();
+            assert_eq!(lifted(id), [""; 0]);
+        }
+    }
+    // What opened the same before is closed, too.
+    let open = Change::Limits(key::OwnLimits {
+        jobs_at_once: Some(0),
+        questions: Some(9),
+        ..key::OwnLimits::default()
+    });
+    for change in [
+        open,
+        right("soulmcp.see.private"),
+        Change::Confirm(Confirm::Never),
+    ] {
+        core.change(&strong, change, By::Console).unwrap();
+    }
+    assert_eq!(lifted(&strong), ["questions", "private"]);
+    core.change(&strong, Change::PutBack(all.clone()), By::Console)
+        .unwrap();
+    let key = core.key(&strong).unwrap();
+    assert_eq!(lifted(&strong), [""; 0]);
+    assert_eq!(key.asks(), Confirm::Danger);
+    assert_eq!(
+        (key.limits().jobs_at_once, key.limits().questions),
+        (None, Some(9))
+    );
+    // A narrower choice counts at once, or it would do nothing.
+    core.change(&strong, Change::Lift(all), By::Console)
+        .unwrap();
+    for (change, left) in [
+        (Change::Confirm(Confirm::All), 3),
+        (right("-soulmcp.see.private"), 2),
+        (Change::Limits(key::OwnLimits::default()), 1),
+    ] {
+        core.change(&strong, change, ann).unwrap();
+        assert_eq!(lifted(&strong).len(), left);
+    }
+}

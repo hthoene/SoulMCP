@@ -67,7 +67,7 @@ What none of the descriptions offers together, and what makes SoulMCP worth buil
 2. **Complete access is possible, but never by accident.** It takes the console and a clear word.
 3. **What an agent may not do, it does not see.** Not in the list, not in the search, not in an error.
 4. **Every function has its own right.** Rights apply to our functions and to those of other plugins in the same way, and changes apply at once.
-5. **A person stays in charge.** Dangerous things wait for a yes unless the console says otherwise, everything is written down, one command stops it all.
+5. **A person stays in charge.** Dangerous things wait for a yes until the console lifts that (7.3), everything is written down, one command stops it all.
 6. **We say what is not protected.** Where a barrier is only a hurdle, this document and the settings file say so.
 7. **No tick waits for an agent.** Network, JSON, pictures and files run beside the ticks; what has to run in a tick is small and measured.
 8. **Answers fit into a model's head.** Short by default, with pages and with a choice of fields.
@@ -188,7 +188,7 @@ Nobody wants to tick a hundred boxes. A key starts with a level and then gets mo
 | `moderate` | `look`, and taking back its own work, chat, messages, kick, ban, whitelist, teleport, look into inventories | build, settings, commands |
 | `build` | `look`, and taking back its own work, SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
 | `operate` | `moderate` and `build`, and settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name | files, free commands, rights of players, installing plugins |
-| `full` | every function, also those that plugins add later | what is fixed in section 7.3; private data and free commands, until each is switched on |
+| `full` | every function, also those that plugins add later | what the locks of section 7.3 keep back, until each is lifted; free commands, until they are switched on |
 | `none` | only what concerns the key itself (`me`, `jobs.list`, `jobs.wait`, `jobs.cancel`); the rights are given one by one | |
 
 Example in `keys.toml`:
@@ -257,7 +257,7 @@ All of them are needed. No function opens a way around another.
 
 ### 6.6 Looking at and changing rights
 
-`/soulmcp key rights <key>` lists the groups with what is allowed; `/soulmcp test <key> <function>` says who decided and why; `/soulmcp key allow|deny|reset <key> <node>` changes it. All of it also works in `keys.toml` with `/soulmcp reload`.
+`/soulmcp key rights <key>` lists the groups with what is allowed, and the lifted locks; `/soulmcp test <key> <function>` says who decided and why; `/soulmcp key allow|deny|reset <key> <node>` changes it. All of it also works in `keys.toml` with `/soulmcp reload`.
 
 ## 7. A person confirms
 
@@ -277,7 +277,7 @@ A **change** becomes a **danger** when it is big: an edit above `confirm.blocks`
 |---|---|
 | `danger` | danger; **default for all levels** |
 | `all` | change and danger |
-| `never` | nothing; can only be set on the console |
+| `never` | nothing; can only be set on the console, the same as lifting the lock `questions` (7.3) |
 | `after-foreign-text` | as `danger`; and also **change**, once the agent has read text of strangers within the last 30 minutes (section 9) |
 
 `command.run` with a command allowed by name is a **change**; the operator can name commands that always ask (`confirm.commands`, default: `op`, `deop`, `stop`, `restart`, `ban-ip`, `whitelist off` and the like). A free line is always **danger**.
@@ -297,21 +297,52 @@ A **change** becomes a **danger** when it is big: an edit above `confirm.blocks`
 
 **Why not simply ask in the client?** Most clients ask their user before a call. That is good and we mark each function truthfully so that they can. But that yes comes from the same side as the request; a program can be set to always say yes. A barrier of the server has to stand on the server.
 
-### 7.3 What is fixed and what the owner decides
+### 7.3 Locks, and how the owner lifts them
 
-Soulshale suggested two lists: what an agent should never do, and what only after a person agreed. We take both; this is how they meet "complete access must be possible".
+Some things are kept from every key, also from one with the level `full`. Each of them is a **lock**. The owner of the server can lift every one, for a single key, because it is their server; nothing is "never, for no key".
 
-| | Rule | Fixed or a setting |
-|---|---|---|
-| Its own keys, rights, questions, settings and log | never through SoulMCP | **fixed** |
-| `plugins.pins`, `plugins.openbukkit.pins`, `commands.blocked` in Soulshale's settings | never, neither through `config.set` nor by writing the file: a new version of the file in which one of them differs is refused | **fixed**; they are the owner's lock against exactly this |
-| Showing passwords, tokens and keys | never; `<hidden>` | **fixed** (open question 2 of the short version) |
-| Files outside the server's folder | no | **setting** of the owner: `files.roots`, default empty |
-| Private data of players | hidden | **right** `soulmcp.see.private`, default no, also for `full` |
-| Free commands | no | **setting** `commands.free`, default off, and the right |
-| Everything of the class danger | asks a person | **setting** for each key; `never` only on the console |
+| Lock | In force | Lifted | Since |
+|---|---|---|---|
+| `questions` | danger asks a person, so do many players at once and whatever else asks beside its class (7.1) | nobody is asked, also not about functions of other plugins, which are told that it is confirmed | now |
+| `secrets` | passwords, tokens and keys are `<hidden>` (10.2) | they are shown as they are, also what players type behind `/login` | now |
+| `private` | addresses, private messages and exact times of players are hidden (10.3) | they are shown. The right `soulmcp.see.private` does the same | now |
+| `limits` | calls, other requests, jobs, pictures, backups and questions are counted (8.4) | none of them is | now |
+| `own-folder` | the folder of SoulMCP (keys, log, settings) does not exist for file functions | it is a folder like others: the agent can change its own rights and the log | with files (S3) |
+| `outside` | files outside the server's folder are refused, except in `files.roots` | any path the server's user can reach | with files (S3) |
+| `loaded-worlds` | files of loaded worlds can be read, not written | they can be written; the answer says each time that the server may overwrite them | with files (S4) |
+| `server-settings` | `commands.blocked`, `plugins.pins` and `plugins.openbukkit.pins` in Soulshale's settings stay as they are: `config.set` refuses them, and so does writing a version of the file in which one differs | they can be changed as far as Soulshale lets a plugin do it | with settings (S3) |
 
-What is fixed holds for the functions of SoulMCP. An agent with free commands, plugin installation or written files can in the end get around it, because it can then run code on the server. That is the reason why these three are off or ask by default.
+- **Lifting:** `/soulmcp key unlock <key> <lock>`, or `all`. The console says for each in one or two sentences what that means. **Putting back:** `/soulmcp key lock <key> <lock>`, or `all`.
+- **Only the console lifts.** No function does, no player, whatever their rights; putting back needs the right for the command. A key with a lifted lock counts as one of the console: no player renews its secret, widens its rights or loosens it.
+- **Every lock is in force** for a new key and for one nobody has touched. No setting and no level lifts one, and `all` means those there are at that moment: a lock that comes with a later version is in force.
+- **To be seen:** `/soulmcp key rights <key>` lists what is lifted, with its meaning. Lifting and putting back are lines in the log, and each line of such a key has `lifted` with all of them, also after `keys.toml` was changed by hand.
+- **What opens the same counts as lifted:** `confirm = never` and the right `soulmcp.see.private`. Putting the lock back closes these, too: `confirm` becomes the default, the right is denied, limits of 0 become those of the settings.
+- **A narrower choice puts a lock back:** another `confirm`, denying `soulmcp.see.private`, a limit of its own.
+- A lock is no right. With all of them lifted a key still has only the functions, worlds and commands it was given; everything is `/soulmcp key level <key> full` and `/soulmcp key unlock <key> all`.
+
+**What stays is no lock, but how it works:**
+
+| Stays | Why |
+|---|---|
+| A key works only while it exists, is not paused, has not ended, and comes from its addresses; the emergency stop | otherwise it would be no key |
+| The log is written, with secrets blanked, also in questions to people; a key fills it only up to its share (`log-mb-a-day`) | this keeps nothing from the agent. Nothing is changed that cannot be written down |
+| Size of a request, connections and streams of one key, at most 64 jobs and questions of all keys that have not ended, wrong keys | SoulMCP would stop working for everybody |
+| The share of the tick for looking at worlds (`limits.tick-ms`) | one budget for all agents, 0 switches it off. It makes calls wait and refuses none |
+| Bounds of a single call: players, blocks, letters, the length of an answer | the next call gets the rest |
+| A deleted world has to fit into `undo.size-mb` | a setting for the disk, not for a key |
+| Text of strangers is marked and without invisible characters | it is the same text |
+| What the owner has said themself: `functions.off`, worlds and rights of the key | they take it back the same way |
+
+**What Soulshale keeps back,** whatever is lifted here:
+
+| | Why |
+|---|---|
+| Its secrets stand as `<redacted>` in all its answers, and only somebody who types on the console changes them, the folders and address of backups, and `commands.blocked` | the lock of its owner against plugins and scheduled tasks. The files themselves are open to a plugin, so `server-settings` can go that way |
+| Commands as the agent, free or by name | waits for (a) |
+
+**Honest:** Soulshale does not tell a plugin whether a line of the console was typed there. One from RCON, from a scheduled task or from another plugin looks the same (G20). So somebody who may add scheduled commands, and a plugin that runs commands as the console, can lift locks, just as they can do everything else the console can. As soon as Soulshale tells it, SoulMCP takes only typed lines. No function of SoulMCP gives an agent such a way; those for the schedule and for free commands have to refuse `/soulmcp` (17).
+
+An agent with free commands, plugin installation or written files can in the end get around a lock, because it can then run code on the server. That is the reason why these three are off or ask by default.
 
 ### 7.4 Seeing before doing
 
@@ -321,7 +352,7 @@ Functions of the class danger and all bulk edits take `preview: true`. Then noth
 
 ### 8.1 Log
 
-Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash, all of them together to 4 kB, of a refused call to 1 kB), who confirmed, result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Calls over the limit of 8.4 share one line a minute, with their number and without arguments. Kept 90 days, at most 1 GB: a day is split into files, `<date>.2.jsonl` and so on, and while the log is written the oldest file goes when the next one begins. So no agent can fill the disk. Nor does one push out what the others have done: why something was refused has at most 300 bytes, and from 20 MB a day on (`log.key-mb-a-day`, never more than a twentieth of the whole log; `log-mb-a-day` for a single key) the lines of a key are short ones for the rest of that day, with the hash of the input in its place. `/soulmcp log <key>` searches back up to 256 MB, so that it does not push the trace of another one out of sight either.
+Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash, all of them together to 4 kB, of a refused call to 1 kB), the lifted locks of the key, who confirmed, result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Calls over the limit of 8.4 share one line a minute, with their number and without arguments. Kept 90 days, at most 1 GB: a day is split into files, `<date>.2.jsonl` and so on, and while the log is written the oldest file goes when the next one begins. So no agent can fill the disk. Nor does one push out what the others have done: why something was refused has at most 300 bytes, and from 20 MB a day on (`log.key-mb-a-day`, never more than a twentieth of the whole log; `log-mb-a-day` for a single key) the lines of a key are short ones for the rest of that day, with the hash of the input in its place. `/soulmcp log <key>` searches back up to 256 MB, so that it does not push the trace of another one out of sight either.
 
 `/soulmcp log [key] [page]` shows it in the game. Agents with `soulmcp.fn.audit.read` can read it; no function deletes or changes it.
 
@@ -369,7 +400,7 @@ It does not take back what happened before; for that there is 8.2.
 | Lines in the log | 20 MB a day, then short ones | `log.key-mb-a-day` |
 | Share of the tick | 2 ms for all agents together | more work waits for the next tick |
 
-All are settings, for all and, except those of other requests, connections, wrong keys, the tick and backups, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. Those for blocks and files come with the functions that use them.
+All are settings, for all and, except those of other requests, connections, wrong keys, the tick and backups, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. `/soulmcp key unlock <key> limits` lifts for one key all that count what it does (7.3). Those for blocks and files come with the functions that use them.
 
 ## 9. Text written by strangers
 
@@ -393,29 +424,29 @@ Also strangers' text: names of files and worlds, descriptions of plugins and dat
 
 ### 10.1 Files
 
-- Only below the server's folder. The path is resolved piece by piece without following links that lead out; `..`, absolute paths and device files are refused. Further folders only through `files.roots`.
-- **Never, for no key:** the folder of SoulMCP (keys, log, settings). Files of the world that is loaded can be read, not written: the server would overwrite them.
+- Only below the server's folder. The path is resolved piece by piece without following links that lead out; `..`, absolute paths and device files are refused. Further folders through `files.roots`, or all with the lock `outside`.
+- **Not until the lock is lifted** (7.3): the folder of SoulMCP (keys, log, settings), and writing files of the world that is loaded, since the server would overwrite them.
 - Programs (`.jar`, `.soul`, `.so`, `.wasm`) can only be put there with `plugins.install`, not with `files.write`.
 - Reading in pieces by lines or bytes; writing whole or as replacement of an exact passage, which fails if the passage is missing or there twice. The old version is kept.
 
 ### 10.2 Secrets
 
-Values are replaced by `<hidden>`, for every key: in Soulshale's settings where Soulshale marks them as secret [R: `/soulshale config` shows `<redacted>`], in other files where the name of the key looks like one (`password`, `token`, `secret`, `key`, `webhook` …), and in addresses with a login. Files that are nothing but a secret (`*.key`, `*.pem`, `.env`, `tunnel.key`) are refused as a whole.
+Values are replaced by `<hidden>`, for every key until its lock `secrets` is lifted (7.3): in Soulshale's settings where Soulshale marks them as secret [R: `/soulshale config` shows `<redacted>`], in other files where the name of the key looks like one (`password`, `token`, `secret`, `key`, `webhook` …), and in addresses with a login. Files that are nothing but a secret (`*.key`, `*.pem`, `.env`, `tunnel.key`) are refused as a whole.
 
-- When such a file is changed, `<hidden>` stands for the old value. So an agent can change a setting next to a password without ever seeing it, and nearly every task works without the password itself. Who needs one looks it up themself.
+- When such a file is changed, `<hidden>` stands for the old value. So an agent can change a setting next to a password without ever seeing it, and nearly every task works without the password itself. Who needs one looks it up themself, or lifts the lock; then values are read and written as they are.
 - **Honest:** this recognises names, it does not understand files. A password in a comment or in a field called `x` is not recognised. And an agent that may run any command or install a plugin can get at secrets in other ways.
 - What the agent reads goes to the provider of its model. That is the real reason for this rule and for the next one.
 
 ### 10.3 Personal data
 
-Addresses of players, private messages (`/msg`) and what an agent could use to find out who somebody is are hidden without `soulmcp.see.private`; addresses in the log become `<address 1>`, `<address 2>`, so that "the same person twice" remains visible. The settings file points out that the operator answers for what leaves the server.
+Addresses of players, private messages (`/msg`) and what an agent could use to find out who somebody is are hidden without `soulmcp.see.private` or the lifted lock `private`, which is the same; addresses in the log become `<address 1>`, `<address 2>`, so that "the same person twice" remains visible. The settings file points out that the operator answers for what leaves the server.
 
 **The log of the server** has more in it than any single function shows, so `log.read` leaves out what those would not tell:
 
 | What | Who reads it |
 |---|---|
 | words behind the command of a player | everybody, if it is a command of the game that carries neither a message nor a password, or one in `private.shown-commands`. Of all others only the name stays, since any plugin can have a command for messages: `Ann issued server command: /party <hidden>`. With `soulmcp.see.private` they are shown. Commands of the game that plugins have, too, with messages behind them are shown only in the form of the game: `/team` with `add`, `join`, `leave`, `modify`, `list`, `empty` or `remove`, `/tag … add`, `/trigger … set`. `[Spy] Steve: /msg …` and `Steve executed command: /msg …` count as typed commands. `/execute … run msg` counts as `/msg`, `/minecraft:msg` too |
-| words behind a command for passwords | nobody. The usual ones are known, `private.login-commands` adds others |
+| words behind a command for passwords | nobody, until the lock `secrets` is lifted. The usual ones are known, `private.login-commands` adds others |
 | private messages in the form of a chat plugin (`[a -> b] …`, `a whispers to b: …`) | with `soulmcp.see.private` |
 | the public chat | with the right for `chat.read` |
 | who joined or left | everybody, but without `soulmcp.see.private` only with the day. Such lines stand at the end of the first page then, whatever its limit, and there are none with `since`, `until` or `before`: their place between other lines would tell the time |
@@ -499,7 +530,7 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `log.read` | the last lines, by level (this one and worse ones), time, plugin or text; lines that differ only in numbers are told once and counted. Passwords are hidden for all, private data and the chat without their rights (section 10.3) | r | yes, from `logs/latest.log`, which Soulshale begins anew each day and at each start; the packed ones of before are not read | S2 |
+| `log.read` | the last lines, by level (this one and worse ones), time, plugin or text; lines that differ only in numbers are told once and counted. Passwords and private data are hidden until their locks are lifted, the chat without its right (section 10.3) | r | yes, from `logs/latest.log`, which Soulshale begins anew each day and at each start; the packed ones of before are not read | S2 |
 | `command.run` | runs a command and returns its output, success and number | c, d | **(a)** | S2, as soon as (a) is there |
 | `command.help` | the commands this key may use, with syntax | r | yes | S2 |
 | `command.plan` | runs a command later or regularly (Soulshale's schedule). Soulshale runs it **as the console**, so it needs the right for free commands | d | (a) | S5 |
@@ -583,9 +614,9 @@ Each of these comes from the plugin itself, through the interface of section 16.
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
 | `config.read` | Soulshale's settings with explanation, default and current value | r | yes from the file, with the documentation of the settings; better with G6 | S3 |
-| `config.set` | changes one, says whether a restart is needed; what only the console may change stays refused | d | (a) | S3 |
+| `config.set` | changes one, says whether a restart is needed; what only the console may change stays refused until the lock `server-settings` is lifted, and then as far as Soulshale lets a plugin do it | d | (a) | S3 |
 | `files.list`, `files.read`, `files.search` | | r | yes | S3 |
-| `files.write`, `files.move`, `files.delete` | deleted files go to `undo/` first | d | yes | S4 |
+| `files.write`, `files.move`, `files.delete` | deleted files go to `undo/` first; three locks (7.3) | d | yes | S4 |
 | `plugins.list` | all plugins with version, kind, state, error | r | running ones yes; those that are off or failed (a) | S3 |
 | `plugins.switch` | on, off, reload | d | (a) | S3 |
 | `plugins.install` | from an uploaded file or an address on the list of allowed sites; checks the package, says which rights it wants; native ones run after a restart, jars after loading. Soulshale's pins keep refusing unknown files | d | file yes, loading (a) | S6 |
@@ -753,6 +784,8 @@ Their commands work through `command.run`. Their functions for other plugins can
 | `/soulmcp` | `soulmcp.status` | listening or not, agents of the last hour, waiting questions |
 | `/soulmcp key create <name> <level> [client]` | `soulmcp.key.create` | makes a key and shows the line for the client |
 | `/soulmcp key list`, `pause`, `resume`, `renew`, `remove`, `rights`, `allow`, `deny`, `reset`, `confirm`, `limit` | `soulmcp.key.<word>` | section 5 and 6 |
+| `/soulmcp key unlock <key> <lock\|all>` | the console alone | lifts locks (7.3) |
+| `/soulmcp key lock <key> <lock\|all>` | `soulmcp.key.lock` | puts them back |
 | `/soulmcp test <key> <function>` | `soulmcp.key.rights` | who decided and why |
 | `/soulmcp yes\|no <number>` | `soulmcp.confirm` | section 7 |
 | `/soulmcp log [key] [page]` | `soulmcp.log` | |
@@ -763,7 +796,7 @@ Their commands work through `command.run`. Their functions for other plugins can
 | `/soulmcp allow-plugin <id> [no]` | `soulmcp.functions.change` | section 16.3 |
 | `/soulmcp reload`, `version` | `soulmcp.reload`, `soulmcp.version` | |
 
-An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
+An agent cannot run `/soulmcp` through `command.run` or the schedule, whatever its rights: locks and keys are changed by people. Only the lock `own-folder` gives it the files.
 
 ## 18. Settings
 
