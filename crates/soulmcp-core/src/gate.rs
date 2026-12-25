@@ -124,6 +124,12 @@ impl Call<'_> {
         taken.map_err(|full| Stop::Refused(too_much(full)))
     }
 
+    /// Notes that the answer has a text by a stranger in it. For a function that only sometimes has
+    /// one; one that always has says so in its [`Tool`](soulkit_api::tools::Tool).
+    pub fn reads_foreign(&self) {
+        self.usage.has_read_foreign(Instant::now());
+    }
+
     /// Whether a person calls it by a command, and no agent.
     pub fn is_by_person(&self) -> bool {
         self.id.is_empty()
