@@ -24,6 +24,7 @@ use crate::journal::{Journal, Line, What, shown};
 use crate::key::{Confirm, Key, hash, split};
 use crate::protocol::{Ask, Era, VERSIONS, Wish, Wrong, code, legacy, modern};
 use crate::register::{Function, Register};
+use crate::search::search;
 use crate::settings::Settings;
 use crate::told::{Done, Stop, Told};
 use crate::undo::{New, NoRoom, Undos, Whose};
@@ -406,12 +407,13 @@ impl Gate {
         // The older versions say who they are only once, and their head says it always.
         let client = ask.client.clone().or(agent);
         usage.see(Seen { at, from }, client.as_deref());
+        usage.stays(client.as_deref(), Instant::now());
         let result = match &ask.wish {
             Wish::Discover => discover(&view),
             Wish::Initialize(version) => initialize(&view, version, &self.ours),
             Wish::Ping => Map::new(),
             Wish::List => {
-                let is_short = doors::is_short(&view, client.as_deref());
+                let is_short = is_short(core, &view, &usage, client.as_deref());
                 let mut result = fields(json!({ "tools": doors::list(&view, is_short) }));
                 if ask.era == Era::Modern {
                     result.append(&mut fresh());
@@ -457,9 +459,11 @@ impl Gate {
         client: Option<&str>,
         way: &mut dyn Way,
     ) -> io::Result<()> {
+        let usage = self.usage(&visitor.id);
         let list = || {
-            let view = core.view(&visitor.id);
-            view.map(|view| doors::list(&view, doors::is_short(&view, client)))
+            let view = core.view(&visitor.id)?;
+            let is_short = is_short(core, &view, &usage, client);
+            Some((view, is_short))
         };
         // Always read before anything is looked at, and both before the agent knows that we listen,
         // so that no change falls in between.
@@ -477,13 +481,19 @@ impl Gate {
             }
             let changes = core.changes();
             if changes == seen {
+                usage.stays(client, Instant::now());
                 way.keep_alive()?;
                 continue;
             }
             seen = changes;
-            let now = list();
-            if functions && now.is_some() && now != known {
-                known = now;
+            let Some((view, is_short)) = list() else {
+                continue;
+            };
+            let was = known.replace((Arc::clone(&view), is_short));
+            let is_same = was.is_some_and(|(known, was_short)| {
+                doors::is_same_list((&known, was_short), (&view, is_short))
+            });
+            if functions && !is_same {
                 way.send(&modern::functions_changed(&ask.id))?;
             }
         }
@@ -566,7 +576,7 @@ impl Gate {
         let why = Some("unknown or not allowed");
         let line = line(What::Refused, view, visitor, &name);
         let _ = self.write(core, runner, &Line { why, ..line });
-        let near = doors::search(view, &name, None);
+        let near = search(view, &name, None);
         let near: Vec<_> = near
             .iter()
             .take(3)
@@ -930,6 +940,15 @@ impl Gate {
         }
         Ok(())
     }
+}
+
+/// Whether a program gets the short list, as long as it is connected.
+fn is_short(core: &Core, view: &View, usage: &Usage, client: Option<&str>) -> bool {
+    let from = core.settings.get().functions.short_from;
+    let by = (view.key.listing, from);
+    usage.is_short(client, by, Instant::now(), |before| {
+        doors::is_short(view, client, from, before)
+    })
 }
 
 /// Runs what a function does. If it breaks, that is its answer.

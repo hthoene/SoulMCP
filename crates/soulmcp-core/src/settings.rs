@@ -85,6 +85,12 @@ settings! {
         /// Other classes than the functions give themselves: { "shop.price" = "read" }.
         /// read changes nothing, change can be undone, danger asks a person first.
         class: BTreeMap<String, Class> = BTreeMap::new() => Table(ClassWord, 1000),
+        /// From so many functions on that a key may use, every agent gets the short list and
+        /// searches for the others, also Claude Code, which otherwise gets all: it reads the
+        /// descriptions only when it needs them, but the names always, and those of 500 functions
+        /// are as long as the whole short list. An agent that is connected keeps what it has
+        /// until there are twice as many. 0 means never. /soulmcp key view decides for one key.
+        short_from: usize = 500 => Whole(0, 100_000),
     }
 }
 

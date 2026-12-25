@@ -405,7 +405,9 @@ With all plugins there will be well over 100 functions. Described in full, that 
 |---|---|---|
 | `short` | about 15 functions that are needed all the time, and four with which it reaches all others | Codex, Cursor, Gemini, own programs, everything unknown |
 | `all` | all it may use, each as a function of its own | clients that load descriptions only when needed, such as Claude Code [R] |
-| `auto` (default) | `all` for clients known to do so, `short` for others | |
+| `auto` (default) | `all` for clients known to do so while a key has fewer than `functions.short-from` functions (500), `short` for all others | |
+
+**Why 500:** a client that loads descriptions only when needed still has all names before its model. Those of 521 functions have 16,400 letters, the whole short list 15,700 [T]. From there on the short list is cheaper for every client. An agent keeps the list it has while it is connected (it listens, or was here within the last hour), so that plugins that come and go around the number change nothing; only twice as many turn `all` into `short`. A call by the plain name works with either list. Another number in the settings, or another `list` of the key, counts at once.
 
 The four:
 
@@ -425,7 +427,8 @@ Three instead of one, so that a client can keep saying "reading is always fine, 
 | Introduction of the server | 2,000 characters; the first 512 suffice alone (Codex reads that many first [R]) |
 | Description of a function | 600 characters; the first sentence says when to use it |
 | Input fields | 12, flat where possible, each with one sentence and an example |
-| The short list altogether | 6,000 tokens |
+| The short list altogether | 6,000 tokens, however many functions there are |
+| A search among 2,000 functions | 5 ms, never in a tick; measured in 20.6 |
 | Name | 48 characters, letters, digits, `_` |
 | Answer | 20 kB by default, 60 kB at most (Claude Code cuts at 25,000 tokens [R]) |
 
@@ -874,6 +877,28 @@ The clients of V1, V3 and V7 were the real programs. A script took the place of 
 | **M6** | 1,000 connections: 0.8 MB, ticks as before |
 | **M7** | 1.6 MB |
 | **M8** | about 4,600 tokens for the list, about 500 for each function |
+
+### 20.6 Thousands of functions
+
+`scripts/bench/many.txt` makes 2,000 functions of 20 invented plugins, ten things with ten verbs each, alike among each other and with ours: five plugins have something to do with bans, backups or worlds. Measured 2026-12-25 at a load of 32 to 72, trial build, the middle of 41 tries [T]; `before` is the search and the register as they were with about 120 functions in mind.
+
+| | 121 functions | 521 | 2,121 | 2,121 before |
+|---|---|---|---|---|
+| `find_functions`, a few words or a sentence | 0.1 to 0.2 ms | 0.2 to 0.3 ms | 0.3 to 0.6 ms | 72 to 116 ms |
+| The first search after a change, which makes the index | 0.6 ms | 4 ms | 21 ms | |
+| The short list | 0.2 ms, 16 kB | the same | the same | the same |
+| The list of all | 1.2 ms, 81 kB | 12 ms, 251 kB | 57 ms (35 at best), 936 kB, about 270,000 tokens | 35 ms (28 at best) |
+| A right is changed, with the file | 0.3 ms | 0.3 ms | 0.8 ms | 0.4 ms |
+| A plugin comes or goes | 0.04 ms | 0.3 ms | 2 ms, beside the ticks | 25 ms, in a tick |
+| Sentences of the search test whose function is not among the first three | 0 of 140 | | 0 of 140 | 25 of 111 |
+
+- **Memory:** 9.3 MB for 2,000 functions: 8.5 for what plugins say of them, 0.6 for the register, 0.3 for the index. What plugins say is there once; before it was there three times.
+- **Ticks:** searches, lists and the register run beside them. In a tick only the plugin that comes is read, whatever the others have. On a real server with 2,122 functions, agents that searched 800 times a second left ticks at 0.2 ms on average, as with nothing to do; a plugin that went and came forty times in six seconds made 1.2 ms, with 122 functions 1.4. A second run while the machine was busier had single ticks up to 42 ms, but 37 with nothing to do as well.
+- **Sentences nobody had looked at:** 40 more were written after the search was made. Of them 11 were not found among 121 functions and 12 among 2,121; the search before had lost 8 and 16. With a few more words for the same thing it is 8 and 10. So thousands of functions cost little; what is missing are things no list of words knows, such as that a diamond is an item and Steve a player ("throw Steve off the server"). Those that are found are in the test now. The others: whom to let build in a region, `keep inventory`, when the last backup was made, how many are "on right now".
+
+**What gets worse first** is the list of all, in letters and time: that is what `short-from` is for. Next comes the choice among functions of several plugins that do the same; the answer therefore holds fewer of one plugin if others have some that fit nearly as well. More than 2,121 were not tried, and no model was asked.
+
+`cargo test --profile trial -p soulmcp --lib costs -- --ignored --nocapture` and `scripts/bench.py costs` measure it again.
 
 ## 21. Steps
 

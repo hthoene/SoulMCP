@@ -48,7 +48,7 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         kit.log(&problems);
         kit.load(load)?;
         let own = Arc::clone(&state);
-        let foreign = Foreign::new(move |others| own.offer(others));
+        let foreign = Foreign::new(move || own.plugins_changed());
         foreign.listen(load)?;
         heard::listen(load)?;
         functions::operator::listen(load)?;
@@ -67,6 +67,8 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         let tick = sdk::server::stats()?.tick;
         scheduler::run_async(move || {
             functions::server::restart::begin(tick);
+            // Before anybody can ask for them.
+            state.take_offers();
             state.connection.update(&state);
             state.tidy_undos();
         })?;

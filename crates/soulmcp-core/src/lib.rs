@@ -38,6 +38,7 @@ pub mod protocol;
 pub mod register;
 pub mod restart;
 pub mod rights;
+pub mod search;
 pub mod server_log;
 pub mod settings;
 pub mod time;

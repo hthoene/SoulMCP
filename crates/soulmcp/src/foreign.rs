@@ -68,20 +68,22 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Foreign {
-    /// `changed` gets the functions of all plugins, each time some come or go, on the global owner.
-    pub fn new(changed: impl Fn(Vec<Source>) + Send + Sync + 'static) -> Self {
+    /// `changed` is called each time some come or go, on the global owner; [`sources`](Self::sources)
+    /// says what there is then.
+    pub fn new(changed: impl Fn() + Send + Sync + 'static) -> Self {
         let shared = Arc::<Shared>::default();
         let own = Arc::clone(&shared);
         // Which functions count, and for whom, the rights of the keys say.
         let gate = Gate::new(|| Arc::new(ApiSettings::default()), |api| api);
         let plugins = Extensions::new(tools::NAME, tools::VERSION, &gate, move |_, news| {
-            changed(own.heard(match news {
+            own.heard(match news {
                 News::Came { plugin, api, adds } => {
                     let adds = really_offered(&plugin, adds);
                     News::Came { plugin, api, adds }
                 }
                 gone @ News::Gone { .. } => gone,
-            }));
+            });
+            changed();
         });
         Self { plugins, shared }
     }
@@ -94,6 +96,11 @@ impl Foreign {
     /// Asks the plugins that are there already. In `enable`.
     pub fn look(&self, ctx: &Ctx<'_>) {
         self.plugins.look(ctx);
+    }
+
+    /// The functions of all plugins, in the order of their ids.
+    pub fn sources(&self) -> Vec<Source> {
+        self.shared.sources()
     }
 
     /// Calls a function by its name in the plugin, once, and waits for what it says. On a thread of
@@ -185,9 +192,13 @@ impl Waiting {
 }
 
 impl Shared {
-    /// Takes the news and answers the functions of all plugins, in the order of their ids.
-    fn heard(&self, news: News<Offered>) -> Vec<Source> {
-        let found = match news {
+    fn sources(&self) -> Vec<Source> {
+        let found = locked(&self.found);
+        found.values().map(|found| found.source.clone()).collect()
+    }
+
+    fn heard(&self, news: News<Offered>) {
+        match news {
             News::Came { plugin, api, adds } => {
                 for left_out in &adds.left_out {
                     let (name, why) = (&left_out.name, &left_out.why);
@@ -196,21 +207,15 @@ impl Shared {
                     );
                 }
                 let source = Source {
-                    plugin: Some(plugin.to_string()),
-                    tools: adds.tools,
                     guide: adds.guide,
+                    ..Source::new(Some(&plugin), adds.tools)
                 };
-                let mut found = locked(&self.found);
-                found.insert(plugin, Found { api, source });
-                found
+                locked(&self.found).insert(plugin, Found { api, source });
             }
             News::Gone { plugin } => {
-                let mut found = locked(&self.found);
-                found.remove(&plugin);
-                found
+                locked(&self.found).remove(&plugin);
             }
-        };
-        found.values().map(|found| found.source.clone()).collect()
+        }
     }
 }
 
@@ -255,21 +260,20 @@ mod tests {
     #[test]
     fn functions_come_and_go_with_their_plugin() {
         let shared = Shared::default();
-        assert_eq!(names(&shared.heard(came(&["price"]))), ["price"]);
+        shared.heard(came(&["price"]));
+        assert_eq!(names(&shared.sources()), ["price"]);
         // Loaded anew, with other functions.
-        assert_eq!(
-            names(&shared.heard(came(&["price", "sell"]))),
-            ["price", "sell"]
-        );
-        let gone = shared.heard(News::Gone {
+        shared.heard(came(&["price", "sell"]));
+        assert_eq!(names(&shared.sources()), ["price", "sell"]);
+        shared.heard(News::Gone {
             plugin: "shop".into(),
         });
-        assert!(gone.is_empty());
+        assert!(shared.sources().is_empty());
     }
 
     #[test]
     fn whoever_does_not_hear_the_answer_does_not_know() {
-        let foreign = Foreign::new(|_| {});
+        let foreign = Foreign::new(|| {});
         let by = || By {
             agent: None,
             confirmed: false,

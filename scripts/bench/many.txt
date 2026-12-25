@@ -1,0 +1,38 @@
+# Very many functions of invented plugins, to see what thousands of them do to the search and the lists
+# (docs/specification.md 20.6). Each plugin has each verb for each of its things: 20 x 10 x 10. They are alike
+# on purpose, among each other and with ours, as those of real plugins are.
+# A line for each plugin: plugin | what its functions are about | its things.
+# A line for each verb: *verb | class | text | fields, written as in functions.txt.
+# In a text %a is what the plugin is about, %t the thing, %s several of them.
+
+*list | read | Lists the %s of %a, page by page. | after:s=The last one of the page before.; limit:i=How many, up to 100.
+*get | read | Everything there is to know about one %t of %a: who made it, when, and its state now. | name!:s=The name of the %t.
+*find | read | Searches the %s of %a by name, owner or time. | text!:s=A part of the name.; player:s=Only those of this player.; since:s=Not older than this time.
+*create | change | Makes a new %t for %a. | name!:s=The name of the new %t.; player:s=The player it is for.; note:s=A note for the staff.
+*set | change | Changes the settings of a %t of %a. | name!:s=The name of the %t.; setting!:s=What to change.; value!:s=The new value.
+*delete | danger | Deletes a %t of %a for good. | name!:s=The name of the %t.; reason:s=Why, for the log.
+*give | change | Hands a %t of %a to a player, who is told about it. | name!:s=The name of the %t.; player!:s=The player who gets it.; count:i=How many.
+*copy | change | Copies a %t of %a under a new name. | name!:s=The name of the %t.; to!:s=The name of the copy.; world:s=The world of the copy.
+*reset | danger | Puts a %t of %a back to how it was at the beginning. What players have done with it is lost. | name!:s=The name of the %t.; confirm:b=Really.
+*log | read | What has happened with the %s of %a: who has changed what, and when. | name:s=Only this %t.; player:s=Only what this player did.; hours:i=How many hours back.
+
+economy | the money of players | account, price, transaction, loan, tax, bank, bill, salary, currency, debt
+market | the market where players trade | offer, price, item, order, auction, seller, stall, discount, category, sale
+punish | the punishments of players | ban, mute, warning, kick, jail, report, note, appeal, freeze, reason
+arena | games in arenas | arena, match, kit, team, spawn, round, spectator, queue, score, map
+quests | the quests players solve | quest, reward, task, step, guide, progress, chapter, item, player, dialogue
+claims | land that players own and protect | claim, region, owner, member, flag, border, right, visitor, rent, chunk
+realms | further worlds for players | world, border, template, gate, seed, biome, structure, rule, time, spawn
+vault | safety copies kept in the cloud | backup, snapshot, schedule, file, folder, archive, restore, upload, world, download
+bridge | the chat of Discord | channel, message, role, member, link, invite, embed, log, announcement, picture
+watch | the performance of the server | lag, report, chunk, entity, memory, tick, plugin, alert, graph, restart
+villagers | persons who are no players | person, skin, path, sentence, command, trade, position, pose, group, name
+mail | letters between players | letter, player, item, draft, group, stamp, box, message, reply, newspaper
+ranks | ranks and what they allow | rank, group, permission, player, prefix, ladder, server, right, promotion, colour
+boxes | boxes to win something in | box, key, prize, chance, player, animation, place, winner, series, chest
+builder | tools for builders | schematic, brush, selection, template, block, house, area, mask, history, palette
+webmap | the map in the browser | map, marker, player, world, tile, picture, area, layer, icon, line
+votes | votes for the server | vote, site, reward, party, reminder, player, streak, poll, option, result
+pets | animals that follow their owner | pet, name, food, skill, level, saddle, owner, colour, sound, stable
+calendar | what happens when | event, schedule, task, reminder, countdown, announcement, restart, holiday, season, command
+sentry | players who cheat | check, violation, player, ban, kick, alert, log, replay, exemption, client

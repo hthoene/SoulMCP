@@ -21,13 +21,13 @@ fn english() -> English {
 fn state(name: &str) -> Arc<State> {
     let (state, problems) = State::open(&folder(name));
     assert!(problems.is_empty(), "{problems:?}");
-    state.core.offer(vec![Source {
-        tools: vec![
+    state.core.offer(vec![Source::new(
+        None,
+        [
             Tool::read("players.list", "Who is online.").title("Players"),
             Tool::danger("players.kick", "Throws a player out."),
         ],
-        ..Source::default()
-    }]);
+    )]);
     Arc::new(state)
 }
 
@@ -124,11 +124,7 @@ fn a_player_gives_only_what_they_have() {
 fn a_plugin_is_allowed_and_shut_out() {
     let state = state("plugins");
     let price = Tool::read("price", "What it costs.");
-    state.core.offer(vec![Source {
-        plugin: Some("shop".to_owned()),
-        tools: vec![price],
-        ..Source::default()
-    }]);
+    state.core.offer(vec![Source::new(Some("shop"), [price])]);
     let console = Somebody::console(state);
     for (line, part) in [
         ("/soulmcp functions", "shop.price"),

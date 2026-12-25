@@ -1,6 +1,6 @@
 # What somebody wants, and the functions that are right for it: a test looks whether one of them is among
-# the first three that find_functions answers, with all functions there are and are planned
-# (crates/soulmcp/src/functions/finding.rs). A line each: sentence | functions.
+# the first three that find_functions answers, with all functions there are and are planned, alone and
+# among the 2,000 of many.txt (crates/soulmcp/src/functions/finding.rs). A line each: sentence | functions.
 
 # The tasks models were given (docs/specification.md 20.5), word by word.
 Players say it stutters in the world north. Why? | server.crowded, server.lag, server.status
@@ -116,3 +116,34 @@ which data packs are active | datapacks.list
 take back what I built | undo.run, undo.list, souledit.undo
 how far is the backup | jobs.list, jobs.wait, backups.list
 abort the running backup | jobs.cancel
+
+# Those found of 40 that were written after the search was made (docs/specification.md 20.6).
+the server uses 9 GB, is that normal | server.memory, server.status
+remove all the cows near 100 64 100 | entities.remove
+is it raining in the nether world | worlds.get
+read what was written in chat yesterday | chat.read
+which regions exist in this world | soulguard.list, soulguard.at
+replace all dirt with grass between two points | souledit.replace
+undo the last edit | undo.run, undo.list, souledit.undo
+what plots does Steve own | soulplots.list, soulplots.get
+shut the server down and start it again | server.restart
+is a backup running right now | jobs.list, backups.list, jobs.wait
+stop the job 12 | jobs.cancel
+list of banned players | players.bans
+send a title to everyone | players.message
+bring Alex to me | players.teleport
+find somebody whose name starts with Kai | players.find
+what do I need to craft a beacon | game.lookup
+which enchantments go on a bow | game.lookup
+how high is the terrain at 200 200 | world.heights
+show me the area around spawn from above | world.map
+which blocks is this tower made of | world.blocks
+change the message of the day | server.set
+raise the player limit to 50 | server.set
+which worlds are loaded | worlds.list
+load the world creative | worlds.load
+where is the nearest stronghold | worlds.find
+add Mia to the white list | players.whitelist
+give me operator rights | players.operator
+an area with too many entities | server.crowded
+set difficulty to hard | worlds.set

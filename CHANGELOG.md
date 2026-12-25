@@ -23,6 +23,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `server.status` says which memory it means, and takes the figures from one place.
 - `world.blocks` counts the blocks of a box or gives them as layers of text, `world.heights` finds the ground, water and flat places to build on, `entities.list` lists animals, monsters and items by kind, area and name. Names people have given are marked as foreign text.
 - `game.lookup` tells how something is crafted, which enchantments fit on an item, and the properties and tags of blocks, items, entities, biomes and enchantments of this version, data packs included.
+- Thousands of functions: from 500 on (`functions.short-from`) every agent gets the short list and searches for the others, also Claude Code. `find_functions` answers within a millisecond among 2,000, finds more, and shows functions of several plugins if they do the same.
 - `/soulmcp log [key]` shows the last calls.
 - Messages follow the common design of our plugins; `[messages]` and `[colors]` in the settings change it.
 - Keys for agents with levels, rights, worlds and limits, kept as hashes in `plugins/soulmcp/keys.toml`.
