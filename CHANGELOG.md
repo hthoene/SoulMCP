@@ -5,9 +5,11 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 ## Unreleased
 
 - Agents connect at `http://127.0.0.1:25590/mcp` as soon as a key exists, with MCP 2026-07-28 or the versions back to 2025-03-26. Whoever loses a right loses the function at once, without connecting anew.
+- Nobody is asked about a call that cannot work: it is refused at once. The question, and the answer the agent gets while it waits, say what exactly would happen.
 - What is dangerous waits for a person: `/soulmcp yes`, `no` and `details`, with buttons in the game. The agent is told how long the question stays open.
 - `/soulmcp stop` cuts off all agents, also after a restart, until `/soulmcp start`; so does a file named `STOP` in the folder of the plugin.
 - Every call is a line in `plugins/soulmcp/log/`.
+- What agents have done can be taken back: `undo.list` and `undo.run` for the agent, `/soulmcp undo` for people. `[undo]` in the settings says how long and how much is kept.
 - Functions that look at the server: `server.status`, `server.crowded`, `players.list`, `worlds.list`, `worlds.get`, and `world.map`, a picture of the world from above. They take at most 2 ms of a tick on average, and answer while an empty server pauses, too.
 - `/soulmcp log [key]` shows the last calls.
 - Messages follow the common design of our plugins; `[messages]` and `[colors]` in the settings change it.

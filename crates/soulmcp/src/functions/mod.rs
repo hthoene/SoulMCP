@@ -11,6 +11,7 @@ mod places;
 mod players;
 mod server;
 mod tick;
+mod undo;
 mod world;
 mod worlds;
 
@@ -28,6 +29,17 @@ trait Own {
 
     /// What it says of itself. Input and output come from the types.
     fn tool() -> Tool;
+
+    /// Looks whether the call can work, and says what exactly would happen: "Delete the world old:
+    /// 812 MB, nobody is in it, kept for 30 days". A function that can ask a person fills this in.
+    ///
+    /// It comes first in each run, so `run` need not repeat it, and also before a person is asked:
+    /// what is refused here is never asked about. What it says is the question, and `None` asks with
+    /// the preview, or else the title. [`Stop::Ask`] asks also where the class alone does not, such as
+    /// for a change of very much; after a yes and in a preview it holds nothing up.
+    fn check(_: &Call<'_>, _: &Self::Input) -> Result<Option<String>, Stop> {
+        Ok(None)
+    }
 
     /// Runs on a thread of our own.
     fn run(call: &Call<'_>, input: Self::Input) -> Result<Reply<Self::Output>, Stop>;
@@ -49,16 +61,26 @@ impl<T> From<T> for Reply<T> {
 /// A function in the list of its group.
 pub struct Entry {
     tool: fn() -> Tool,
-    run: fn(&Call<'_>, &Data) -> Result<Done, Stop>,
+    check: fn(&Call<'_>) -> Result<Option<String>, Stop>,
+    run: fn(&Call<'_>) -> Result<Done, Stop>,
+}
+
+fn read<T: Fields>(input: &Data) -> Result<T, Stop> {
+    let input = T::read(input, Unknown::Refused);
+    input.map_err(|wrong| Stop::Refused(wrong.to_string()))
 }
 
 impl Entry {
     const fn of<F: Own>() -> Self {
         Self {
             tool: || F::tool().of::<F::Input, F::Output>(),
-            run: |call, input| {
-                let input = F::Input::read(input, Unknown::Refused);
-                let input = input.map_err(|wrong| Stop::Refused(wrong.to_string()))?;
+            check: |call| F::check(call, &read(&call.input)?),
+            run: |call| {
+                let input = read(&call.input)?;
+                match F::check(call, &input) {
+                    Err(Stop::Ask(_)) if call.is_confirmed || call.is_preview => {}
+                    checked => drop(checked?),
+                }
                 let Reply { answer, picture } = F::run(call, input)?;
                 let data = json::from_data(answer.into_data());
                 Ok(Done { data, picture })
@@ -72,6 +94,7 @@ const ALL: &[&[Entry]] = &[
     jobs::GROUP,
     players::GROUP,
     server::GROUP,
+    undo::GROUP,
     world::GROUP,
     worlds::GROUP,
 ];
@@ -88,14 +111,22 @@ pub fn source() -> Source {
     }
 }
 
+/// Looks whether a call of one of ours can work, and says what would happen.
+pub fn check(call: &Call<'_>) -> Result<Option<String>, Stop> {
+    entry(call).map_or(Ok(None), |entry| (entry.check)(call))
+}
+
+fn entry(call: &Call<'_>) -> Option<&'static Entry> {
+    let mut all = ALL.iter().flat_map(|group| *group);
+    all.find(|entry| (entry.tool)().name == call.function.tool.name)
+}
+
 /// Runs one of ours.
 pub fn run(call: &Call<'_>) -> Result<Done, Stop> {
     #[cfg(feature = "invented")]
     if let Some(answer) = invented::run(call) {
         return answer;
     }
-    let mut all = ALL.iter().flat_map(|group| *group);
-    let entry = all.find(|entry| (entry.tool)().name == call.function.tool.name);
-    let entry = entry.ok_or_else(|| Stop::Failed("The function is gone.".to_owned()))?;
-    (entry.run)(call, &call.input)
+    let entry = entry(call).ok_or_else(|| Stop::Failed("The function is gone.".to_owned()))?;
+    (entry.run)(call)
 }

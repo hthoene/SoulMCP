@@ -292,6 +292,31 @@ impl Core {
         Some(view)
     }
 
+    /// What a person may do through our functions: everything, also what no key has.
+    pub fn view_of_person(&self, name: &str) -> View {
+        let key = Arc::new(Key {
+            name: name.to_owned(),
+            level: FULL.to_owned(),
+            rights: Vec::new(),
+            worlds: None,
+            ceiling: None,
+            by: None,
+            hash: key::Hash::default(),
+            before: None,
+            is_paused: false,
+            ends: None,
+            addresses: Vec::new(),
+            confirm: Confirm::Never,
+            listing: Listing::All,
+            limits: OwnLimits::default(),
+            made: 0,
+        });
+        let decided = self.decided();
+        let rights = Rights::of(&key, &decided.levels);
+        let nothing_is_off = Rules::default();
+        View::new(key, rights, Arc::clone(&decided.register), &nothing_is_off)
+    }
+
     fn view_of(&self, key: Arc<Key>) -> View {
         let decided = self.decided();
         let rights = Rights::of(&key, &decided.levels);

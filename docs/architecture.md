@@ -199,7 +199,9 @@ enum Answer { Yes, Off, Key, Plugin, Missing(Node) }   // who said no, for /soul
 
 **Confirmation.** A waiting question holds the function, the *checked* input, its SHA-256, the text for people and a time limit. A yes starts exactly this input; nothing is parsed a second time. Before it starts, the rights are checked again. For the agent it is a job with the state `waiting for a person`, so every client can wait for it.
 
-The text for people is made by us from the input: a sentence of the function with its values, cleaned. The agent's own words ("because …") stand below it, marked as such.
+**Before a person is asked** the function looks whether the call can work (`Own::check`): what does not exist or cannot be done is refused at once, without a question. What it answers is the question, one sentence that says exactly what would happen: how large, who is there, kept until when. A function that has nothing to say there but a preview is asked for that, also one of another plugin; without either the question is its title. The agent reads the same sentence as `what` in its waiting answer. The check comes again right before the function runs, since minutes may have passed until the yes, so the body need not repeat it. It can also ask for a yes itself where the class does not, such as for a change of very much. A key that never asks, and a function a person has agreed to for a while, are not held up by that.
+
+The text for people is cleaned. The agent's own words ("because …") stand below it, marked as such.
 
 **Jobs.** `Jobs` holds at most 64: number, key, function, state, share done, result (up to 60 kB, one hour). Long work of our plugins runs there; SoulMCP keeps their order number and hears the end as an event (`<plugin>:done`, SoulKit 13). In S7 the same list gets MCP's Tasks as a second front.
 
@@ -258,7 +260,9 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
 ## 10. Log, undo, stop
 
 - **Log:** lines go through a bounded queue to the thread that writes. For *change* and *danger* the call waits until the line "begins" is written; if writing fails, the call is refused, not carried out in silence. Cleaning of secrets happens before the queue.
-- **Undo:** `Undo { number, key, function, how }`, where `how` is one of: an edit of SoulEdit, a kept file, an old value, a backup. Written to the disk with the log line.
+- **Undo** (`undo.rs` in the core, `functions/undo/` in the plugin): `Undo { number, key, function, how }`. `how` has a kind and its data. The first kind is another call of ours with other input, which covers every old value (`worlds.set` as it was, `players.unban`); others keep a folder or name an edit of SoulEdit. A new kind is one file and one line in `WAYS`.
+  - A function calls `Call::can_undo` before it changes anything and `has_happened` afterwards. The number then stands in the log by itself. If the function fails in between, the entry is forgotten.
+  - `undo/<number>.json` is on the disk before the work begins; `undo/<number>/` holds what is kept and gets it by one rename. So a crash leaves no doubt: an empty folder means that nothing has happened, or that it was taken back.
 - **Stop:** one atomic value, read before each request and each step of a job, set without any lock; the state is kept in a file. Connections are shut down from outside.
 - **Files:** opened piece by piece relative to an open folder, links not followed (`openat2` with `RESOLVE_BENEATH` on Linux; step by step elsewhere). No check of a path followed by an opening by name.
 - **Crash:** at the start jobs that began and did not end are found in the log and reported to the key as interrupted.

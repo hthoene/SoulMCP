@@ -187,6 +187,12 @@ fn watch(state: &Arc<State>, server: &Server<Desk>, is_over: &AtomicBool) {
         thread::park_timeout(SECOND);
         server.connections();
         state.gate.tidy(&state.core, state.as_ref());
+        let settings = state.core.settings.get();
+        if state.gate.undos.is_due(now(), &settings.undo) {
+            let own = Arc::clone(state);
+            // The next second tries it again.
+            let _ = scheduler::run_async(move || own.tidy_undos());
+        }
         let is_stopped = stop_file(state).exists();
         if is_stopped {
             // Counts at once, whatever the server is doing.

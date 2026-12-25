@@ -1,4 +1,12 @@
 {
+  "soulmcp.back.begins": "It is taken back.",
+  "soulmcp.back.done": "Taken back: %s",
+  "soulmcp.back.empty": "There is nothing that can be taken back.",
+  "soulmcp.back.failed": "It is not taken back. %s",
+  "soulmcp.back.flag-p": "Another page",
+  "soulmcp.back.help": "Lists what agents have done and can be taken back, or takes one of it back by its number.",
+  "soulmcp.back.line": "%s · %s min ago · %s · %s",
+  "soulmcp.back.title": "What can be taken back",
   "soulmcp.function.flag-p": "Another page",
   "soulmcp.function.help": "Lists the functions agents can have, ours and those of other plugins, with what each can do.",
   "soulmcp.function.line": "%s · %s · %s",

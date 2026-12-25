@@ -60,7 +60,10 @@ impl ConcurrentPlugin for SoulMcpPlugin {
             state.gate.set_over(&state.core, true);
             warn!("the emergency stop is on, so no agent can do anything: /soulmcp start");
         }
-        scheduler::run_async(move || state.connection.update(&state))?;
+        scheduler::run_async(move || {
+            state.connection.update(&state);
+            state.tidy_undos();
+        })?;
         Ok(())
     }
 

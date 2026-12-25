@@ -65,6 +65,14 @@ Says whether a key may use a function, and what decides that.
 - `function` – the name of a function, such as players.list
 - Permission: `soulmcp.key.rights`
 
+### `/soulmcp undo [number] [-p <page>]`
+
+Lists what agents have done and can be taken back, or takes one of it back by its number.
+
+- `number` – a whole number from 1 to 4294967295
+- `-p` – Another page (a whole number from 1 to 100000)
+- Permission: `soulmcp.undo`
+
 ### `/soulmcp version`
 
 Shows the versions of SoulMCP and of the server.
@@ -195,6 +203,8 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `players.list` | read | Who is in the game: world, position, mode, health and how fast their connection is. |  | yes | yes | yes | yes | yes |
 | `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. Farms and heaps of items that slow a server down show up here. |  | yes | yes | yes | yes | yes |
 | `server.status` | read | How the server is doing: whether it keeps up, memory, processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
+| `undo.list` | read | What you have done here and can take back, the newest first. undo.run does it. |  |  | yes | yes | yes | yes |
+| `undo.run` | change | Takes back something you have done, such as a deleted world or a changed game rule, by its number. What others have changed since then in the same place is lost. |  |  | yes | yes | yes | yes |
 | `world.map` | read | A picture of the ground from above, north at the top, with coordinates and players. Look here before you choose a place, and again after you have built. Darker water is deeper; brighter ground rises to the south. |  | yes | yes | yes | yes | yes |
 | `worlds.get` | read | Everything about one world: size, spawn, border, time, weather, difficulty and game rules. |  | yes | yes | yes | yes | yes |
 | `worlds.list` | read | The worlds that are loaded, with players and chunks. worlds.get tells more of one. |  | yes | yes | yes | yes | yes |
@@ -231,6 +241,7 @@ those they have themself.
 | `soulmcp.start` | operators | `/soulmcp start` |
 | `soulmcp.status` | operators | `/soulmcp status` |
 | `soulmcp.stop` | operators | `/soulmcp stop` |
+| `soulmcp.undo` | operators | `/soulmcp undo` |
 | `soulmcp.version` | operators | `/soulmcp version` |
 | `soulmcp.world.<world>` | operators | Giving a key what belongs to this world. |
 
@@ -302,6 +313,16 @@ What agents do is written into log/\<day>.jsonl, refused calls too.
 | `days` | `90` | Days it is kept. |
 | `size-mb` | `1000` | Megabytes all of it takes at most. The oldest day goes first. |
 | `also-console` | `false` | Whether the console shows it as well, for servers that collect their log elsewhere. |
+
+### `[undo]`
+
+What agents have done is kept so that it can be taken back, with undo.run by the agent or /soulmcp undo by a person. A deleted world is kept whole, in undo/.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `days` | `30` | Days it is kept. |
+| `size-mb` | `20000` | Megabytes that deleted worlds and other files take at most. The oldest go first, and the question to a person names them. What alone is larger is not deleted at all. |
+| `entries` | `1000` | Changes without files that are kept, such as the time of a world. |
 
 ### `[messages]`
 

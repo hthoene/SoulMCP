@@ -191,6 +191,42 @@ fn people_answer_the_questions_of_agents() {
 }
 
 #[test]
+fn people_see_what_can_be_taken_back() {
+    use soulmcp_core::undo::{How, New, Whose};
+
+    let state = state("undo");
+    let console = Somebody::console(Arc::clone(&state));
+    assert!(says(&console, "/soulmcp undo").contains("nothing that can be"));
+    let whose = Whose {
+        id: "k1",
+        key: "helper",
+        function: "worlds.set",
+    };
+    let how = How {
+        kind: "nothing we know".to_owned(),
+        data: serde_json::Value::Null,
+    };
+    let new = New {
+        about: "The time is\nchanged.".to_owned(),
+        how,
+        kept_bytes: None,
+    };
+    let now = soulmcp_core::gate::now();
+    let settings = state.core.settings.get();
+    let number = state.gate.undos.begin(whose, new, now, &settings.undo);
+    state.gate.undos.has_happened(number.unwrap());
+    let said = says(&console, "/soulmcp undo");
+    assert!(
+        said.contains("1 · 0 min ago · helper · The time ischanged."),
+        "{said}"
+    );
+    assert!(says(&console, "/soulmcp undo 1").contains("taken back"));
+    state.close();
+    // What cannot be taken back stays in the list.
+    assert_eq!(state.gate.undos.list(None).len(), 1);
+}
+
+#[test]
 fn the_emergency_stop_outlives_a_restart() {
     let state = state("stop");
     let console = Somebody::console(Arc::clone(&state));
