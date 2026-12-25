@@ -153,7 +153,7 @@ def test(server):
     expect("shut out, no function", "soulmcp test helper shop.price", "no function shop.price")
     server.turn("disable")
     server.turn("enable")
-    expect("still shut out when it is back", "soulmcp functions", "agents: 2")
+    expect("still shut out when it is back", "soulmcp functions shop", "agents: 0")
     expect("let in", "soulmcp allow-plugin shop", "The functions of shop count now")
     expect("let in, the function", "soulmcp test helper shop.price", "shop.price: yes")
 

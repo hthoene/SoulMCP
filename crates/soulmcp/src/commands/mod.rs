@@ -11,7 +11,7 @@ use soulmcp_core::node::Entry;
 
 use crate::{Command, SoulMcp};
 
-soulkit::area! { Command: allow_plugin, functions, reload, start, status, stop, test, version }
+soulkit::area! { Command: allow_plugin, functions, log, reload, start, status, stop, test, version }
 
 /// All commands of the plugin.
 pub const ALL: Commands<SoulMcp> = &[COMMANDS, key::COMMANDS, question::COMMANDS];

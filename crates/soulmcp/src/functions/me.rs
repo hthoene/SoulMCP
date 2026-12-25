@@ -6,7 +6,7 @@ use soulmcp_core::gate::Call;
 use soulmcp_core::key::Confirm;
 use soulmcp_core::told::Stop;
 
-use super::{Entry, Own};
+use super::{Entry, Own, Reply};
 
 pub const GROUP: &[Entry] = &[Entry::of::<Me>()];
 
@@ -41,7 +41,7 @@ impl Own for Me {
         Tool::read("me", text).title("Own rights")
     }
 
-    fn run(call: &Call<'_>, (): ()) -> Result<Answer, Stop> {
+    fn run(call: &Call<'_>, (): ()) -> Result<Reply<Answer>, Stop> {
         let (view, key) = (call.view, &call.view.key);
         let mut functions = BTreeMap::new();
         for function in view.functions() {
@@ -55,7 +55,7 @@ impl Own for Me {
             }
             Confirm::Never => "nothing",
         };
-        Ok(Answer {
+        let answer = Answer {
             name: key.name.clone(),
             level: key.level.clone(),
             functions,
@@ -63,6 +63,7 @@ impl Own for Me {
             worlds: key.worlds.clone(),
             sees_private: view.rights.sees_private(),
             calls_a_minute: call.calls_a_minute(),
-        })
+        };
+        Ok(answer.into())
     }
 }

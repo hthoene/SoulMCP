@@ -30,8 +30,7 @@ pub const COMMAND: Command = Command::new(&["functions"], "soulmcp.functions", |
         Message::new("function.line")
             .arg(name.hover(Message::text(&function.node)))
             .arg(function.tool.class.word())
-            .arg(function.tool.title.as_deref().unwrap_or("–"))
-            .tone(Tone::Neutral)
+            .arg(function.tool.title.as_deref().unwrap_or_default())
     })?;
     for plugin in call.own().core.waiting_plugins() {
         let line = Message::new("function.waiting").arg(plugin.as_str());

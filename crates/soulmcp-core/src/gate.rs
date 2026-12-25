@@ -155,7 +155,8 @@ const fn closed(status: u16, why: Option<&'static str>) -> Closed {
 pub struct Gate {
     /// Questions to people.
     pub jobs: Jobs,
-    journal: Journal,
+    /// The log.
+    pub journal: Journal,
     guard: Guard,
     usages: Mutex<BTreeMap<String, Arc<Usage>>>,
     ours: Value,

@@ -57,20 +57,21 @@ pub fn asked(job: &Job) -> Vec<Message> {
         } else {
             start
         };
-        lines.push(
-            Message::new("question.input")
-                .arg(start)
-                .tone(Tone::Neutral),
-        );
+        lines.push(Message::new("question.input").arg(start));
     }
-    let button = |text: Message, command: &str| {
-        let run = Click::Run(format!("/soulmcp {command} {}", job.number));
-        text.tone(Tone::Command).click(run)
-    };
-    lines.push(Message::join([
-        button(Message::new("question.yes").arg(job.number), "yes"),
-        button(Message::new("question.no"), "no"),
-        button(Message::new("question.details"), "details"),
+    // What decides goes into the chat field first: nobody agrees with a slip of the mouse.
+    let line = |command: &str| format!("/soulmcp {command} {}", job.number);
+    let button = |text: Message, click| text.tone(Tone::Command).click(click);
+    lines.push(Message::dotted([
+        button(
+            Message::new("question.yes").arg(job.number),
+            Click::Suggest(line("yes")),
+        ),
+        button(Message::new("question.no"), Click::Suggest(line("no"))),
+        button(
+            Message::new("question.details"),
+            Click::Run(line("details")),
+        ),
     ]));
     lines
 }

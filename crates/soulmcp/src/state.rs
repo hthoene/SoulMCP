@@ -115,6 +115,16 @@ impl State {
     pub fn connect(&self, foreign: Foreign, texts: Arc<Texts>) {
         let _ = self.foreign.set(foreign);
         let _ = self.texts.set(texts);
+        self.use_look();
+    }
+
+    /// The name in front of messages, and their colours, as the settings have them.
+    pub fn use_look(&self) {
+        if let Some(texts) = self.texts.get() {
+            let settings = self.core.settings.get();
+            texts.use_name(&settings.messages.prefix);
+            texts.use_palette(settings.colors.palette());
+        }
     }
 
     /// Whether there is a server around, and not a test.

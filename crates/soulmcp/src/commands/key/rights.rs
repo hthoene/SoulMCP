@@ -34,7 +34,7 @@ pub const COMMAND: Command = Command::new(&["key rights"], "soulmcp.key.rights",
     }
     lines.extend(groups.into_iter().map(|(group, names)| {
         let line = Message::new("key.group").arg(Message::text(group).tone(Tone::Accent));
-        line.arg(names.join(", ")).tone(Tone::Neutral)
+        line.arg(names.join(", "))
     }));
     let beside = view.rights.entries().filter(|entry| !entry.is_function());
     let beside: Vec<_> = beside.map(Entry::to_string).collect();

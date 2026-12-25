@@ -162,7 +162,7 @@ sequenceDiagram
 | **In slices** | counting, searching | continues in the next tick |
 | **Job** | everything above | section 7 |
 
-A function gets a `Budget`; whoever has used it up is put aside. In the test build a function that takes more than 2 ms in one go fails its test.
+A function gets a `Budget`; whoever has used it up is put aside. Looks at the world go one by one through `functions/tick.rs`: one that took longer than the 2 ms is paid for with ticks in which there is none, so that the average holds whatever a look costs.
 
 Chunks are read through `capture_queued` and `read_queued` from our own thread [R], never by loading in a tick.
 
@@ -249,7 +249,7 @@ Soulshale plans no register of its own for now; a helper in the SDK may follow. 
 
 Soulshale draws no pictures and does not want to; it gives the colours and the blocks in bulk, which is enough.
 
-**From above.** For each column the uppermost visible block, its `map_color` [R], light or dark by the height of its northern neighbour, water by depth. Chunk after chunk: a 512 × 512 area needs 1,024 chunks, but only one row of chunks at a time (32 × about 100 kB [A]) and the picture (1 MB). PNG with the `png` crate, which SoulEdit has.
+**From above** (built: `soulmcp-look`, `world.map`). For each column the uppermost visible block, its `map_color` [R], light or dark by the height of its northern neighbour, water by depth. In the nether the picture begins below the roof, elsewhere `below` can say so. Chunk after chunk: a 512 × 512 area needs 1,024 chunks, but only one row of chunks at a time (32 × about 100 kB [A]) and the picture (1 MB). PNG with the `png` crate, which SoulEdit has.
 
 **At an angle, or from a point (S4).** A ray for each pixel through a packed copy of the area (up to 128 × 128 × 384, 2 bytes a block = 12.6 MB), shapes from `state_outline`, light by the side of a face, shadow of the sun as an option. 1024 × 768 rays with 100 to 300 steps are below a second on one thread [A].
 
@@ -367,6 +367,8 @@ Checked at `aef2b5cf3`. None of these is worked around.
 | **G7** | encrypted HTTP for plugins on the game's port or through the tunnel | rented servers with one port | middle |
 | **G8** | a connection to a plugin wakes the sleeping server | agents at night | low |
 | **G9** | a ban with an end and a source | `players.ban` for a time | low |
+| **G11** | reading the texts of `Player::client` without `unsafe` | the address of a player in `players.list`, for keys with `soulmcp.see.private` | low |
+| **G12** | since when the server runs | `server.status` | low |
 | **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low |
 
 The texts of G3 to G10 are in a file of their own. They can wait until the trial has shown that the whole is worth it.

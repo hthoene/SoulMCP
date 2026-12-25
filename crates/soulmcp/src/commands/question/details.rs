@@ -16,7 +16,7 @@ pub const COMMAND: Command = Command::new(&["details"], CONFIRM, |given, _| {
     let job = Input::read(given)?.number;
     let mut lines = asked(&job);
     let whole = serde_json::to_string_pretty(&job.asked.shown).unwrap_or_default();
-    let whole = whole.lines().map(|line| Message::text(plain(line)).tone(Tone::Neutral));
+    let whole = whole.lines().map(|line| Message::text(plain(line)).tone(Tone::Value));
     // Between the question and its buttons.
     let buttons = lines.pop();
     lines.truncate(1);

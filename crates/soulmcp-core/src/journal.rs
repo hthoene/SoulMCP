@@ -1,7 +1,7 @@
 //! The log of what agents do: `log/<day>.jsonl`, a line for each call.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write as _};
+use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -15,6 +15,8 @@ use crate::time;
 
 const FOLDER: &str = "log";
 const DAY: u64 = 24 * 3600;
+/// How much of a day is read at most, from its end.
+const MOST_BYTES: u64 = 2_000_000;
 /// Letters of a value in a line. Of longer ones the beginning, the length and the hash are kept.
 const MOST_LETTERS: usize = 500;
 /// Parts of names whose values are kept out of the log.
@@ -133,20 +135,41 @@ impl Journal {
         Ok(text)
     }
 
+    /// The last lines, the newest first, all or those of a key by its name.
+    pub fn last(&self, key: Option<&str>, count: usize) -> Vec<Value> {
+        let mut lines = Vec::new();
+        for (_, _, path) in self.days().into_iter().rev() {
+            // A day that cannot be read is left out; its file says more than we could.
+            let day = end_of(&path).unwrap_or_default();
+            let entries = day
+                .lines()
+                .rev()
+                .filter_map(|line| serde_json::from_str(line).ok());
+            let is_asked = |line: &Value| key.is_none_or(|key| line["key"] == key);
+            lines.extend(entries.filter(is_asked).take(count - lines.len()));
+            if lines.len() == count {
+                break;
+            }
+        }
+        lines
+    }
+
+    /// The days there are with the size and place of each, the oldest first.
+    fn days(&self) -> Vec<(u64, u64, PathBuf)> {
+        let files = fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        let day = |file: fs::DirEntry| {
+            let name = file.file_name().into_string().ok()?;
+            let day = time::parse(name.strip_suffix(".jsonl")?)? / DAY;
+            Some((day, file.metadata().ok()?.len(), file.path()))
+        };
+        let mut days: Vec<_> = files.filter_map(day).collect();
+        days.sort_unstable();
+        days
+    }
+
     /// Deletes what is too old, and the oldest while all is too much.
     fn tidy(&self, today: u64, settings: &Log) {
-        let Ok(files) = fs::read_dir(&self.folder) else {
-            return;
-        };
-        let mut days: Vec<_> = files
-            .flatten()
-            .filter_map(|file| {
-                let name = file.file_name().into_string().ok()?;
-                let day = time::parse(name.strip_suffix(".jsonl")?)? / DAY;
-                Some((day, file.metadata().ok()?.len(), file.path()))
-            })
-            .collect();
-        days.sort_unstable();
+        let days = self.days();
         let mut size: u64 = days.iter().map(|(_, size, _)| size).sum();
         for (day, own, path) in days {
             let is_old = day + u64::from(settings.days) <= today;
@@ -155,6 +178,20 @@ impl Journal {
             }
         }
     }
+}
+
+/// The end of a file, from the beginning of a line on.
+fn end_of(path: &Path) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let from = file.metadata()?.len().saturating_sub(MOST_BYTES);
+    file.seek(SeekFrom::Start(from))?;
+    let mut bytes = Vec::new();
+    file.take(MOST_BYTES).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    Ok(match text.split_once('\n') {
+        Some((_, whole)) if from > 0 => whole.to_owned(),
+        _ => text,
+    })
 }
 
 /// Whether the value of this name is a secret.
@@ -229,6 +266,31 @@ mod tests {
         );
         let kept = fs::read_to_string(folder.join("log/1970-01-01.jsonl")).unwrap();
         assert_eq!(kept, format!("{text}\n"));
+    }
+
+    #[test]
+    fn the_last_lines_come_first() {
+        let folder = folder("journal-last");
+        let journal = Journal::new(&folder);
+        assert_eq!(journal.last(None, 5), [] as [Value; 0]);
+        let input = json!({});
+        for number in 0..6 {
+            let mut line = line(&input);
+            line.key = if number % 2 == 0 { "even" } else { "odd" };
+            line.question = Some(number);
+            journal
+                .write(&line, number * DAY / 2, &Log::default())
+                .unwrap();
+        }
+        fs::write(folder.join("log/1970-01-04.jsonl"), "{ damaged\n").unwrap();
+        let numbers = |key, count| -> Vec<_> {
+            let lines = journal.last(key, count).into_iter();
+            lines
+                .map(|line| line["question"].as_u64().unwrap())
+                .collect()
+        };
+        assert_eq!(numbers(None, 3), [5, 4, 3]);
+        assert_eq!(numbers(Some("odd"), 9), [5, 3, 1]);
     }
 
     #[test]

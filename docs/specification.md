@@ -2,7 +2,7 @@
 
 SoulMCP is a native Soulshale plugin. It lets an AI agent (Claude, Codex, ChatGPT, Gemini, an editor, a program of one's own) work on a Minecraft server through the Model Context Protocol (MCP), as far as the owner of the server allows. Other plugins add functions of their own.
 
-State: 2026-12-24. MCP revision 2026-07-28; Soulshale `dev` at `aef2b5cf3` (after beta.39); SoulKit 0.5.1. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is being built.
+State: 2026-12-25. MCP revision 2026-07-28; Soulshale `dev` at `aef2b5cf3` (after beta.39); SoulKit 0.5.1. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is built; section 20.5 has its results.
 
 ## Contents
 
@@ -431,7 +431,7 @@ Three instead of one, so that a client can keep saying "reading is always fine, 
 - Every answer has structured data that match the described output, and the same as text for older clients.
 - Lists come in pages: `limit`, `after`, and in the answer `next` and the total number. `fields` picks columns.
 - What is too long is never cut silently. The answer says how much is missing and how to get it.
-- Numbers have units in their names (`tick_ms_p95`, `memory_mb`), times are ISO 8601, positions are `[x, y, z]`, players have name and UUID.
+- Names of fields are those of our interfaces for plugins, with `-` between words. Numbers have units in them (`p95-ms`, `memory-mb`), times are ISO 8601, positions are `[x, y, z]`, players have name and UUID.
 - **Errors help:** what was wrong, what is allowed, what is similar ("no world `worldnether`; there are `world`, `world_nether`"). A wrong field name is an error, not ignored.
 
 ### 11.4 Resources and prompts
@@ -452,7 +452,7 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `server.status` | version, uptime, players, worlds, tick times over 5 s, 1 min, 5 min, memory, CPU | r | yes | S1 |
+| `server.status` | version, players, worlds, tick times over 5 s, 1 min, 5 min, memory, CPU | r | yes | S1 |
 | `server.lag` | measures for 1 to 60 s and says what takes the time: worlds, chunks, kinds of entities, blocks, plugins | r | (a), later G5 | S2 |
 | `server.crowded` | chunks with the most entities and block entities, with position and kinds | r | yes, by counting | S1 |
 | `server.memory` | where the memory goes | r | (a), later G5 | S3 |
@@ -475,7 +475,7 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `players.list` | who is online: world, position, mode, ping, health | r | yes | S1 |
+| `players.list` | who is online: world, position, mode, ping, health; addresses as soon as G11 is there | r | yes | S1 |
 | `players.get` | everything about one player, also offline: play time, statistics, first and last seen | r | yes | S2 |
 | `players.find` | finds known players by part of the name | r | yes | S2 |
 | `players.message` | message, title, action bar to some or all | c | yes | S2 |
@@ -739,6 +739,7 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 |---|---|
 | `[listen]` | `address` ("127.0.0.1"), `port` (25590), `allow-plain` (false), `origins` ([]), `trusted-proxies` ([]), `tls.certificate`, `tls.key`, `connections` (32) |
 | `[functions]` | `off` ([]), `new` ("allow" or "ask"; "allow"), `class` (table of changed classes) |
+| `[messages]`, `[colors]` | the common entries of all our plugins (SoulKit, docs/chat-design.md) |
 | `[levels.<name>]` | `based-on`, `rights` |
 | `[commands]` | `free` (false), `nested` (the commands that run others) |
 | `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `commands`, `backup-before` (true) |
@@ -751,6 +752,8 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 | `[pictures]` | `size`, `area`, `memory-mb` (32) |
 
 **Sleep:** a sleeping server does not hear an agent, and nothing wakes it through a plugin's port today (gap G8). `keep-awake = true` keeps it awake while an active key exists; the default leaves the server its sleep and says so in `/soulmcp`.
+
+**Pause:** an empty server pauses after `pause-when-empty-seconds` (60 by default) and then ticks no world. A function that looks at a world keeps it from pausing for as long as the look takes, a tick or two; then it pauses again [T].
 
 ## 19. Goals
 
@@ -821,6 +824,31 @@ S1 is a trial that costs little and answers the questions on which everything re
 
 If V1 fails, we take the official library (architecture 3.3). If V6 fails, the grouping changes before 100 functions are written. If V4 needs more than 30 lines, the interface changes before anybody uses it.
 
+**Results** (2026-12-25, Soulshale beta 39, release package, on a machine that was busy with other builds, load 40 to 77) [T]:
+
+| | Answer | What we saw |
+|---|---|---|
+| **V1** | yes | Conformance suite 0.2.0: everything that applies to us passes. What is left asks for test functions, prompts or resources of the suite's own. Claude Code 2.1.358 speaks 2026-07-28, Codex 0.166.0 speaks 2025-06-18; both list and call |
+| **V2** | yes | table below |
+| **V3** | yes | Claude Code drops the function about 1.5 seconds after a right, the level or the group is taken. Codex shows its old list until it connects anew. The next call fails at once with both |
+| **V4** | yes | 26 lines, native, WASM and Java; reload of each |
+| **V5** | open | needs a model, so a signed-in Claude Code or Codex |
+| **V6** | open | the same |
+| **V7** | yes | both clients waited 40 seconds with `jobs.wait` and got the result; in the game the question comes with buttons, details, yes, and no with a reason; who may not answer hears nothing |
+
+The clients of V1, V3 and V7 were the real programs. A script took the place of the model and said which function to call.
+
+| | Measured |
+|---|---|
+| **M1** | no thread, no port; the memory does not differ from a server without the plugin by more than two starts differ (91 to 97 MB), so 1 MB itself is not proven |
+| **M2** | 2 threads, no handler of ticks, 0.1 ms of processor time in 5 seconds; no growth of memory seen beyond the same scatter |
+| **M3** | 20 mixed calls in 10 seconds: 1.9 ms a tick on average, 1.7 to 1.9 without them; the longest look at a world took 0.37 ms, which makes less than 0.04 ms a tick at this rate |
+| **M4** | 2.3 ms in the middle, 20.9 ms at most |
+| **M5** | 160 ms in the middle, 232 ms at most. **Missed:** about 6 MB stay with the process afterwards, not 0; how much it takes meanwhile was not measured apart |
+| **M6** | 1,000 connections: 0.8 MB, ticks as before |
+| **M7** | 1.6 MB |
+| **M8** | about 4,600 tokens for the list, about 500 for each function |
+
 ## 21. Steps
 
 | Step | Contents | Usable for |
@@ -859,7 +887,7 @@ Own work under Apache-2.0, as our other plugins. No code, text or schema of the 
 | 2 | Cursor, Gemini CLI and VS Code work with one of the two protocol forms | S2, trial of each |
 | 3 | (a) comes in a form close to what we asked for | Soulshale's answer |
 | 4 | Models read coloured map pictures well enough to find a place | V5 |
-| 5 | 300 to 500 tokens for each described function | S1, measured |
+| 5 | 300 to 500 tokens for each described function | S1: about 500 [T] |
 | 6 | People accept the questions of the class danger | 20.4 |
 | 7 | 50 seconds are below every client's limit (Claude Code 60 s for the first answer, claude.ai 240 s [R]) | S2 |
 
