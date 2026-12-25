@@ -11,6 +11,7 @@
 use std::iter::once;
 use std::ops::Range;
 
+use super::rules::original;
 use crate::hide::{HIDDEN, Hide, is_invisible, is_secret, value, words};
 
 /// How the lines of a file belong together.
@@ -66,6 +67,7 @@ fn is_random(text: &str) -> bool {
 
 /// Whether a file with this name has sections, which say of the lines below what they are.
 pub fn has_sections(name: &str) -> bool {
+    let name = original(name);
     let end = name.rsplit('.').next().unwrap_or_default();
     ["toml", "ini", "cfg", "conf", "cnf"].contains(&end)
 }

@@ -432,7 +432,7 @@ Installing plugins, for keys that may use plugins.install.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `sites` | `["cdn.modrinth.com", "hangarcdn.papermc.io", "github.com/hthoene"]` | Where plugins may be fetched from: the name of a site, or with the beginning of a path behind it. Always with https. Such a site may send on to another one, as GitHub does for its files. Empty: from nowhere, only files that are on the server already. |
+| `sites` | `["cdn.modrinth.com", "hangarcdn.papermc.io", "github.com/hthoene"]` | Where plugins may be fetched from: the name of a site, or with the beginning of a path behind it. Always with https. Such a site may send on to another one, as GitHub does for its files. From github.com only files of releases are fetched. Empty: from nowhere, only files that are on the server already. |
 | `size-mb` | `100` | Megabytes a plugin has at most. |
 
 ### `[messages]`

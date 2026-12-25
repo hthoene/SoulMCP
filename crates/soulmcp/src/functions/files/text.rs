@@ -87,7 +87,8 @@ impl Text {
     /// Looks whether it can become this.
     pub fn becomes(self, call: &Call<'_>, new: Edited) -> Result<Writing, Stop> {
         let Self { rules, place, old } = self;
-        if new.text == old && place.about.is_some() {
+        // If only what is hidden is the same, it must not find out: it could guess on.
+        if new.is_same && place.about.is_some() {
             let why = format!("Nothing has happened: {} says that already.", place.shown);
             return Err(Stop::Refused(why));
         }
@@ -101,6 +102,9 @@ impl Text {
         if let Some(file) = file
             && !may_guarded(call)
         {
+            if new.has_secret {
+                guarded(&[format!("a secret in {}", place.shown)])?;
+            }
             guarded(&guarded_changes(file, &old, &new.text))?;
         }
         let bytes = old.len() as u64;

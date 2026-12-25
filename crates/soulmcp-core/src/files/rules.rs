@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::dir::Kind;
+use super::dir::Dir;
 use super::options;
 use super::place::{Place, Spot, Wrong, is_name};
 
@@ -44,6 +44,8 @@ pub struct Rules {
     pub roots: Vec<Spot>,
     /// Whether it may go everywhere.
     pub goes_outside: bool,
+    /// The folder with the logs of the server, if there is one.
+    pub logs: Option<Spot>,
     /// The folder of SoulMCP.
     pub own: Spot,
     /// Whether that is a folder like others for it.
@@ -58,6 +60,22 @@ pub struct Rules {
     pub reads_logs: bool,
 }
 
+/// Ends of the names of copies people and programs keep beside a file.
+const COPIES: [&str; 8] = [
+    ".bak", ".backup", ".old", ".orig", ".save", ".tmp", ".swp", "~",
+];
+
+/// The name of the file that one is a copy of, in small letters: `config.toml` for
+/// `Config.toml.bak`.
+pub fn original(name: &str) -> String {
+    let name = name.to_ascii_lowercase();
+    let mut own = name.as_str();
+    while let Some(shorter) = COPIES.iter().find_map(|end| own.strip_suffix(end)) {
+        own = shorter;
+    }
+    own.to_owned()
+}
+
 fn end(name: &str) -> String {
     let end = name.rsplit_once('.').map_or("", |(_, end)| end);
     end.to_ascii_lowercase()
@@ -70,7 +88,7 @@ pub fn is_program(name: &str) -> bool {
 
 /// Whether a file is nothing but a secret by its name.
 pub fn is_secret_file(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
+    let name = original(name);
     let is_login = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].contains(&name.as_str());
     let is_known = [".env", ".netrc", ".pgpass", ".git-credentials"].contains(&name.as_str());
     is_login || is_known || name.starts_with(".env.") || SECRET.contains(&end(&name).as_str())
@@ -138,7 +156,11 @@ impl Rules {
     }
 
     fn may_see(&self, place: &Place) -> Result<(), Wrong> {
-        // It does not say that there is something.
+        // It does not say that there is something. One that is being written has another name than
+        // the file it becomes, which says what in it is hidden.
+        if place.name == PART {
+            return Err(Wrong::Missing(place.shown.clone()));
+        }
         if !self.sees_own && place.is_in(&self.own) {
             return Err(Wrong::Missing(place.shown.clone()));
         }
@@ -172,7 +194,7 @@ impl Rules {
                 place.shown
             )));
         }
-        if !self.reads_logs && place.path().starts_with(self.server.path().join("logs")) {
+        if !self.reads_logs && self.logs.as_ref().is_some_and(|logs| place.is_in(logs)) {
             return Err(Wrong::Refused(
                 "log.read reads the log, without what is private in it.".to_owned(),
             ));
@@ -236,31 +258,28 @@ impl Rules {
     pub fn may_move(&self, place: &Place) -> Result<(), Wrong> {
         self.may_take(place)?;
         self.may_read(place)?;
-        let logs = self.server.path().join("logs");
-        if !self.reads_logs && place.is(Kind::Folder) && logs.starts_with(place.path()) {
+        if !self.reads_logs && self.logs.as_ref().is_some_and(|logs| place.holds(logs)) {
             return Err(Wrong::Refused("The log stays where it is.".to_owned()));
         }
         Ok(())
     }
 
-    /// Which file with settings of the server it is.
+    /// Which file with settings of the server it is, by whatever name or link.
     pub fn settings(&self, place: &Place) -> Option<options::File> {
-        let is_properties = || place.path() == self.server.path().join("server.properties");
-        if self.is_settings(place) {
-            Some(options::File::Soulshale)
-        } else {
-            is_properties().then_some(options::File::Properties)
-        }
+        options::File::ALL.into_iter().find(|file| {
+            let path = self.server.path().join(file.name());
+            place.path() == path || Self::is_same(place, &path)
+        })
     }
 
-    fn is_settings(&self, place: &Place) -> bool {
-        let settings = self.server.path().join(SETTINGS);
-        place.path() == settings
-            || place.about.as_ref().is_some_and(|about| {
-                let own = Spot::of(self.server.path());
-                let folder = own.and_then(|own| super::Dir::open(own.path()).ok());
-                let settings = folder.and_then(|folder| folder.about(SETTINGS).ok());
-                settings.is_some_and(|settings| settings.id == about.id)
-            })
+    /// Whether a place is what a path of the server leads to.
+    fn is_same(place: &Place, path: &Path) -> bool {
+        let real = || {
+            let real = path.canonicalize().ok()?;
+            let folder = Dir::open(real.parent()?).ok()?;
+            Some(folder.about(real.file_name()?.to_str()?).ok()?.id)
+        };
+        let own = place.about.as_ref().map(|about| &about.id);
+        own.is_some_and(|own| real().as_ref() == Some(own))
     }
 }

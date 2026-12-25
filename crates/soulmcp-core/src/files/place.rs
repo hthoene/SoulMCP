@@ -130,7 +130,9 @@ impl Place {
                 return Err(Wrong::Upwards);
             }
             // On Windows it would name a part of a file or another disk.
-            if name.contains('\0') || cfg!(windows) && name.contains([':', '\\']) {
+            // It also leaves out dots and spaces at the end of one.
+            let is_odd = |name: &str| name.contains([':', '\\']) || name.ends_with(['.', ' ']);
+            if name.contains('\0') || cfg!(windows) && is_odd(name) {
                 return Err(Wrong::Name(name.to_owned()));
             }
             ahead.push_back(name.to_owned());
@@ -163,6 +165,7 @@ impl Place {
                 }
                 Err(error) => return Err(failed(error)),
             };
+            let name = folder.real_name(&name).map_err(failed)?.unwrap_or(name);
             let is_last = ahead.is_empty();
             match found.kind {
                 Kind::Link if !is_last || follows => {

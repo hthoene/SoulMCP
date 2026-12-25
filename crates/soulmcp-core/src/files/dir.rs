@@ -40,6 +40,57 @@ impl About {
 
 pub use system::{Dir, Id};
 
+/// A name with its letters the other way round, large and small. `None` if that is the same name.
+fn turned(name: &str) -> Option<String> {
+    let turn = |c: char| {
+        if c.is_ascii_lowercase() {
+            c.to_ascii_uppercase()
+        } else {
+            c.to_ascii_lowercase()
+        }
+    };
+    let turned: String = name.chars().map(turn).collect();
+    (turned != name).then_some(turned)
+}
+
+/// How something is really called that was found by `name`, where large and small letters are the
+/// same: rules go by names, and `LOGS` is `logs` there. `None` if it is called that way, or if
+/// the letters count. `about` finds something by its name, `names` are all there are.
+fn spelled(
+    name: &str,
+    about: impl Fn(&str) -> io::Result<About>,
+    names: impl FnOnce() -> io::Result<Vec<String>>,
+) -> io::Result<Option<String>> {
+    let id = |name: &str| about(name).ok().map(|about| about.id);
+    let own = id(name);
+    if own.is_none() || turned(name).is_none_or(|turned| id(&turned) != own) {
+        return Ok(None);
+    }
+    let names = names()?;
+    if names.iter().any(|other| other == name) {
+        return Ok(None);
+    }
+    let small = name.to_lowercase();
+    let mut alike = names.iter().filter(|other| other.to_lowercase() == small);
+    let real = alike
+        .next()
+        .or_else(|| names.iter().find(|other| id(other) == own));
+    // It is gone by now, or nobody can tell what it is.
+    real.cloned()
+        .map(Some)
+        .ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
+/// Names in one folder that are looked at for the real one.
+const MOST_NAMES: usize = 1_000_000;
+
+impl Dir {
+    /// How something in it is really called that was found by this name, if it is another one.
+    pub fn real_name(&self, name: &str) -> io::Result<Option<String>> {
+        spelled(name, |name| self.about(name), || self.names(MOST_NAMES))
+    }
+}
+
 #[cfg(unix)]
 mod system {
     use std::ffi::OsStr;
@@ -369,5 +420,30 @@ mod system {
         pub fn sync(&self) -> io::Result<()> {
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use soulkit::testing::folder;
+
+    use super::*;
+
+    #[test]
+    fn a_name_is_what_the_folder_calls_it() {
+        let path = folder("dir-names").canonicalize().unwrap();
+        for name in ["logs", "a", "b"] {
+            std::fs::write(path.join(name), name).unwrap();
+        }
+        let dir = Dir::open(&path).unwrap();
+        let names = || dir.names(9);
+        // As on a disk where large and small letters are the same.
+        let about = |name: &str| dir.about(&name.to_lowercase());
+        let real = |name: &str| spelled(name, about, names).unwrap();
+        assert_eq!(real("LOGS").as_deref(), Some("logs"));
+        assert_eq!(real("Logs").as_deref(), Some("logs"));
+        assert_eq!((real("logs"), real("none"), real("..")), (None, None, None));
+        // Here they may be different.
+        assert_eq!(dir.real_name("logs").unwrap(), None);
     }
 }

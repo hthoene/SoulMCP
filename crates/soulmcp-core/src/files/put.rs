@@ -124,6 +124,8 @@ fn aside_and(
         _ => {}
     }
     let mut copy = aside.create(PART, None)?;
+    // Whoever could not read the file cannot read its copy either.
+    copy.set_permissions(from.metadata()?.permissions())?;
     io::copy(from, &mut copy)?;
     copy.sync_all()?;
     drop(copy);

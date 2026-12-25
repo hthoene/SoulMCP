@@ -49,6 +49,7 @@ fn server(name: &str) -> (PathBuf, Rules) {
         server: spot(""),
         roots: Vec::new(),
         goes_outside: false,
+        logs: Some(spot("logs")),
         own: spot("plugins/soulmcp"),
         sees_own: false,
         worlds: vec![
@@ -317,4 +318,38 @@ fn a_search_finds_what_the_key_may_read() {
         ..rules
     };
     assert_eq!(look(&sees, "", "price", None).len(), 3);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_or_a_copy_opens_nothing() {
+    let (all, rules) = server("files-other-names");
+    let server = all.join("server");
+    fs::create_dir(server.join("config")).unwrap();
+    fs::write(server.join("config/server.properties"), "enable-rcon=false").unwrap();
+    let link = |to: &str, from: &str| std::os::unix::fs::symlink(to, server.join(from)).unwrap();
+    link("config/server.properties", "server.properties");
+    link("logs", "protocol");
+    for path in ["server.properties", "config/server.properties"] {
+        for follows in [true, false] {
+            let place = rules.there(path, follows).unwrap();
+            assert_eq!(
+                rules.settings(&place),
+                Some(options::File::Properties),
+                "{path}"
+            );
+        }
+    }
+    let config = rules.there("plugins/Shop/config.yml", true).unwrap();
+    assert_eq!(rules.settings(&config), None);
+    let log = rules.there("protocol/latest.log", true).unwrap();
+    assert!(rules.may_read(&log).is_err());
+    fs::write(server.join(".soulmcp.part"), "half").unwrap();
+    assert!(matches!(
+        rules.there(".soulmcp.part", true),
+        Err(Wrong::Missing(_))
+    ));
+    assert!(is_secret_file("web.KEY.bak") && is_secret_file("ID_RSA~"));
+    assert!(!is_secret_file("config.yml.bak"));
+    assert!(mask::has_sections("Shop.TOML") && mask::has_sections("shop.toml.old"));
 }

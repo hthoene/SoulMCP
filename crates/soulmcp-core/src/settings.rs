@@ -263,7 +263,8 @@ settings! {
     pub struct Installing {
         /// Where plugins may be fetched from: the name of a site, or with the beginning of a path behind
         /// it. Always with https. Such a site may send on to another one, as GitHub does for its
-        /// files. Empty: from nowhere, only files that are on the server already.
+        /// files. From github.com only files of releases are fetched. Empty: from nowhere, only files
+        /// that are on the server already.
         sites: Vec<String> = [
             "cdn.modrinth.com", "hangarcdn.papermc.io", "github.com/hthoene",
         ].map(str::to_owned).to_vec() => List(Text, 1000),

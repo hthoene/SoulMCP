@@ -15,8 +15,20 @@ pub const GUARDED: [&str; 3] = [
     "plugins.pins",
     "plugins.openbukkit.pins",
 ];
-/// Parts of names of settings that open another way to the console.
-const DOORS: [&str; 5] = ["rcon", "control", "management", "admin.", "remote"];
+/// Parts of names of settings that open another way to the console, or let somebody in who only says
+/// who they are.
+const DOORS: [&str; 10] = [
+    "rcon",
+    "control",
+    "management",
+    "admin.",
+    "remote",
+    "online-mode",
+    "proxy.",
+    "proxy-command",
+    "permission-level",
+    "backup.directory",
+];
 /// Lines of an explanation that are told.
 const MOST_LINES: usize = 12;
 
@@ -316,6 +328,8 @@ mod tests {
         assert!(
             is_guarded("enable-rcon") && is_guarded("plugins.pins") && !is_guarded("view-distance")
         );
+        assert!(is_guarded("online-mode") && is_guarded("proxy.trusted-proxies"));
+        assert!(!is_guarded("prevent-proxy-connections"));
         let changes =
             |new: &str| guarded_changes(File::Properties, "motd=a\nenable-rcon=false", new);
         assert_eq!(changes("motd=b\nenable-rcon=false"), [""; 0]);

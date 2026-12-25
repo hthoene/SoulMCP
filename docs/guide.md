@@ -175,7 +175,7 @@ Some things are kept from every agent, also from one with the level `full`. You 
 | `own-folder` | the folder of SoulMCP does not exist for the agent | it can change its own rights and the log |
 | `outside` | files outside the folder of the server are out of reach | it reaches every file the user of the server can |
 | `loaded-worlds` | files of loaded worlds are only read | it can write them. The server may write over that, and the world can break |
-| `server-settings` | settings stay that lock out plugins and commands or open the console from afar, and so do secrets | it can change them |
+| `server-settings` | settings stay that lock out plugins and commands, open the console from afar or let players in unchecked (`online-mode`, `[proxy]`), and so do secrets | it can change them |
 
 - `soulmcp key unlock helper secrets` lifts one, `all` lifts all of them. The console says what each means.
 - `soulmcp key create helper full claude unlocked` makes a key with all of them lifted. The level still decides which functions it has: `look … unlocked` still changes nothing.
@@ -191,7 +191,7 @@ Some things are kept from every agent, also from one with the level `full`. You 
 
 - **Files** are those in the folder of the server. Passwords stand there as `<hidden>` and stay as they are when the agent changes something beside them. For another folder: `roots` in `[files]` of the settings. A key without `full` then also needs `/soulmcp key allow <key> soulmcp.files.<name>`.
 - **Settings of the server** count from the next start on. The level `operate` can read and change them, too, without the right to files.
-- **Plugins** come from the sites in `plugins.sites`, or from a file you have put on the server. Look at the question: it says from which site, and what the plugin says of itself. If your settings pin plugins (`plugins.pins`), enter the hash of a new one first; the agent is told which.
+- **Plugins** come from the sites in `plugins.sites`, or from a file you have put on the server. From `github.com` only files of a release count, since anybody can put others below the address of a project with a pull request. Look at the question: it says from which site, and what the plugin says of itself. If your settings pin plugins (`plugins.pins`), enter the hash of a new one first; the agent is told which.
 - **A plugin counts from the next restart on.** Switching one on or off and loading it without a restart waits for Soulshale; until then use `/plugins`.
 - **No agent shall do that,** whatever its level: `off = ["files.*", "plugins.install"]` in `[functions]`. One that shall only look: `/soulmcp key deny helper files.write`, and the same for `files.move`, `files.delete` and `plugins.install`.
 
