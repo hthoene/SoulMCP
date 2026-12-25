@@ -2,12 +2,12 @@
 """SoulMCP as agents see it, on a real server: both forms of the protocol, rights that change, the
 lockout, the emergency stop, what the functions say of a small world, what they do to the server,
 a world that is deleted and brought back, also by a server that is killed meanwhile, and what they do
-with players and hear in the chat.
+with players and hear in the chat. And that a run that is broken off does not disturb the next one.
 
 usage: agents.py [trial]...
 
 Without a word all of them, side by side: connection, looks, paused, operates, deletes,
-killed, sets, players, chat.
+killed, sets, players, chat, leftover.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
@@ -17,8 +17,11 @@ import base64
 import contextlib
 import http.client
 import json
+import os
 import re
+import signal
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -129,6 +132,7 @@ def looks(name):
     check = server.check
     agent = server.agent("eye", "look")
     server.expect("loaded", "forceload add 0 0 47 47", "force loaded")
+    server.expect("grass stays grass", "gamerule random_tick_speed 0", "random_tick_speed")
     server.expect("a lake", "fill 20 -61 20 40 -61 34 water", "filled")
     server.expect("its depth", "fill 24 -63 24 36 -62 30 water", "filled")
     server.expect("a tower", "fill 4 -60 4 7 -50 7 red_wool", "filled")
@@ -708,8 +712,47 @@ def killed(name):
     return server
 
 
+def leftover(name):
+    """A run that is broken off leaves no server behind, or the next one does not touch its folder:
+    two servers in one folder take each other's files away, and neither can save."""
+    server = Place()
+    program = f"import agents; agents.trials(lambda name: agents.Place().begin(name) or input(), ['{name}'])"
+    log = TARGET / "server" / name / "console.log"
+
+    def next_start(sign):
+        """What the next run is told after one that was ended like this."""
+        log.unlink(missing_ok=True)
+        run = subprocess.Popen([sys.executable, "-c", program], cwd=ROOT / "scripts", stdin=subprocess.PIPE)
+        is_there = until(60, lambda: log.exists() and "Done (" in log.read_text())
+        run.send_signal(sign)
+        run.wait()
+        try:
+            server.begin(name)
+        except SystemExit as end:
+            return str(end)
+        return "it has started" if is_there else "there was no server"
+
+    def is_free():
+        with contextlib.suppress(SystemExit):
+            server.claim().close()
+            return True
+
+    killed = next_start(signal.SIGKILL)
+    left = re.match(r"process (\d+) is a server that still runs", killed)
+    if left:
+        os.kill(int(left[1]), signal.SIGKILL)
+        until(10, is_free)
+    else:
+        server.stop()
+    ended = next_start(signal.SIGTERM)
+    server.check("a server that is left is not disturbed", left, killed)
+    server.check("nothing is left of a run that is ended", ended == "it has started", ended)
+    server.stop()
+    return server
+
+
 TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates, "deletes": deletes,
-          "killed": killed, "sets": sets, "players": players, "chat": chat}
+          "killed": killed, "sets": sets, "players": players, "chat": chat, "leftover": leftover}
 
 
 if __name__ == "__main__":
