@@ -177,7 +177,9 @@ pub struct Told {
     pub picture: Option<Picture>,
     /// Whether the call has not done what was asked.
     pub is_error: bool,
-    /// The number of the job that waits for a person, if that is what it tells.
+    /// The number of the job that has not ended yet, if that is what it tells.
+    pub job: Option<u64>,
+    /// The same if it waits for a person.
     pub asks: Option<u64>,
 }
 
@@ -258,7 +260,7 @@ impl Told {
 const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Bytes as text, as RFC 4648 describes it.
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for three in bytes.chunks(3) {
         let all = three

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::tools::Class;
 
-use super::{Call, Gate, Run, Runner, Visitor, counts, in_words, lacks, line, now, safely};
+use super::{Call, Gate, Run, Runner, Visitor, counts, in_words, line, now, safely};
 use crate::core::Core;
 use crate::doors;
 use crate::jobs::{Asked, Job, State};
@@ -62,7 +62,7 @@ impl Call<'_> {
         };
         let has_it = view.function(&self.function.name).is_some();
         let same_worlds = view.key.worlds == self.view.key.worlds;
-        has_it && same_worlds && counts(&view.key).is_ok() && lacks(&view, self.function).is_none()
+        has_it && same_worlds && counts(&view.key).is_ok() && view.lacks(self.function).is_none()
     }
 
     /// Says how far it is, for the agent: the share that is done, if that is known, and what it is
@@ -164,6 +164,7 @@ impl Gate {
         if let State::Ended(_, told) = job.state {
             if !(run.is_gone)() {
                 self.jobs.forget(job.number);
+                self.events.forget_job(job.number);
             }
             return Ok(told);
         }
@@ -190,8 +191,11 @@ impl Gate {
             .filter(|view| counts(&view.key).is_ok());
         let function = view.as_ref().and_then(|view| {
             let function = view.function(&job.asked.function)?;
-            lacks(view, function).is_none().then_some(function)
+            view.lacks(function).is_none().then_some(function)
         });
+        if person.is_some() {
+            self.job_changed(job.number);
+        }
         let told = if let (Some(view), Some(function)) = (&view, function) {
             let usage = self.usage(&job.asked.id);
             let from = usage
@@ -223,7 +227,7 @@ impl Gate {
             })
         };
         // Nothing if its function wants a person to agree first: then it waits.
-        self.jobs.end(job.number, told, Instant::now());
+        self.end_job(job.number, told);
         self.settle(core);
     }
 
@@ -291,6 +295,7 @@ impl Gate {
 pub(super) fn waits(function: &Function, job: &Job) -> Told {
     Told {
         is_error: doors::promises_output(&function.tool),
+        job: Some(job.number),
         asks: matches!(job.state, State::Waits(_)).then_some(job.number),
         ..Told::fields(Far::of(job).fields())
     }

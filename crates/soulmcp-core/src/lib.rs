@@ -13,6 +13,7 @@
 //! | [`doors`] | how an agent sees its functions, and finds others |
 //! | [`usage`], [`guard`], [`net`] | limits, wrong keys, addresses |
 //! | [`jobs`], [`journal`], [`told`] | questions to people, the log, what an agent is told |
+//! | [`events`] | what has happened lately, for agents that wait |
 //! | [`undo`] | what can be taken back |
 //! | [`chat`], [`players`] | the chat as agents may read it, bans and statistics |
 //! | [`worlds`], [`backups`] | the folders of worlds on the disk, and their backups |
@@ -26,6 +27,7 @@ pub mod backups;
 pub mod chat;
 pub mod core;
 pub mod doors;
+pub mod events;
 pub mod files;
 pub mod gate;
 pub mod guard;

@@ -196,7 +196,7 @@ enum Answer { Yes, Off, Key, Plugin, Missing(Node) }   // who said no, for /soul
 - **Order:** stop → `functions.off` → key → arguments. One function in the core; the table of the specification 6.3 and 6.5 is its test.
 - **People** (creating keys, confirming, stopping) are players or the console and are asked with `has_permission` as everywhere.
 - **Agents are not asked about in the permission provider.** It knows UUIDs of players only [R], and Soulshale advises against inventing some. If they offer programs there one day, it becomes one more step between key and arguments.
-- **At once:** each change raises a number; a call whose view has an older number gets a new view first. Jobs check before each step. Streams that listen send `tools/list_changed`.
+- **At once:** each change raises a number; a call whose view has an older number gets a new view first. Jobs check before each step. Streams that listen send `list_changed` for functions, prompts, resources and kinds of events, whichever the program wants.
 - **`command.run` (a):** one `ProgramSender` for each running line, level 0. Its `permission` answers from the view: yes for the nodes that belong to the commands allowed by name, no for all others. So the server itself refuses what the first word does not show, for example inside `execute`. The first word is resolved through `server_commands` (aliases, namespace) before. With `commands.free = true` and the right for it, the sender has level 4 and every node.
 - **Locks** (`lock.rs`): `LOCKS` has each with its name, its text for the console and the place in the enum; commands, `keys.toml`, `key rights` and the log read that list. `View::is_lifted` answers for the view of a call, and only what a lock guards asks it: `Key::asks` and `Key::limits` for questions and limits, `View::hide` for texts. **A new lock is one entry, one text and the question at the place it guards.** All are in force unless `lifted` in `keys.toml` names them.
 - Soulshale keeps refusing `commands.blocked` and what only the console may change. `/soulmcp` refuses the sender kind of programs.
@@ -229,7 +229,14 @@ The text for people is cleaned. The agent's own words ("because …") stand belo
 
 In S7 the same list gets MCP's Tasks as a second front.
 
-**Events.** A ring of 1,000 entries, 1 MB at most, each with a running number. A handler of Soulshale is switched on with the first agent that waits for this kind and rests 10 minutes after the last (`set_armed` [R]). Chat is only kept while `chat.read` is allowed for at least one key (`functions/chat/ear.rs`): each change of keys and each second it is looked whether that is so, and the handlers rest otherwise.
+**Events** (`events.rs`, `gate/happened.rs`). A ring of 1,000 entries, 1 MB at most, each with a running number that also goes up over a restart. Whoever tells one never waits for a reader. For each kind it is known up to which number something is gone, so an agent hears exactly when it has missed something of its own kinds. What a key may not read is hidden when it asks and not when it happens, since each key sees something else. `Call::wait_events` and `events/poll` read the same ring.
+
+- **A handler of Soulshale** (`functions/happening.rs`) is switched on with the first agent that waits for its kind and rests 10 minutes after the last (`Runner::follows`, `set_armed` [R]).
+- **A new kind** is a line in `happening::kinds` with the function whose right counts, and a `tell` where it happens. Warnings of the log (R99) will be exactly that.
+- **Kinds of plugins** (`foreign/news.rs`): events of other plugins can be subscribed to only in `load`, when it is not known which there are. So the plugin keeps the last ones, and the watcher asks for them once a second, and only while somebody follows one of its kinds. After a minute without a question the plugin keeps nothing.
+- **Resources and prompts** (`functions/more.rs`, `gate/beside.rs`) stand in the register beside the functions they need. The view leaves out what the key lacks a function for.
+
+Chat is only kept while `chat.read` is allowed for at least one key (`functions/chat/ear.rs`): each change of keys and each second it is looked whether that is so, and the handlers rest otherwise.
 
 ## 8. Functions of other plugins
 
@@ -256,7 +263,7 @@ sequenceDiagram
 |---|---|
 | Functions | each one a function of its own in the offer. **`change` and `danger` are always *restricted***, `read` is open unless it is marked as private; `describe` is open, because it gives no power. The helper in SoulKit does this from the class, so an author cannot forget it |
 | Data | CBOR as everywhere between plugins, up to 1 MB [R]; JSON is made only at the edge. `soulkit-api` gets the conversion in both directions |
-| Description | functions (name, title, text, JSON Schema of input and output, class, further nodes, marks) and guide; the version of the interface is that of the agreement. Resources, prompts and events come with MC12. Unknown fields are ignored, so that newer plugins work with an older SoulMCP |
+| Description | functions (name, title, text, JSON Schema of input and output, class, further nodes, marks) and guide; the version of the interface is that of the agreement. Since 1.3 also resources, prompts and kinds of events, each with the functions it leans on. Unknown fields are ignored, so that newer plugins work with an older SoulMCP |
 | Who calls | The caller is SoulMCP, which Soulshale vouches for (`caller()`). The field `_by` names the agent, whether a person confirmed, and `preview`. A plugin that relies on `_by` has to look at `caller()` first, since any plugin can write such a field; the helper does that |
 | `Unclear` | **never called again.** The agent gets "it is not known whether this happened, look first", the log the same. `NotFound`, `Disabled`, `Denied` and the like did certainly not run |
 | Long work | the function answers late, up to 30 s, or with the id of an *order*: the work goes on there. The thread of the job then asks the function `order` of the same interface once a second how far it is, passes that on, and tells it to stop once the job is cancelled or the key may not do it any more. If the plugin goes or does not know the order any more, the agent hears that a part may have happened. No event is used for the end: the SDK can subscribe to events of other plugins only in `load`, when it is not known which there are, and an event would not say how far the work is |
@@ -336,7 +343,8 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
 | `scripts/building.py` | SoulMCP with SoulEdit, SoulGuard and SoulPlots: a build in steps, preview, undo, redo, owned places left out and asked for, copies and schematics, worlds of a key, the emergency stop in the middle of a huge build |
 | `scripts/pages.py` | SoulMCP with the example shop of SoulPanel and SoulGuard: pages found by a word, three prices in one change, a conflict, undo, the flag of a region as SoulGuard shows it, a hostile greeting marked as foreign, regions of a closed world |
-| `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, price, preview, refusal, question and yes, work that goes on, listed and cancelled, reload, shut out and let in |
+| `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, resource, prompt, event, price, preview, refusal, question and yes, work that goes on, listed and cancelled, reload, shut out and let in |
+| `scripts/hears.py` | events, resources and prompts with players: told while they wait, hidden words, a right that goes meanwhile, a question and its yes, and the extension of MCP for events |
 | `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person, also one answered in the program (`in_program`); a world deleted and brought back, also with the server killed meanwhile; players who are told, moved, sent away, banned and let in, and what is kept of the chat (`scripts/tester.py` plays them). A folder has one server at a time: two take each other's journal away, and the save at the stop fails with "No such file or directory" |
 | Conformance suite | by hand when the protocol part changes. It sends no key, so a proxy in front adds one. What asks for the suite's own example functions, prompts or resources does not apply |
 | `scripts/tasks.py` | P1 to P12 with a real model, by hand before a release: prepares the world, starts Claude Code without a surface, checks the state of the server, writes the table |
@@ -380,7 +388,7 @@ flowchart LR
 | **MC13** Pictures at an angle, search, entities | | MC9 | S4 |
 | **MC14** SoulGuard, SoulPlots | one package in each repository | MC11 as a model | S5 |
 | **MC15** Displays, game data, single entities; spawn points with G24, deleting messages with G25 | 12.8 | MC9 | S5 |
-| **MC16** Installing, data packs, foreign interfaces, OAuth, Tasks, Events | | MC10, MC17 | S6, S7 |
+| **MC16** Installing, data packs, foreign interfaces, OAuth, Tasks | | MC10, MC17 | S6, S7 |
 
 ### The decision for the broad build
 
@@ -460,7 +468,7 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 | **G24** | reading and setting where a player comes back to life | `players.spawn-point` | middle | text ready |
 | **G25** | the signature of a chat message in its event, which `Players.delete_chat` needs | `chat.delete` | low | text ready |
 
-Events to agents (MC12) need nothing new: an answer written bit by bit works on today's port, with a line at least every 30 seconds.
+Events to agents (MC12) needed nothing new. What waits for (b) is one kind, warnings and errors of the log (R99).
 
 **If (a) comes late:** S1, building, players, worlds, files and the functions of other plugins do not notice. What is missing then is "do anything a command can do", and the reason for lag beyond what we can count ourselves. **If it does not come at all**, that stays so; we would not fall back on the console.
 

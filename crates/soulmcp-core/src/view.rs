@@ -2,12 +2,17 @@
 
 use std::sync::Arc;
 
+use soulkit_api::tools::{Class, Kind, Prompt, Resource};
+
 use crate::hide::Hide;
 use crate::key::{Confirm, Key};
 use crate::lock::{About, LOCKS, Lock};
-use crate::node::Rules;
-use crate::register::{Function, Register};
+use crate::node::{PRIVATE, Rules};
+use crate::register::{Beside, Function, Register, called};
 use crate::rights::{Answer, Rights};
+
+/// The function that waits for events. Its right is that for all other ways to hear of them, too.
+pub const WAIT: &str = "events.wait";
 
 /// What one key sees and may call. The list, the search and the check of a call all ask it, so
 /// that a function that is hidden in one place is closed in the others.
@@ -66,7 +71,59 @@ impl View {
 
     /// A function by its full name, as [`find`](Self::find) has it.
     pub fn function(&self, name: &str) -> Option<&Function> {
-        self.functions().find(|function| function.name == name)
+        let found = self.find(&called(name));
+        found.filter(|function| function.name == name)
+    }
+
+    /// The first right a function needs beside its own that the key does not have.
+    pub fn lacks<'a>(&self, function: &'a Function) -> Option<&'a str> {
+        let tool = &function.tool;
+        let private = tool.private.then_some(PRIVATE);
+        let mut needed = tool.needs.iter().map(String::as_str).chain(private);
+        needed.find(|right| !self.rights.allow(right))
+    }
+
+    /// Whether the key can read at once what this function answers, without anybody being asked.
+    fn reads(&self, name: &str) -> bool {
+        self.function(name).is_some_and(|function| {
+            let tool = &function.tool;
+            tool.class == Class::Read && self.lacks(function).is_none()
+        })
+    }
+
+    fn all<'a, T>(&'a self, all: &'a [Beside<T>]) -> impl Iterator<Item = &'a Beside<T>> {
+        let has = |one: &&Beside<T>| one.needs.iter().all(|name| self.reads(name));
+        all.iter().filter(has)
+    }
+
+    /// What the key can read by an address, beside the guides.
+    pub fn resources(&self) -> impl Iterator<Item = &Beside<Resource>> {
+        self.all(self.register.resources())
+    }
+
+    /// The groups whose functions the key has and whose plugins say how they work together.
+    pub fn guides(&self) -> impl Iterator<Item = (&str, &str)> {
+        let guides = self.register.guides();
+        guides.filter(|(group, _)| self.guide(group).is_some())
+    }
+
+    /// The ready-made tasks the key has the functions for.
+    pub fn prompts(&self) -> impl Iterator<Item = &Beside<Prompt>> {
+        let has =
+            |one: &&Beside<Prompt>| one.needs.iter().all(|name| self.function(name).is_some());
+        self.register.prompts().iter().filter(has)
+    }
+
+    /// The kinds of events the key hears of: those a function of its own would tell, too. None if
+    /// it may not wait for events at all.
+    pub fn kinds(&self) -> impl Iterator<Item = &Beside<Kind>> {
+        let waits = self.function(WAIT).is_some();
+        self.all(self.register.kinds()).filter(move |_| waits)
+    }
+
+    /// A kind of event by its full name, as [`kinds`](Self::kinds) has it.
+    pub fn kind(&self, name: &str) -> Option<&Beside<Kind>> {
+        self.kinds().find(|kind| kind.name == name)
     }
 
     /// How the functions of a group work together, if the key has one of them.

@@ -5,7 +5,7 @@
 use serde_json::{Map, Value, json};
 
 use super::form::{self, Given};
-use super::{Read, Said, Wish, Wrong, call, client, list, unknown};
+use super::{Read, Said, Wish, Wrong, client, common, unknown};
 
 /// The versions, the newest one first.
 pub const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -36,9 +36,7 @@ pub(super) fn read<'h>(
             Ok(Wish::Initialize(version.unwrap_or_default().to_owned()))
         }
         "ping" => Ok(Wish::Ping),
-        "tools/list" => list(params),
-        "tools/call" => call(params),
-        other => Err(unknown(other)),
+        other => common(other, params).unwrap_or_else(|| Err(unknown(other))),
     };
     // What was understood is answered with 200, also an error.
     let wish = wish.map_err(|wrong| Wrong {

@@ -226,6 +226,13 @@ Plugins that offer pages for [SoulPanel](https://github.com/hthoene/SoulPanel) o
 - **Players see that it is an agent** when it writes to them.
 - **With many functions** (500 and more, and with most programs always) it gets a short list and searches for the rest.
 
+## Events, resources and prompts
+
+- **Let it wait for something:** *"Tell me when somebody joins"*, *"Watch for lag for the next hour"*. The agent calls `events.wait` again and again and hears it at once. It needs the right `events.wait` and the one of the function that would tell the same, such as `chat.read` for messages. The program has to stay open meanwhile.
+- **Slow ticks** are told from 50 ms on: `slow-ms` in `[events]`.
+- **Ready-made tasks in Claude Code:** `/mcp__soulmcp__check` looks over the server, `/mcp__soulmcp__lag north` looks for what makes a place slow, `/mcp__soulmcp__player Alex` tells what a player did, `/mcp__soulmcp__build` builds. Codex does not show them; there a sentence of your own does the same.
+- **Put something into the talk in Claude Code:** `@soulmcp:soulmcp://server/status`, also `players`, `worlds`, `log/latest`, `log/warnings` and `map`. Codex reads them when you ask for it.
+
 ## Watch, stop, take back
 
 | | |

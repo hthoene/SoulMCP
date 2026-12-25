@@ -11,9 +11,11 @@ use super::*;
 use crate::core::{By, Change};
 use crate::key::{Hash, Listing, OwnLimits};
 use crate::node::Entry;
+use crate::protocol::{List, modern};
 use crate::register::Source;
 use crate::undo::How;
 
+mod beside;
 mod program;
 
 const HERE: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
@@ -53,6 +55,12 @@ impl Echo {
 impl Runner for Echo {
     fn run(&self, call: Call<'_>) -> Result<Done, Stop> {
         match call.function.name.as_str() {
+            "events.wait" => {
+                let kinds = ["shop.sold".to_owned(), "jobs.changed".to_owned()];
+                let heard = call.wait_events(&kinds, None, 10, Duration::from_secs(20))?;
+                let events = heard.events.into_iter().map(|event| event.fields);
+                Ok(json!({ "events": events.collect::<Vec<_>>() }).into())
+            }
             "sample.asks" if !call.is_confirmed => Err(Stop::Ask("The place is Anna's.".into())),
             "sample.breaks" => panic!("on purpose"),
             "sample.destroys" if call.input == data!({ "number": 8 }) => {
@@ -120,10 +128,14 @@ impl Runner for Echo {
         self.settled.lock().unwrap().push((job.number, agrees));
     }
 
+    fn follows(&self) {}
+
     fn log(&self, line: &str) {
         self.log.lock().unwrap().push(line.to_owned());
     }
 }
+
+const HEARS: [List; 2] = [List::Functions, List::Prompts];
 
 /// A way that keeps what goes through it.
 struct Kept(mpsc::Sender<Value>);
@@ -960,7 +972,7 @@ fn a_stream_tells_of_changes_and_ends_with_the_key() {
         client: None,
         shows_questions: false,
         given: None,
-        wish: Wish::Listen(true),
+        wish: Wish::Listen(HEARS.to_vec()),
     };
     let (kept, told) = mpsc::channel();
     let next = || told.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -970,7 +982,7 @@ fn a_stream_tells_of_changes_and_ends_with_the_key() {
             let (core, visitor) = (&server.core, server.visitor());
             server
                 .gate
-                .listen(core, &visitor, ask, true, None, &mut Kept(kept))
+                .listen(core, &visitor, ask, &HEARS, None, &mut Kept(kept))
                 .unwrap();
         });
         assert_eq!(next()["method"], "notifications/subscriptions/acknowledged");
@@ -1174,6 +1186,8 @@ fn a_plugin_that_insists_on_a_person_is_named_and_nobody_is_asked() {
         fn settled(&self, job: &Job, agrees: bool) {
             self.0.settled(job, agrees);
         }
+
+        fn follows(&self) {}
 
         fn log(&self, line: &str) {
             self.0.log(line);

@@ -1,5 +1,7 @@
 package soulmcp.example;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +13,8 @@ import org.openbukkit.apis.Data;
 import org.openbukkit.apis.PluginApis;
 
 /**
- * The example of SoulMCP in Java: offers functions to AI agents. The fields are those of the agreement
+ * The example of SoulMCP in Java: offers functions to AI agents, and something to read, a task and an
+ * event beside them. The fields are those of the agreement
  * {@code <plugin>:tools}, docs/tools.md of SoulKit.
  */
 public final class Shop extends JavaPlugin {
@@ -24,6 +27,14 @@ public final class Shop extends JavaPlugin {
     }
 
     private Map<String, Double> prices;
+    /** The last events, only while somebody asks for them. */
+    private final Deque<Data> events = new ArrayDeque<>();
+    /** The number of the last event. It goes on behind those from before a restart. */
+    private long last = System.currentTimeMillis();
+    /** Up to this number some are gone. */
+    private long gone = last;
+    private long asked;
+
     private final Map<String, Delivery> deliveries = new ConcurrentHashMap<>();
 
     @Override
@@ -38,6 +49,13 @@ public final class Shop extends JavaPlugin {
                 .with("class", "read")
                 .with("input", object(new Data().with("item", item), "item"))
                 .with("output", object(new Data().with("coins", coins)));
+        Data one = object(new Data().with("item", item).with("coins", coins), "item", "coins");
+        Data items = new Data().with("type", "array").with("items", one);
+        Data all = new Data()
+                .with("name", "prices")
+                .with("text", "Everything the shop sells, with its price.")
+                .with("class", "read")
+                .with("output", object(new Data().with("items", items), "items"));
         Data setPrice = new Data()
                 .with("name", "set-price")
                 .with("text", "Changes what an item costs in the shop.")
@@ -57,11 +75,32 @@ public final class Shop extends JavaPlugin {
                 .with("output", delivery);
         Data tools = new Data()
                 .with("guide", "Ask for the price before you change it.")
-                .with("tools", List.of(price, setPrice, restock));
+                .with("tools", List.of(price, all, setPrice, restock))
+                .with("resources", List.of(new Data()
+                        .with("name", "prices")
+                        .with("title", "Price list")
+                        .with("text", "Everything the shop sells.")
+                        .with("function", "prices")))
+                .with("prompts", List.of(new Data()
+                        .with("name", "sale")
+                        .with("title", "Sale")
+                        .with("text", "Makes something cheaper.")
+                        .with("says", "Make {item} a tenth cheaper in the shop.\nNot below {least} coins.")
+                        .with("needs", List.of("price", "set-price"))
+                        .with("blanks", List.of(
+                                new Data().with("name", "item").with("text", "The item.").with("needed", true),
+                                new Data().with("name", "least").with("text", "The lowest price.")))))
+                .with("events", List.of(new Data()
+                        .with("name", "repriced")
+                        .with("text", "An item costs something else.")
+                        .with("function", "price")
+                        .with("fields", one)));
         PluginApis.of(this)
-                .offer("shop:tools", 1, 1)
+                .offer("shop:tools", 1, 3)
                 .open("describe", call -> tools)
                 .open("price", call -> coins(prices.get(call.request().text("item"))))
+                .open("prices", call -> prices())
+                .restricted("happened", this::happened)
                 .restricted("set-price", this::setPrice)
                 .restricted("restock", this::restock)
                 .restricted("order", this::order)
@@ -82,7 +121,51 @@ public final class Shop extends JavaPlugin {
         if (coins > 1000 && by.get("confirmed") != Boolean.TRUE) {
             return new Data().with("ask", "confirm").with("text", item + " for " + coins + " coins");
         }
-        return changed(prices.put(item, coins), coins);
+        Double before = prices.put(item, coins);
+        repriced(item, coins);
+        return changed(before, coins);
+    }
+
+    private Data prices() {
+        return new Data().with("items", prices.entrySet().stream()
+                .map(price -> new Data().with("item", price.getKey()).with("coins", price.getValue()))
+                .toList());
+    }
+
+    /** Tells an event, if somebody has asked for some within the last minute. */
+    private synchronized void repriced(String item, double coins) {
+        long now = System.currentTimeMillis();
+        if (now - asked > 60_000) {
+            return;
+        }
+        last++;
+        events.add(new Data()
+                .with("number", last)
+                .with("at", now / 1000)
+                .with("name", "repriced")
+                .with("fields", new Data().with("item", item).with("coins", coins)));
+        if (events.size() > 256) {
+            gone = (Long) events.remove().get("number");
+        }
+    }
+
+    /** Says what has happened behind a number. */
+    private synchronized Data happened(ApiOffer.Call call) {
+        long now = System.currentTimeMillis();
+        if (now - asked > 60_000) {
+            // What was meanwhile nobody has kept.
+            events.clear();
+            gone = ++last;
+        }
+        asked = now;
+        Object after = call.request().get("after");
+        if (!(after instanceof Number number)) {
+            return new Data().with("last", last);
+        }
+        List<Data> behind = events.stream()
+                .filter(event -> (Long) event.get("number") > number.longValue())
+                .toList();
+        return new Data().with("events", behind).with("last", last).with("missed", number.longValue() < gone);
     }
 
     /** Takes an order for what comes later. */

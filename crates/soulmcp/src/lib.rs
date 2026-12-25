@@ -54,6 +54,7 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         functions::plugins::begin();
         functions::operator::listen(load)?;
         functions::chat::listen(load)?;
+        functions::happening::listen(load, &state)?;
         state.connect(foreign.clone(), Arc::clone(kit.texts()));
         Ok(Self { state, foreign })
     }

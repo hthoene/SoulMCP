@@ -9,9 +9,11 @@ packages first; SKIP_BUILD=1 uses those in dist/. By starting the servers you ac
 (https://aka.ms/MinecraftEULA).
 """
 
+import json
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import java
 from agents import Place, until
@@ -99,6 +101,43 @@ def calls(server, agent):
     check("stopped", told["state"] == "not done" and "sent back" in told["why"], told)
 
 
+def beside(server, agent):
+    """What the shop has beside its functions."""
+    check = server.check
+
+    def ask(method, **params):
+        message = agent.ask(method, params)[1]
+        return message.get("result", message)
+
+    def names(kind):
+        return [one.get("uri") or one["name"] for one in ask(f"{kind}/list")[kind]]
+
+    has = [("soulmcp://shop/prices", "resources"), ("shop_sale", "prompts"), ("shop.repriced", "events")]
+    check("beside the functions", all(name in names(kind) for name, kind in has), [names(kind) for _, kind in has])
+    read = ask("resources/read", uri="soulmcp://shop/prices")
+    check("read by its address", json.loads(read["contents"][0]["text"])["items"][0]["item"] == DIAMOND, read)
+    filled = ask("prompts/get", name="shop_sale", arguments={"item": DIAMOND})
+    text = filled["messages"][0]["content"]["text"]
+    check("a task", text == f"Make {DIAMOND} a tenth cheaper in the shop.", filled)
+
+    well, first = agent.call("events_wait", kinds=["shop.*"], seconds=3)
+    check("nothing has happened", well and first["events"] == [], first)
+    with ThreadPoolExecutor() as beside:
+        waits = beside.submit(agent.call, "events_wait", kinds=["shop.*"], after=first["last"], seconds=15)
+        time.sleep(0.5)
+        begin = time.monotonic()
+        agent.call("shop_set_price", item="minecraft:dirt", coins=1)
+        well, told = waits.result()
+    fields = [(event["kind"], event["fields"]) for event in told["events"]]
+    check("told by itself", fields == [("shop.repriced", {"item": "minecraft:dirt", "coins": 1})], told)
+    check("soon", time.monotonic() - begin < 3 and not told.get("missed"), time.monotonic() - begin)
+    server.expect("without the right", "soulmcp key deny helper shop.price", "")
+    check("nothing leans on it", "shop.repriced" not in names("events") and "shop_sale" not in names("prompts"), "it does")
+    well, told = agent.call("events_wait", kinds=["shop.*"], after=first["last"], seconds=0)
+    check("and nothing more is told", not well, told)
+    server.expect("with it again", "soulmcp key allow helper shop.price", "")
+
+
 def test(server):
     expect, check = server.expect, server.check
     expect("found", "soulmcp functions shop", r"shop\.price . read")
@@ -107,6 +146,7 @@ def test(server):
     expect("without a right", "soulmcp test helper shop.price", "helper and shop.price: no")
     expect("a right", "soulmcp key allow helper shop.*", r"may use shop\.\* now")
     expect("with it", "soulmcp test helper shop.price", "helper and shop.price: yes")
+    beside(server, helper)
     calls(server, helper)
 
     server.turn("disable")

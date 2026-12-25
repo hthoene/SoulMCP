@@ -160,6 +160,15 @@ impl Hide {
         }
     }
 
+    /// A command as somebody has typed it, without what [`text`](Self::text) would hide of it in the
+    /// line of the log.
+    pub fn command(&mut self, typed: &str) -> String {
+        const BEFORE: &str = "Somebody issued server command: ";
+        let line = format!("{BEFORE}{}", typed.replace('\n', " "));
+        let line = self.text(&line);
+        line.strip_prefix(BEFORE).unwrap_or(&line).to_owned()
+    }
+
     /// Without what a player has typed that is not for the reader.
     fn line(&self, line: &str) -> String {
         let command = self.commands.without_words(line, self.sees_private);

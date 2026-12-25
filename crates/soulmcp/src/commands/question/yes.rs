@@ -37,7 +37,7 @@ pub const COMMAND: Command = Command::new(&["yes"], CONFIRM, |given, call| {
     });
     if let Err(error) = begun {
         let told = Told::error(format!("A person has agreed, but it cannot begin. {error}"));
-        state.gate.jobs.end(number, told, Instant::now());
+        state.gate.end_job(number, told);
     }
     Ok(line.into())
 })

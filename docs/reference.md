@@ -238,6 +238,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `entities.list` | read | Entities such as animals, monsters, dropped items and armor stands: how many of each kind, and where they are. By kind, area or name. Only in loaded chunks; players are in players.list. |  | yes | yes | yes | yes | yes |
 | `entities.remove` | danger | Removes, clears or kills dropped items, animals or monsters, by kind or by their ids. Those with a name and tame ones stay unless you ask for them. undo.run brings them back. |  |  |  | yes | yes | yes |
 | `entities.spawn` | change | Spawns animals, monsters, armor stands and the like. undo.run removes them again. A person has to agree to those that destroy blocks. |  |  |  | yes | yes | yes |
+| `events.wait` | read | Waits until something happens, such as a player joining, a message in the chat, slow ticks or the end of a job of yours, and tells it. Call it without kinds for the list of them. Go on with after, so that you miss nothing between two calls. | yes | yes | yes | yes | yes | yes |
 | `files.delete` | danger | Deletes a file, or a folder with everything in it. It is kept for a while, so that undo.run brings it back. The folder of a world is for worlds.delete. A person has to agree. |  |  |  |  |  | yes |
 | `files.list` | read | What is in a folder: files and folders with size and time. For the state of plugins ask plugins.list. |  |  |  |  |  | yes |
 | `files.move` | danger | Moves or renames a file or folder. Nothing is written over. undo.run moves it back. A person has to agree. |  |  |  |  |  | yes |
@@ -290,6 +291,40 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `worlds.list` | read | The worlds of the server, with players and chunks. worlds.get tells more of one that is loaded. |  | yes | yes | yes | yes | yes |
 | `worlds.load` | change | Loads a world that is on the disk, or saves and unloads one: `loaded: false`. Players in it go to the main world. Nothing of the world is lost, and after a restart the server loads the worlds it loads by itself. |  |  |  |  | yes | yes |
 | `worlds.set` | change | Changes one world: time, such as day or night, weather, border, spawn, difficulty and game rules, one or several at once. Others may share what is changed; the answer names it. |  |  |  | yes | yes | yes |
+
+## Resources, prompts and events
+
+They have no right of their own: a key has each with the functions it needs. Whoever has
+`events.wait` hears of the events of its functions. Those of other plugins come on top.
+
+| Resource | What it holds | Needs |
+|---|---|---|
+| `soulmcp://server/status` | Whether the server keeps up, its memory, processor, players and worlds. | `server.status` |
+| `soulmcp://players` | Who is in the game. | `players.list` |
+| `soulmcp://worlds` | The worlds of the server. | `worlds.list` |
+| `soulmcp://log/latest` | The last lines of the log. Players write parts of it. | `log.read` |
+| `soulmcp://log/warnings` | The last warnings and errors of the log. | `log.read` |
+| `soulmcp://map` | A picture of the main world from above, around its spawn point. | `world.map` |
+
+| Prompt | What it does | Fields | Needs |
+|---|---|---|---|
+| `lag` | Finds out why the server stutters, and changes nothing. | `where` | `server.status` |
+| `check` | Looks through the server for what needs care, and changes nothing. |  | `server.status` |
+| `build` | Builds something in a world. | `what`, `where` | `world.put-block`, `world.heights` |
+| `player` | Tells what is known of a player and what they did. | `name`, `about` | `players.get` |
+
+| Event | When | Needs |
+|---|---|---|
+| `players.joined` | A player joins, also for the first time. | `players.list` |
+| `players.left` | A player leaves. | `players.list` |
+| `players.died` | A player dies. | `players.list` |
+| `players.advanced` | A player gets an advancement. | `advancements.list` |
+| `players.commanded` | A player types a command. | `log.read` |
+| `chat.said` | A player writes in the chat. | `chat.read` |
+| `server.slow` | Ticks get slow, stay slow for another minute, or are all right again. | `server.status` |
+| `server.restart` | A restart is planned or called off. | `server.status` |
+| `server.backup` | A backup has ended, well or not. | `server.status` |
+| `jobs.changed` | A job of yours goes on after a yes, waits for a person or has ended. | `jobs.wait` |
 
 ## Permissions
 
@@ -422,13 +457,21 @@ What agents do is written into log/\<day>.jsonl, refused calls too. Of a day wit
 | `key-mb-a-day` | `20` | Megabytes one key writes in a day. After that its lines are short ones for the rest of the day: the function, what became of it, and only the hash of the input. So no agent pushes out what the others have done. Never more than a twentieth of size-mb. 0 means no limit; /soulmcp key limit has one for a single key. |
 | `also-console` | `false` | Whether the console shows it as well, for servers that collect their log elsewhere. |
 
+### `[events]`
+
+What agents can wait for with events.wait.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `slow-ms` | `50` | Milliseconds a tick takes on average within five seconds from which on it counts as slow for server.slow. Above 50 the server falls behind. |
+
 ### `[private]`
 
 What players say and do. You answer for what leaves the server through an agent.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `chat-lines` | `2000` | Lines of the chat that are kept for chat.read, in memory only, and only while there is a key that may read them. 0 keeps none. |
+| `chat-lines` | `2000` | Lines of the chat that are kept for chat.read, in memory only, and only while there is a key that may read them. 0 keeps none, and events.wait tells of none. |
 | `shown-commands` | `[]` | Commands of your plugins whose words log.read may show to every agent: ["home", "warp"]. The harmless commands of the game are known. Of all others only the name is shown, since what follows can be a message to somebody; soulmcp.see.private shows that, too. |
 | `login-commands` | `[]` | Commands of your plugins whose words are passwords: ["unlock"]. log.read shows them to no agent, except with /soulmcp key unlock. Those of the usual plugins are known, such as /login and /register. |
 

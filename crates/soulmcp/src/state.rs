@@ -106,6 +106,11 @@ impl Runner for State {
         self.tell_people(&[line.arg(job.asked.key.as_str())]);
     }
 
+    fn follows(&self) {
+        functions::happening::follow(self);
+        self.ask_news();
+    }
+
     fn shown(&self, function: &Function, input: &Value) -> Option<Value> {
         functions::pages::shown(function, input)
     }
@@ -188,6 +193,7 @@ impl State {
             functions::pages::use_owners(None);
         }
         self.connection.close(self);
+        self.gate.tidy_events(&self.core, self);
         let jobs = std::mem::take(&mut *self.jobs.lock().unwrap_or_else(PoisonError::into_inner));
         for job in jobs {
             let _ = job.join();
@@ -195,6 +201,14 @@ impl State {
         functions::chat::follow(&self.core, true);
         functions::voice::use_texts(None);
         let _ = self.forget_new_key();
+    }
+
+    /// Asks other plugins for the events somebody follows.
+    pub fn ask_news(&self) {
+        let own = self.own.get().and_then(Weak::upgrade);
+        if let (Some(own), Some(foreign)) = (own, self.foreign.get()) {
+            foreign.ask_news(&own);
+        }
     }
 
     /// Keeps a thread of a job until it has ended.
@@ -274,9 +288,9 @@ impl State {
         for LeftOut { name, why } in left_out {
             let why = match why {
                 Why::Name => "its name is too long for agents, or has letters they cannot use",
-                Why::Twice => "another function is called the same",
+                Why::Twice => "something else is called the same",
             };
-            let line = format!("the function {name} is left out: {why}");
+            let line = format!("{name} is left out for agents: {why}");
             if !before.contains(&line) {
                 warn!("{line}");
             }

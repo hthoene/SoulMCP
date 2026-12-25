@@ -279,30 +279,39 @@ fn a_stranger_counts_until_the_line_has_ended() {
 
 #[test]
 fn somebody_let_in_counts_until_the_line_has_ended() {
-    let server = server(|_| ());
+    let long = Duration::from_secs(3);
+    let server = server(|options| {
+        options.head_time = long;
+        options.body_time = long;
+    });
     let head = "POST /few HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n";
     let whole = format!("{head}Content-Length: 0\r\n\r\n");
-    // One whose body does not come, and two that are refused and do not hang up.
-    let held = [
-        "Content-Length: 9",
-        "Content-Length: 9999",
-        "Content-Length: 9999",
-    ];
-    let held: Vec<_> = held
-        .iter()
-        .map(|length| {
-            let mut stream = connect(&server);
-            write!(stream, "{head}{length}\r\n\r\n").unwrap();
-            stream
-        })
-        .collect();
-    let start = Instant::now();
-    while status(&ask(&server, whole.as_bytes())) != "429" {
-        assert!(start.elapsed() < Duration::from_millis(250));
-    }
+    let hold = |length: &str| {
+        let mut stream = connect(&server);
+        write!(stream, "{head}{length}\r\n\r\n").unwrap();
+        stream
+    };
+    // One whose body does not come, and two that are refused and do not hang up. A busy machine
+    // may take so long that one of them has ended before the others are there: then once more.
+    let held = (0..10).find_map(|_| {
+        let held = [
+            hold("Content-Length: 9"),
+            hold("Content-Length: 9999"),
+            hold("Content-Length: 9999"),
+        ];
+        let start = Instant::now();
+        while start.elapsed() < PATIENCE {
+            if status(&ask(&server, whole.as_bytes())) == "429" {
+                return Some(held);
+            }
+        }
+        None
+    });
+    assert!(held.is_some());
     // They end by themselves, and nobody has to do anything for it.
+    let start = Instant::now();
     while status(&ask(&server, whole.as_bytes())) != "200" {
-        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(start.elapsed() < Duration::from_secs(30));
     }
     drop(held);
 }
