@@ -30,18 +30,18 @@ pub const COMMAND: Command = Command::new(&["log"], "soulmcp.log", |given, call|
         let name = name.map(|key| key.name.as_str());
         let calls = state.gate.journal.last(name, MOST);
         if calls.is_empty() {
-            return Ok(Message::new("log.empty").into());
+            return Ok(Message::new("calls.empty").into());
         }
         let title = match name {
-            Some(name) => Message::new("log.title-of").arg(name),
-            None => Message::new("log.title"),
+            Some(name) => Message::new("calls.title-of").arg(name),
+            None => Message::new("calls.title"),
         };
         let again = format!("/soulmcp log {}", name.unwrap_or_default());
         let now = now();
         let lines = page(title, &calls, input.page, again.trim_end(), |call| {
             let part = |name: &str| call.get(name).and_then(|part| part.as_str());
             let at = part("time").and_then(time::parse).unwrap_or(now);
-            let line = Message::new("log.line").arg((now.saturating_sub(at)) / 60);
+            let line = Message::new("calls.line").arg((now.saturating_sub(at)) / 60);
             let line = line.arg(part("key").unwrap_or_default());
             let line = line.arg(part("function").unwrap_or_default());
             let line = line.arg(part("what").unwrap_or_default());
@@ -53,5 +53,5 @@ pub const COMMAND: Command = Command::new(&["log"], "soulmcp.log", |given, call|
     }))
 })
 .within(&SOULMCP)
-.text("log")
+.text("calls")
 .takes(Input::PARAMS);

@@ -57,7 +57,8 @@ record! {
 
 pub struct List;
 
-fn mode(mode: u32) -> &'static str {
+/// The word for a game mode.
+pub fn mode(mode: u32) -> &'static str {
     match mode {
         game_mode::SURVIVAL => "survival",
         game_mode::CREATIVE => "creative",

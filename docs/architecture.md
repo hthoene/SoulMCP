@@ -211,7 +211,7 @@ The text for people is cleaned. The agent's own words ("because …") stand belo
 
 In S7 the same list gets MCP's Tasks as a second front.
 
-**Events.** A ring of 1,000 entries, 1 MB at most, each with a running number. A handler of Soulshale is switched on with the first agent that waits for this kind and rests 10 minutes after the last (`set_armed` [R]). Chat is only kept while `chat.read` is allowed for at least one key.
+**Events.** A ring of 1,000 entries, 1 MB at most, each with a running number. A handler of Soulshale is switched on with the first agent that waits for this kind and rests 10 minutes after the last (`set_armed` [R]). Chat is only kept while `chat.read` is allowed for at least one key (`functions/chat/ear.rs`): each change of keys and each second it is looked whether that is so, and the handlers rest otherwise.
 
 ## 8. Functions of other plugins
 
@@ -263,6 +263,8 @@ Soulshale draws no pictures and does not want to; it gives the colours and the b
 
 **As text** (`functions/world/area.rs`). `world.blocks` and `world.heights` copy a box row by row of chunks beside the ticks, never load or generate one, and say how many are missing. Each section is counted by the numbers of its palette, so a name is looked up once and not for each block. An answer stays within `answers.size-kb`.
 
+**The game** (`functions/game/`). `game.lookup` reads registries, tags and recipes, from any thread and without a world. Nothing is kept: a recipe costs a walk over all of them, about 10 ms beside the ticks. The SDK can make recipes but not read them, so `recipes.rs` copies the record of the ABI with unsafe code (G18).
+
 Grid, numbers and the frame are drawn with a small font of our own. One picture at a time; everything is freed afterwards.
 
 ## 10. Log, undo, stop
@@ -271,6 +273,7 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
 - **Undo** (`undo.rs` in the core, `functions/undo/` in the plugin): `Undo { number, key, function, how }`. `how` has a kind and its data. The first kind is another call of ours with other input, which covers every old value (`worlds.set` as it was, `players.unban`); others keep a folder or name an edit of SoulEdit. A new kind is one file and one line in `WAYS`.
   - A function calls `Call::can_undo` before it changes anything and `has_happened` afterwards. The number then stands in the log by itself. If the function fails in between, the entry is forgotten.
   - `undo/<number>.json` is on the disk before the work begins; `undo/<number>/` holds what is kept and gets it by one rename. So a crash leaves no doubt: an empty folder means that nothing has happened, or that it was taken back.
+- **Lists of the server** (`functions/players/access.rs`): bans, whitelist and its switch. One `unsafe` call is there, for what the SDK cannot do otherwise (G17).
 - **A deleted world** (`functions/worlds/extra.rs`): players out, unload and save, wait until the server has let go of it, write the entry, then move the folder. Beta 39 still finds an unloaded world by its name, so what counts is `LOADED` of its handle. The look at that, the look for a backup and the rename are one task on the global owner, where no backup or world can begin. So the world is whole in exactly one place, whenever the server dies. `scripts/agents.py killed` tries it. If anything fails before the rename, the world is loaded again.
 - **Stop:** one atomic value, read before each request and each step of a job, set without any lock; the state is kept in a file. Connections are shut down from outside.
 - **Files:** opened piece by piece relative to an open folder, links not followed (`openat2` with `RESOLVE_BENEATH` on Linux; step by step elsewhere). No check of a path followed by an opening by name.
@@ -303,7 +306,7 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | `soulkit-api::tools` | descriptions with faults, too large, names twice; class and *restricted* always fit together; from native, WASM and Java |
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
 | `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, price, preview, refusal, question and yes, work that goes on, listed and cancelled, reload, shut out and let in |
-| `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person; a world deleted and brought back, also with the server killed meanwhile |
+| `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person; a world deleted and brought back, also with the server killed meanwhile; players who are told, moved, sent away, banned and let in, and what is kept of the chat (`scripts/tester.py` plays them) |
 | Conformance suite | by hand when the protocol part changes. It sends no key, so a proxy in front adds one. What asks for the suite's own example functions, prompts or resources does not apply |
 | `scripts/tasks.py` | P1 to P12 with a real model, by hand before a release: prepares the world, starts Claude Code without a surface, checks the state of the server, writes the table |
 | Cost | M1 to M6 on the build server; no load on the shared test server |
@@ -395,7 +398,7 @@ Their answer describes `dev` as read, is advice and no promise. What the plan re
 
 ## 16. Gaps in Soulshale
 
-Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered all of them on 2026-12-25. **No date is promised for any**, so the plan does not count on one.
+Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered those with an answer below on 2026-12-25. **No date is promised for any**, so the plan does not count on one.
 
 | | Missing | Needed for | Weight | Answer |
 |---|---|---|---|---|
@@ -412,6 +415,12 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered a
 | **G12** | since when the server runs | `server.status` | low | on `dev`: `server::uptime()`, comes with the next release |
 | **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low | no: `describe` of the agreement (section 8) is enough and stays |
 | **G13** | subscribing to an event of another plugin after `load` in the SDK; the server itself allows it | hearing from plugins that are only found later | low, orders do without | reported |
+| **G14** | the current `pause-when-empty-seconds` | undo of `server.set`, and saying how it was | low | not asked yet |
+| **G15** | how far a backup is and why it has failed, and an answer when none begins | `backups.create` as a job | low | not asked yet |
+| **G16** | the statistics of a player who is away | `players.get`; until then it reads the file of the game | low | not asked yet |
+| **G17** | calls without `unsafe` for banned addresses, for the switch of the whitelist and with the name of a player who has never been here; the names on the whitelist | `players.ban`, `players.whitelist` without `unsafe` | middle | not asked yet |
+| **G18** | reading a recipe in the SDK, which can only make one | `game.lookup` | low; one file reads the record of the ABI with `unsafe` | reported |
+| **G19** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup` finds things by their ids only | low | reported |
 
 Events to agents (MC12) need nothing new: an answer written bit by bit works on today's port, with a line at least every 30 seconds.
 

@@ -14,15 +14,18 @@
 //! | [`usage`], [`guard`], [`net`] | limits, wrong keys, addresses |
 //! | [`jobs`], [`journal`], [`told`] | questions to people, the log, what an agent is told |
 //! | [`undo`] | what can be taken back |
+//! | [`chat`], [`players`] | the chat as agents may read it, bans and statistics |
 //! | [`worlds`] | the folders of worlds on the disk |
 //! | [`settings`] | the settings of the plugin |
 
 #![forbid(unsafe_code)]
 
+pub mod chat;
 pub mod core;
 pub mod doors;
 pub mod gate;
 pub mod guard;
+pub mod hide;
 pub mod jobs;
 pub mod journal;
 pub mod key;
@@ -30,9 +33,12 @@ pub mod keys;
 pub mod level;
 pub mod net;
 pub mod node;
+pub mod players;
 pub mod protocol;
 pub mod register;
+pub mod restart;
 pub mod rights;
+pub mod server_log;
 pub mod settings;
 pub mod time;
 pub mod told;

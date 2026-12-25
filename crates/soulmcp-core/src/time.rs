@@ -49,6 +49,18 @@ pub fn parse(text: &str) -> Option<u64> {
     self::text(seconds).starts_with(date).then_some(seconds)
 }
 
+/// Reads a time as an agent gives it: one like those in answers, or how long ago: `90s`, `30m`, `2h`,
+/// `1d`.
+pub fn back(text: &str, now: u64) -> Option<u64> {
+    let units = [('s', 1), ('m', 60), ('h', 3600), ('d', DAY)];
+    let ago = units.iter().find_map(|(unit, seconds)| {
+        let count: u64 = text.strip_suffix(*unit)?.trim().parse().ok()?;
+        count.checked_mul(*seconds)
+    });
+    ago.map(|ago| now.saturating_sub(ago))
+        .or_else(|| parse(text))
+}
+
 fn numbers(text: &str, between: char) -> Option<[u64; 3]> {
     let mut parts = text.split(between).map(|part| {
         let is_number = part.len() >= 2 && part.bytes().all(|b| b.is_ascii_digit());
@@ -86,6 +98,17 @@ mod tests {
             "2026-01-01T24:00:00Z",
         ] {
             assert_eq!(parse(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_time_can_be_so_long_ago() {
+        assert_eq!(back("90s", 100), Some(10));
+        assert_eq!(back("2h", 10_000), Some(2800));
+        assert_eq!(back("1d", 5), Some(0));
+        assert_eq!(back("1970-01-01T00:00:07Z", 5), Some(7));
+        for wrong in ["", "h", "2", "2w", "-2h", "9999999999999999999d"] {
+            assert_eq!(back(wrong, 5), None, "{wrong}");
         }
     }
 }

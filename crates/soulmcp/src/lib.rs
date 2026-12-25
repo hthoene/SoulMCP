@@ -2,7 +2,7 @@
 //!
 //! One file per command below `commands`; what they share is in `state`.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod commands;
 mod connection;
@@ -51,6 +51,8 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         let foreign = Foreign::new(move |others| own.offer(others));
         foreign.listen(load)?;
         heard::listen(load)?;
+        functions::operator::listen(load)?;
+        functions::chat::listen(load)?;
         state.connect(foreign.clone(), Arc::clone(kit.texts()));
         Ok(Self { state, foreign })
     }
@@ -62,7 +64,9 @@ impl ConcurrentPlugin for SoulMcpPlugin {
             state.gate.set_over(&state.core, true);
             warn!("the emergency stop is on, so no agent can do anything: /soulmcp start");
         }
+        let tick = sdk::server::stats()?.tick;
         scheduler::run_async(move || {
+            functions::server::restart::begin(tick);
             state.connection.update(&state);
             state.tidy_undos();
         })?;

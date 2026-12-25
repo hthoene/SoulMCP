@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """SoulMCP as agents see it, on a real server: both forms of the protocol, rights that change, the
-lockout, the emergency stop, what the functions say of a small world, and a world that is deleted and
-brought back, also by a server that is killed meanwhile.
+lockout, the emergency stop, what the functions say of a small world, what they do to the server,
+a world that is deleted and brought back, also by a server that is killed meanwhile, and what they do
+with players and hear in the chat.
 
 usage: agents.py [trial]...
 
-Without a word all of them, side by side: connection, looks, paused, deletes, killed, sets.
+Without a word all of them, side by side: connection, looks, paused, operates, deletes,
+killed, sets, players, chat.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
@@ -21,6 +23,7 @@ import sys
 import threading
 import time
 
+import tester
 from project import ROOT, TARGET
 from server import Server, build, trials
 
@@ -101,6 +104,11 @@ class Place(Server):
         text = (self.folder / "plugins/soulmcp/new-key.txt").read_text()
         return Agent(self.port, re.search(r"Bearer (\S+)", text)[1], version)
 
+    def go_on(self):
+        """Starts again. The port opens a moment after the server is there."""
+        self.run()
+        self.check("the port opens", until(20, self.is_open), "it stays closed")
+
     def is_open(self):
         with socket.socket() as line:
             return line.connect_ex(("127.0.0.1", self.port)) == 0
@@ -163,8 +171,7 @@ def looks(name):
     wool = next(letter for letter, kind in told["legend"].items() if kind == "red_wool")
     tower = [layer for layer in told["layers"] if layer["y"] == -60]
     check("the tower in letters", tower and tower[0]["up-to"] == -50 and [row[1:5] for row in tower[0]["rows"]] == [wool * 4] * 2, told)
-    packed = tells("packed", "world_blocks", lambda told: told["layers"], **corners, **{"as": "packed"})
-    print(f"      packed: {packed['layers'][:3]}")
+    tells("packed", "world_blocks", lambda told: told["layers"][0]["rows"][0][0] == "6", **corners, **{"as": "packed"})
     box = {"from": [0, -64, 0], "to": [47, 319, 47], "as": "layers"}
     pages, at, seen = 0, -64, []
     while at is not None and pages < 60:
@@ -190,6 +197,25 @@ def looks(name):
     tells("the rest", "entities_list", lambda more: len(more["entities"]) == 1 and "next" not in more
           and more["entities"][0]["id"] not in [one["id"] for one in told["entities"]],
           kind="cow", around=[40, -60, 6], radius=2, after=told["next"])  # fmt: skip
+
+    def looked(what, kind, name, is_right):
+        return tells(what, "game_lookup", is_right, kind=kind, name=name)
+
+    looked("a recipe", "recipe", "lodestone", lambda told: told["recipes"][0]["rows"] == ["BBB", "BAB", "BBB"]
+                  and told["recipes"][0]["letters"]["A"] == "iron_ingot")  # fmt: skip
+    looked("several recipes", "recipe", "iron ingot", lambda told: {r["at"] for r in told["recipes"]}
+                  == {"crafting-table", "smelting", "blasting"})  # fmt: skip
+    looked("a special one", "recipe", "firework rocket", lambda told: told["total"] >= 1)
+    looked("what fits on a sword", "item", "Iron Sword", lambda told: "sharpness" in told["about"]["enchantments"]
+                  and "protection" not in told["about"]["enchantments"] and told["about"]["durability"] == 250)  # fmt: skip
+    looked("a block", "block", "oak_stairs", lambda told: told["about"]["properties"]["half"] == ["top", "bottom"]
+                  and "mineable/axe" in told["about"]["tags"])  # fmt: skip
+    looked("an entity", "entity", "zombie", lambda told: told["about"]["category"] == "monster" and told["total"] > 3)
+    looked("a biome", "biome", "minecraft:plains", lambda told: told["about"]["temperature"] == 0.8)
+    looked("an enchantment", "enchantment", "sharp", lambda told: told["about"]["max_level"] == 5)
+    looked("many", "block", "", lambda told: told["total"] > 1000 and len(told["names"]) == 100)
+    well, told = agent.call("game_lookup", kind="potion", name="speed")
+    check("an unknown kind", not well and "enchantment" in told, told)
     server.stop()
     check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
     return server
@@ -199,7 +225,8 @@ def paused(name):
     """An empty server pauses and ticks no world. A look wakes it, but only for as long as it takes."""
     server = Place()
     server.begin(name)
-    agent = server.agent("night", "look")
+    agent = server.agent("night", "operate")
+    server.expect("no questions", "soulmcp key confirm night never", "never asks")
     server.stop()
     settings = server.folder / "server.properties"
     settings.write_text(settings.read_text().replace("empty-seconds=-1", "empty-seconds=1"))
@@ -208,6 +235,12 @@ def paused(name):
     for function in ("worlds_get", "server_crowded", "world_map"):
         well, told = agent.call(function)
         server.check(f"{function} while it is paused", well, told)
+    well, told = agent.call("backups_create")
+    server.check("a backup while it is paused", well and "backup" in told, told)
+    start = len(server.lines)
+    well, told = agent.call("server_restart", seconds=10)
+    server.check("a restart is planned while it is paused", well, told)
+    server.wait_for(r"Done \(", 60, start)
     server.stop()
     return server
 
@@ -287,7 +320,7 @@ class Worlds:
         self.server.stop()
         settings = self.server.folder / "soulshale.toml"
         settings.write_text(settings.read_text().replace("[extra-worlds.old]", "[unused]"))
-        self.server.run()
+        self.server.go_on()
         self.place = self.server.folder / "world/dimensions/minecraft/old"
 
     MARK = "setblock 5 100 5 diamond_block"
@@ -322,11 +355,11 @@ def deletes(name):
     call("loads again", "worlds_load", lambda told: told["loaded"], world="old")
     call("says what would happen", "worlds_delete", lambda told: told["size-mb"] >= 1 and "undo" not in told,
          world="old", preview=True)  # fmt: skip
-    call("asks", "worlds_delete", lambda told: "nobody is in it" in told["what"], world="old")
+    asked = call("asks", "worlds_delete", lambda told: "nobody is in it" in told["what"], world="old")
     server.check("nothing has happened", worlds.place.is_dir() and not worlds.kept(), "it is gone")
-    server.expect("the yes", "soulmcp yes 1", "")
+    server.expect("the yes", f"soulmcp yes {asked['job']}", "")
     server.check("it is deleted", until(20, lambda: worlds.kept() and not worlds.place.exists()), worlds.kept())
-    call("its end", "jobs_wait", lambda told: told["result"]["undo"] == 1, job=1)
+    call("its end", "jobs_wait", lambda told: told["result"]["undo"] == 1, job=asked["job"])
     call("it is gone", "worlds_list", lambda told: len(told["worlds"]) == 3 and told["not-loaded"] == [])
     well, told = agent.call("worlds_load", world="old")
     server.check("cannot be loaded", not well, told)
@@ -389,6 +422,245 @@ def sets(name):
     return server
 
 
+def operates(name):
+    """Log, settings, backup and restart, with a person who is asked where it is dangerous."""
+    server = Place()
+    server.begin(name)
+    check, expect = server.check, server.expect
+    agent = server.agent("chief", "operate")
+
+    def tells(what, function, is_right, **given):
+        well, told = agent.call(function, **given)
+        check(what, well and is_right(told), str(told)[:1500])
+        return told if well else {}
+
+    status = tells("memory and processor", "server_status", lambda told: told["memory"]["used-mb"] > 50
+                   and "Java" in told["memory"]["counts"] and told["cores"]["limit"] > 0)  # fmt: skip
+    check("no restart yet", "last-restart" not in status, status)
+
+    expect("a secret in the log", "say db-password=hunter2 of 198.51.100.7 and 198.51.100.8", "hunter2")
+    server.say("say db-password=hunter2 of 198.51.100.7 and 198.51.100.8")
+
+    def twice():
+        lines = agent.call("log_read", text="db-password", limit=1)[1]["lines"]
+        return lines if lines and lines[0].get("times", 1) >= 2 else None
+
+    found = until(5, twice)
+    check("it is hidden", found and found[0]["text"].endswith("db-password=<hidden> of <address 1> and <address 2>"), found)
+    check("nor is it found", agent.call("log_read", text="hunter2")[1]["lines"] == [], "it is")
+    told = tells("the log by level", "log_read", lambda told: told["foreign"], level="warning")
+    check("only bad lines", {line["level"] for line in told["lines"]} <= {"warning", "error"}, told)
+    told = tells("the log of a plugin", "log_read", lambda told: told["lines"], plugin="soulmcp", since="1h")
+    check("only its lines", {line["plugin"] for line in told["lines"]} == {"soulmcp"}, told)
+    now = time.strftime("%Y-%m-%dT%H:%M", time.gmtime())
+    check("in UTC", told["lines"][0]["time"][:13] == now[:13], (told["lines"][0], now))
+    tells("which plugins there are", "log_read", lambda told: "soulmcp" in told["plugins"], plugin="nobody")
+
+    was = status["most-players"]
+    told = tells("settings", "server_set", lambda told: len(told["changed"]) >= 5 and "max-players=7" in told["lasts"],
+                 **{"most-players": 7, "message": "&aHi", "view-distance": 5, "view-distances": {"world_nether": 4},
+                    "spawn-protection": 3, "pause-when-empty-seconds": 0})  # fmt: skip
+    tells("they count", "server_status", lambda told: told["most-players"] == 7)
+    tells("a second time", "server_set", lambda told: told["changed"] == [] and "undo" not in told, **{"most-players": 7})
+    tells("they go back", "undo_run", lambda told: "most-players" in told["undone"], number=told["undo"])
+    again = {"most-players": was, "spawn-protection": 0}
+    tells("all of them", "server_set", lambda told: told["changed"] == [], **again)
+    well, told = agent.call("server_set", **{"view-distance": 99})
+    check("too far", not well and "32" in told, told)
+
+    told = tells("a backup", "backups_create", lambda told: "world" in told["worlds"] and "Plugins" in told["not-in-it"])
+    check("its file", (server.folder / "backups" / told.get("backup", "?")).is_file(), told)
+
+    def agrees(what, is_right, **given):
+        well, told = agent.call("server_restart", **given)
+        check(f"{what}: a person is asked", well and is_right(told["what"]), told)
+        expect(f"{what}: yes", f"soulmcp yes {told['job']}", "")
+        return agent.call("jobs_wait", job=told["job"])[1]
+
+    well, told = agent.call("server_restart", cancel=True)
+    check("nothing to call off", not well and "No restart" in told, told)
+    told = agrees("a restart", lambda what: "600 seconds" in what and "They read: New plugin" in what,
+                  seconds=600, reason="New plugin")  # fmt: skip
+    tells("everybody sees it", "server_status", lambda now: now["restarts"] == told["result"]["restarts"])
+    check("it is planned", told["state"] == "done" and told["result"]["restarts"], told)
+    told = agrees("calling it off", lambda what: "Call off" in what, cancel=True)
+    check("it is off", told["state"] == "done" and "restarts" not in told["result"], told)
+    start = len(server.lines)
+    agrees("another one", lambda what: "10 seconds" in what, seconds=10, reason="Again")
+    server.wait_for(r"Done \(", 120, start)
+    check("the port is open again", until(20, server.is_open), "it is not")
+    tells("it says that it worked", "server_status",
+          lambda told: (told["last-restart"]["by"], told["last-restart"]["reason"]) == ("chief", "Again"))  # fmt: skip
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
+def players(name):
+    """An agent helps players, sends them away, keeps them out and takes it back."""
+    server = Place()
+    server.begin(name, settings="[confirm]\nplayers = 2\n[limits]\ncalls-in-a-row = 200\n")
+    program, check, expect = tester.build(), server.check, server.expect
+    agent = server.agent("guard", "moderate")
+    ann, ben, cem = (tester.Player(program, server, one) for one in ("Ann", "Ben", "Cem"))
+    check("they are here", all(one.hears("at") for one in (ann, ben, cem)), [one.heard for one in (ann, ben, cem)])
+
+    def call(what, function, is_right=lambda told: True, **given):
+        well, told = agent.call(function, **given)
+        check(what, well and is_right(told), str(told)[:1500])
+        return told if well else {}
+
+    def wrong(what, function, why, **given):
+        well, told = agent.call(function, **given)
+        check(f"wrong: {what}", not well and why in told, told)
+
+    def agrees(what, function, text, **given):
+        told = call(f"{what}: a person is asked", function, lambda told: text in told["what"], **given)
+        expect(f"{what}: yes", f"soulmcp yes {told['job']}", "")
+        return call(f"{what}: done", "jobs_wait", lambda told: told["state"] == "done", job=told["job"]).get("result", {})
+
+    def place(who):
+        found = agent.call("players_get", player=who)[1]
+        return found["world"], found["position"]
+
+    until(5, lambda: agent.call("players_list")[1]["total"] == 3)
+    call("players.list", "players_list", lambda told: [one["name"] for one in told["players"]] == ["Ann", "Ben", "Cem"])
+    call("one who is here", "players_get", lambda told: told["online"] and told["mode"] == "creative" and told["food"] == 20
+         and told["health"] == 20 and "last-seen" not in told and len(told["first-seen"]) == 10, player="ann")  # fmt: skip
+    wrong("nobody", "players_get", "Did you mean Ann?", player="An")
+    call("players.find", "players_find", lambda told: [one["name"] for one in told["players"]] == ["Ann", "Ben"], text="n")
+
+    call("a message", "players_message", lambda told: told == {"shown-to": 1, "not-online": ["Dan"]}, players=["Ann", "Dan"],
+         text="§cHello\nyou")  # fmt: skip
+    check("she reads from whom", ann.hears("chat", "guard, an AI agent, to you: cHello you"), ann.heard[-5:])
+    check("nobody else does", not ben.hears("chat", "cHello", seconds=0.5), ben.heard[-5:])
+    call("a title", "players_message", lambda told: told["shown-to"] == 3, place="title", text="Event", subtitle="now")
+    check("he sees it", ben.hears("title", "Event") and ben.hears("subtitle", "now"), ben.heard[-5:])
+    call("above the hotbar", "players_message", place="hotbar", text="Soon")
+    wrong("a long title", "players_message", "60", place="title", text="x" * 61)
+    wrong("who is not here", "players_message", "Dan is not in the game", players=["Dan"], text="Hello")
+
+    spawn = place("Ann")
+    told = call("to a place", "players_teleport", lambda told: told["moved"] == ["Ann", "Ben"], players=["Ann", "Ben"],
+                position=[100, 80, -50])  # fmt: skip
+    check("there they are", place("Ann")[1][::2] == [100, -50], place("Ann"))
+    call("back", "undo_run", lambda told: "note" not in told, number=told["undo"])
+    check("where they were", place("Ann")[1][::2] == spawn[1][::2], (spawn, place("Ann")))
+    call("to another world", "players_teleport", lambda told: told["world"] == "world_nether", players=["Ben"],
+         world="world_nether", position=[8, 200, 8])  # fmt: skip
+    call("to a player", "players_teleport", lambda told: told["moved"] == ["Ann"], players=["Ann", "Ben"], **{"to-player": "Ben"})
+    check("in his world", place("Ann")[0] == "world_nether", place("Ann"))
+    call("to the spawn", "players_teleport", lambda told: told["moved"] == ["Ann", "Ben"], players=["Ann", "Ben"], world="world")
+    told = agrees("many", "players_teleport", "Move Ann, Ben, Cem", players=["Ann", "Ben", "Cem"], position=[8, 80, 8])
+    check("all of them", told.get("moved") == ["Ann", "Ben", "Cem"], told)
+    wrong("too deep", "players_teleport", "outside", players=["Ann"], position=[0, -500, 0])
+    wrong("nowhere", "players_teleport", "Say where to", players=["Ann"])
+    expect("less worlds", "soulmcp key deny guard soulmcp.world.world_nether", "")
+    wrong("a world it may not touch", "players_teleport", "world_nether", players=["Ann"], world="world_nether")
+
+    call("a kick", "players_kick", lambda told: told["kicked"] == ["Cem"] and not told["still-here"], players=["Cem"],
+         reason="Too loud")  # fmt: skip
+    check("he reads why", cem.hears("kicked", "Too loud"), cem.heard[-3:])
+    cem = tester.Player(program, server, "Cem")
+    check("he may come back", cem.hears("at"), cem.heard)
+    told = call("a ban", "players_ban", lambda told: told["banned"] == ["Cem", "Never"] and told["never-here"] == ["Never"],
+                players=["Cem", "Never"], reason="Stole from 198.51.100.7")  # fmt: skip
+    check("he is gone", cem.hears("kicked") or cem.hears("lost"), cem.heard[-3:])
+    call("a second time", "players_ban", lambda again: again["already-banned"] == ["Cem"] and "undo" not in again,
+         players=["Cem"])  # fmt: skip
+    call("who is banned", "players_bans", lambda told: told["total"] == 2 and {ban["name"] for ban in told["bans"]} ==
+         {"Cem", "Never"} and told["bans"][0]["reason"] == "Stole from <address 1>")  # fmt: skip
+    call("the address is not found", "players_bans", lambda told: told["total"] == 0, text="198.51")
+    call("one who is away", "players_get", lambda told: not told["online"] and told["ban"]["reason"] and told["world"] == "world"
+         and "played-hours" in told and len(told["last-seen"]) == 10, player="Cem")  # fmt: skip
+    call("back", "undo_run", number=told["undo"])
+    call("nobody is banned", "players_bans", lambda told: told["total"] == 0)
+    cem = tester.Player(program, server, "Cem")
+    check("he may come back again", cem.hears("at"), cem.heard)
+    call("not banned", "players_unban", lambda told: told == {"unbanned": [], "not-banned": ["Cem"]}, players=["Cem"])
+    told = agrees("an address", "players_ban", "198.51.100.9", addresses=["198.51.100.9"], reason="Bots")
+    call("it is hidden", "players_bans", lambda told: told["bans"][0]["address"] == "<address 1>")
+    told = call("let in", "players_unban", lambda told: told["unbanned"] == ["198.51.100.9"], addresses=["198.51.100.9"])
+    call("and out again", "undo_run", number=told["undo"])
+    expect("with its reason", "banlist ips", "198.51.100.9.*Bots")
+    expect("an operator", "op Ben", "")
+    call("an operator: a person is asked", "players_ban", lambda told: "Operators among them: Ben" in told["what"], players=["Ben"])
+
+    told = call("on the whitelist", "players_whitelist", lambda told: told["changed"] == ["Ann", "Dora"] and not told["on"]
+                and told["never-here"] == ["Dora"], action="add", players=["Ann", "Dora"])  # fmt: skip
+    call("who is on it", "players_whitelist", lambda told: told["players"][0] == "Ann" and told["total"] == 2)
+    call("a second time", "players_whitelist", lambda told: told["already"] == ["Ann"] and "undo" not in told, action="add",
+         players=["Ann"])  # fmt: skip
+    call("switched on", "players_whitelist", lambda told: told["on"] and told["changed"] == ["on"], action="on")
+    late = tester.Player(program, server, "Eve")
+    check("she may not join", not late.hears("at", seconds=2), late.heard[-3:])
+    agrees("off", "players_whitelist", "everybody may join", action="off")
+    call("off the list", "players_whitelist", lambda told: told["total"] == 1, action="remove", players=["Ann"])
+    call("back to the beginning", "undo_run", number=told["undo"])
+    call("nobody is on it", "players_whitelist", lambda told: told["total"] == 0 and not told["on"])
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
+def chat(name):
+    """An agent reads the chat and says something. Nothing is kept while nobody may read it."""
+    server = Place()
+    server.begin(name)
+    program, check, expect = tester.build(), server.check, server.expect
+    ann, ben = (tester.Player(program, server, one) for one in ("Ann", "Ben"))
+    check("they are here", ann.hears("at") and ben.hears("at"), ann.heard + ben.heard)
+
+    def says(who, line, reader):
+        start = len(reader.heard)
+        who.send(line)
+        text = line.rsplit(" ", 1)[1]
+        check(f"{line!r} is heard", reader.hears("heard", text, start) or reader.hears("chat", text, start), reader.heard[start:])
+
+    def lines(agent, **given):
+        well, told = agent.call("chat_read", **given)
+        check("chat.read", well and told["foreign"], told)
+        return [(line["by"], line.get("to"), line["text"]) for line in told["messages"]], told
+
+    expect("one who does not read it", "soulmcp key create eye look other", "is made")
+    says(ann, "say nobody-listens", ben)
+    agent = server.agent("ear", "moderate")
+    check("not from before", lines(agent)[0] == [], lines(agent))
+    says(ann, "say hello from 198.51.100.7 there", ben)
+    says(ben, "/me waves", ann)
+    says(ann, "/msg Ben secret-one", ben)
+    first = [("Ann", None, "hello from <address 1> there"), ("Ben", None, "waves")]
+    heard, told = lines(agent)
+    check("what was said", heard == first, heard)
+    check("nothing private", "secret" not in str(told), told)
+    well, said = agent.call("chat_say", text="Hi, I am new\nhere")
+    check("chat.say", well and said["read-by"] == 2, said)
+    check("they see who it is", ann.hears("chat", "ear, an AI agent: Hi, I am new here"), ann.heard[-3:])
+    check("what is new", lines(agent, after=told["last"])[0] == [("ear", None, "Hi, I am new here")], lines(agent))
+    check("of one player", lines(agent, player="ben")[0] == first[1:], lines(agent, player="ben"))
+    check("with a text", lines(agent, text="HELLO")[0] == first[:1], lines(agent, text="HELLO"))
+    check("no address is found", lines(agent, text="198.51")[0] == [], "it is")
+
+    expect("private ones, too", "soulmcp key allow ear soulmcp.see.private", "")
+    says(ann, "/tell Ben secret-two", ben)
+    says(ben, "/w Ann secret-three", ann)
+    heard, _ = lines(agent, text="secret")
+    check("from now on", heard == [("Ann", "Ben", "secret-two"), ("Ben", "Ann", "secret-three")], heard)
+    expect("not any more", "soulmcp key deny ear soulmcp.see.private", "")
+    check("they are gone", lines(agent, text="secret")[0] == [], "they are not")
+    expect("the right again", "soulmcp key allow ear soulmcp.see.private", "")
+    check("for good", lines(agent, text="secret")[0] == [], "they are not")
+
+    expect("nobody may read it", "soulmcp key deny ear chat.read", "")
+    says(ann, "say between", ben)
+    expect("somebody may", "soulmcp key allow ear chat.read", "")
+    says(ann, "say afterwards", ben)
+    check("only what came after", lines(agent)[0] == [("Ann", None, "afterwards")], lines(agent)[0])
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
 def killed(name):
     """The server is killed while a world is deleted or brought back. It is whole in one place then."""
     worlds = Worlds(name)
@@ -423,7 +695,7 @@ def killed(name):
             places = [worlds.place.is_dir(), len(worlds.kept())]
             seen.add((function, *places))
             server.check(f"{function}, killed at {part}: in one place", places in ([True, 0], [False, 1]), places)
-            server.run()
+            server.go_on()
             undos = agent.call("undo_list")[1]["undos"]
             if not worlds.place.is_dir():
                 call("takes it back", "undo_run", number=undos[0]["number"])
@@ -436,7 +708,8 @@ def killed(name):
     return server
 
 
-TRIALS = {"connection": test, "looks": looks, "paused": paused, "deletes": deletes, "killed": killed, "sets": sets}
+TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates, "deletes": deletes,
+          "killed": killed, "sets": sets, "players": players, "chat": chat}
 
 
 if __name__ == "__main__":
