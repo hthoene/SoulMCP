@@ -1,6 +1,6 @@
 //! How an agent sees its functions: all of them, or a few and a way to the others.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 use soulkit_api::tools::{Class, json as data};
@@ -24,6 +24,8 @@ pub const PREVIEW: &str = "preview";
 
 /// Up to so many functions there is nothing to search for.
 const FEW: usize = 30;
+/// Different words of a search that are looked at.
+const MOST_WORDS: usize = 40;
 /// Functions a search answers.
 const MOST_FOUND: usize = 8;
 /// Those of the short list, which are needed all the time.
@@ -40,30 +42,150 @@ const ALWAYS: [&str; 8] = [
 /// Programs that load the description of a function only when they need it.
 const LOADS_LATER: [&str; 1] = ["claude-code"];
 
-/// Words people and models use for the same thing.
-const SAME: [&[&str]; 14] = [
-    &["lag", "tps", "mspt", "tick", "slow", "performance"],
-    &["player", "players", "user", "online", "who"],
-    &["kick", "remove", "throw"],
-    &["ban", "block", "banish"],
-    &["world", "worlds", "dimension", "map"],
-    &["picture", "image", "map", "look", "see", "view"],
-    &["region", "claim", "protection", "protect"],
-    &["price", "cost", "worth"],
-    &["place", "position", "spot", "location", "where"],
-    &["owner", "owners", "owns", "whose", "belongs"],
-    &["set", "change", "edit", "modify"],
-    &["delete", "remove", "clear"],
-    &["message", "chat", "say", "tell"],
+/// Words people and models use for the same thing. Their forms count too: `ban` is also `banned`.
+const SAME: [&[&str]; 33] = [
     &[
-        "entity", "entities", "mob", "mobs", "animal", "animals", "crowded",
+        "lag",
+        "tps",
+        "mspt",
+        "tick",
+        "slow",
+        "performance",
+        "stutter",
+        "freeze",
     ],
+    &["player", "user", "online", "who"],
+    &["kick", "remove", "throw"],
+    &["ban", "banish", "grief", "griefer"],
+    &["unban", "pardon", "forgive", "ban"],
+    &["world", "dimension"],
+    &["picture", "image", "map", "look", "see", "view", "above"],
+    &["region", "claim", "protection", "protect"],
+    &["price", "cost", "worth", "dear", "cheap", "coin"],
+    &["place", "position", "spot", "location", "where"],
+    &["owner", "own", "whose", "belong"],
+    &["set", "change", "edit", "modify"],
+    &["set", "fill"],
+    &["setting", "config", "option", "configuration"],
+    &["delete", "remove", "clear", "rid", "kill", "destroy"],
+    &[
+        "message",
+        "chat",
+        "say",
+        "tell",
+        "talk",
+        "announce",
+        "broadcast",
+    ],
+    &["entity", "mob", "animal", "monster", "crowded"],
+    &["item", "drop", "dropped"],
+    &[
+        "log", "console", "error", "warning", "wrong", "crash", "broke", "fail",
+    ],
+    &["backup", "copy", "safety", "snapshot"],
+    &["schedule", "daily", "nightly", "every", "regularly", "cron"],
+    &["craft", "recipe"],
+    &["restart", "reboot"],
+    &["undo", "revert", "rollback"],
+    &["create", "make", "new", "add"],
+    &["weather", "rain", "thunder", "storm"],
+    &["job", "task", "running", "progress"],
+    &["flat", "even"],
+    &["whitelist", "invite", "join"],
+    &["memory", "ram", "heap"],
+    &["plugin", "mod", "extension"],
+    &["house", "building", "schematic", "structure"],
+    &["cancel", "abort", "stop"],
 ];
 
 /// Words that say nothing about what somebody wants.
-const EMPTY: [&str; 16] = [
-    "a", "an", "and", "at", "by", "for", "from", "in", "is", "of", "or", "the", "this", "to",
-    "which", "with",
+const EMPTY: [&str; 80] = [
+    "a",
+    "after",
+    "again",
+    "all",
+    "an",
+    "and",
+    "any",
+    "anything",
+    "are",
+    "as",
+    "at",
+    "be",
+    "before",
+    "by",
+    "can",
+    "come",
+    "did",
+    "do",
+    "does",
+    "everything",
+    "for",
+    "from",
+    "get",
+    "go",
+    "had",
+    "has",
+    "have",
+    "here",
+    "how",
+    "i",
+    "in",
+    "into",
+    "is",
+    "it",
+    "its",
+    "let",
+    "may",
+    "me",
+    "more",
+    "my",
+    "need",
+    "no",
+    "not",
+    "now",
+    "of",
+    "on",
+    "or",
+    "our",
+    "out",
+    "please",
+    "same",
+    "shall",
+    "should",
+    "show",
+    "so",
+    "some",
+    "somebody",
+    "something",
+    "than",
+    "that",
+    "the",
+    "their",
+    "them",
+    "there",
+    "they",
+    "this",
+    "to",
+    "up",
+    "want",
+    "was",
+    "we",
+    "what",
+    "which",
+    "why",
+    "will",
+    "with",
+    "without",
+    "would",
+    "you",
+    "your",
+];
+
+/// Words that say little beside others: players say, make a copy, look whether.
+const WEAK: [&str; 16] = [
+    "back", "be", "call", "give", "know", "look", "make", "new", "place", "put", "say", "see",
+    "tell", "think", "time", "use",
 ];
 
 /// Whether this name is one of the ways to other functions, so that no plugin can have it.
@@ -193,7 +315,40 @@ fn described(function: &Function, view: &View) -> Value {
     value
 }
 
-/// Whether two words are forms of one: region and regions, protects and protected.
+/// A word without its ending, such that its forms are the same: worlds, banned, protects.
+fn stem(word: &str) -> String {
+    const ENDINGS: [(&str, &str); 6] = [
+        ("ies", "y"),
+        ("ing", ""),
+        ("ed", ""),
+        ("es", ""),
+        ("s", ""),
+        ("e", ""),
+    ];
+    let cut = |(ending, instead): &(&str, &str)| {
+        let start = word.strip_suffix(ending)?;
+        let is_word = start.chars().count() > 2 && !(*ending == "s" && start.ends_with('s'));
+        is_word.then(|| format!("{start}{instead}"))
+    };
+    let mut stem = ENDINGS
+        .iter()
+        .find_map(cut)
+        .unwrap_or_else(|| word.to_owned());
+    let mut last = stem.chars().rev();
+    if let (Some(a), Some(b)) = (last.next(), last.next())
+        && a == b
+        && stem.chars().count() > 3
+        && !"aeiouls".contains(a)
+    {
+        stem.pop();
+    }
+    if stem.chars().count() > 3 && stem.ends_with('e') {
+        stem.pop();
+    }
+    stem
+}
+
+/// Whether two words are close: one begins with the other, or only their ends differ.
 fn is_akin(a: &str, b: &str) -> bool {
     let same = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count();
     let rest = |word: &str| word.chars().count() - same;
@@ -206,61 +361,106 @@ fn words(text: &str) -> impl Iterator<Item = String> {
     words.filter(|word| !word.is_empty()).map(str::to_lowercase)
 }
 
-/// How well a word fits a function: most in its name, least in its description.
-fn weight(word: &str, function: &Function) -> f64 {
-    let tool = &function.tool;
-    let fits = |known: String| {
-        if known == word {
-            1.0
-        } else if is_akin(&known, word) {
-            0.6
-        } else {
-            0.0
+/// Where the words of a function stand, each with its stem.
+struct Known<'a> {
+    function: &'a Function,
+    /// How much a word counts there: most in the name, least in the fields.
+    places: [(f64, Vec<(String, String)>); 5],
+}
+
+impl<'a> Known<'a> {
+    fn of(function: &'a Function) -> Self {
+        let tool = &function.tool;
+        let of = |text: &str| -> Vec<_> { words(text).map(|word| (stem(&word), word)).collect() };
+        let own = function.name.split_once('.').map_or("", |(_, own)| own);
+        let schema = data::from_data(tool.input.data().clone());
+        let mut fields = String::new();
+        for (name, field) in schema["properties"].as_object().into_iter().flatten() {
+            let about = field["description"].as_str().unwrap_or_default();
+            let words = field["enum"].as_array().into_iter().flatten();
+            let words: Vec<_> = words.filter_map(Value::as_str).collect();
+            fields = format!("{fields} {name} {about} {}", words.join(" "));
         }
-    };
-    let best = |text: &str| words(text).map(fits).fold(0.0, f64::max);
-    let title = tool.title.as_deref().unwrap_or_default();
-    let places = [
-        (6.0, best(&function.name)),
-        (4.0, best(title)),
-        (2.0, best(&tool.text)),
-    ];
-    places.iter().map(|(weight, fit)| weight * fit).sum()
+        let places = [
+            (3.0, of(own)),
+            (3.0, of(function.group())),
+            (4.0, of(tool.title.as_deref().unwrap_or_default())),
+            (3.0, of(&tool.text)),
+            (1.0, of(&fields)),
+        ];
+        Self { function, places }
+    }
+
+    /// How well a word fits.
+    fn weight(&self, word: &str) -> f64 {
+        let stem = stem(word);
+        let fits = |(known_stem, known): &(String, String)| {
+            if known == word {
+                1.0
+            } else if *known_stem == stem {
+                0.9
+            } else if is_akin(known, word) || stem.len() > 2 && known.contains(&stem) {
+                0.5
+            } else {
+                0.0
+            }
+        };
+        let best = |known: &[(String, String)]| known.iter().map(fits).fold(0.0, f64::max);
+        let places = self.places.iter();
+        places.map(|(weight, known)| weight * best(known)).sum()
+    }
 }
 
 /// Searches the functions of a key, the best ones first.
 pub fn search<'a>(view: &'a View, what: &str, group: Option<&str>) -> Vec<&'a Function> {
     let is_in = |function: &&Function| group.is_none_or(|group| function.group() == group);
-    let functions: Vec<_> = view.functions().filter(is_in).collect();
+    let functions: Vec<_> = view.functions().filter(is_in).map(Known::of).collect();
     let mut points: BTreeMap<usize, f64> = BTreeMap::new();
-    for typed in words(what).filter(|word| !EMPTY.contains(&word.as_str())) {
-        let same = SAME.iter().filter(|same| same.contains(&typed.as_str()));
-        let others = same
-            .flat_map(|same| same.iter())
-            .filter(|word| **word != typed);
-        let others: Vec<_> = others.map(|word| (0.4, (*word).to_owned())).collect();
-        let every = std::iter::once((1.0, typed.clone())).chain(others);
-        let every: Vec<_> = every.collect();
-        let fits = functions.iter().map(|function| {
-            let fits = every
+    // What is said twice counts once.
+    let says_something = |word: &String| {
+        let is_number = word.chars().all(|c| c.is_ascii_digit());
+        word.chars().count() > 1 && !is_number && !EMPTY.contains(&word.as_str())
+    };
+    let typed: BTreeSet<_> = words(what).filter(says_something).collect();
+    let is_weak = |word: &str| WEAK.iter().any(|weak| stem(weak) == stem(word));
+    let is_only_weak = typed.iter().all(|word| is_weak(word));
+    for typed in typed.iter().take(MOST_WORDS) {
+        let own = stem(typed);
+        let same = SAME
+            .iter()
+            .filter(|same| same.iter().any(|word| stem(word) == own));
+        let others: BTreeSet<_> = same.flat_map(|same| same.iter()).collect();
+        let others = others.into_iter().filter(|word| stem(word) != own);
+        let others = others.map(|word| (0.5, *word));
+        let every = std::iter::once((1.0, typed.as_str())).chain(others);
+        let mut best = vec![0.0_f64; functions.len()];
+        for (counts, word) in every {
+            let fits: Vec<_> = functions
                 .iter()
-                .map(|(counts, word)| counts * weight(word, function));
-            fits.fold(0.0, f64::max)
-        });
-        let fits: Vec<f64> = fits.collect();
-        // A word that fits everywhere says little.
-        let count = |all: usize| f64::from(u32::try_from(all).unwrap_or(u32::MAX));
-        let found = count(fits.iter().filter(|fit| **fit > 0.0).count());
-        let rare = (1.0 + count(functions.len()) / (1.0 + found)).ln();
-        for (at, fit) in fits.into_iter().enumerate().filter(|(_, fit)| *fit > 0.0) {
-            *points.entry(at).or_default() += fit * rare;
+                .map(|function| function.weight(word))
+                .collect();
+            // A word that fits everywhere says little.
+            let count = |all: usize| f64::from(u32::try_from(all).unwrap_or(u32::MAX));
+            let found = count(fits.iter().filter(|fit| **fit > 0.0).count());
+            let rare = (1.0 + count(functions.len()) / (1.0 + found)).ln();
+            for (best, fit) in best.iter_mut().zip(fits) {
+                *best = best.max(fit * rare * counts);
+            }
+        }
+        let counts = if is_weak(typed) && !is_only_weak {
+            0.3
+        } else {
+            1.0
+        };
+        for (at, best) in best.into_iter().enumerate().filter(|(_, best)| *best > 0.0) {
+            *points.entry(at).or_default() += best * counts;
         }
     }
     let mut found: Vec<_> = points.into_iter().collect();
     found.sort_by(|(_, a), (_, b)| b.total_cmp(a));
     let found = found.into_iter().take(MOST_FOUND);
     found
-        .filter_map(|(at, _)| functions.get(at).copied())
+        .filter_map(|(at, _)| functions.get(at).map(|known| known.function))
         .collect()
 }
 

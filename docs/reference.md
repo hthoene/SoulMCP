@@ -200,8 +200,8 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 |---|---|---|---|---|---|---|---|---|
 | `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
 | `me` | read | What your key may do here, and what a person has to agree to first. | yes | yes | yes | yes | yes | yes |
-| `players.list` | read | Who is in the game: world, position, mode, health and how fast their connection is. |  | yes | yes | yes | yes | yes |
-| `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. Farms and heaps of items that slow a server down show up here. |  | yes | yes | yes | yes | yes |
+| `players.list` | read | Who is online: world, position, mode, health and how fast their connection is. |  | yes | yes | yes | yes | yes |
+| `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. If players say that it lags or stutters, farms and heaps of items that slow the server down show up here. |  | yes | yes | yes | yes | yes |
 | `server.status` | read | How the server is doing: whether it keeps up, memory, processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
 | `undo.list` | read | What you have done here and can take back, the newest first. undo.run does it. |  |  | yes | yes | yes | yes |
 | `undo.run` | change | Takes back something you have done, such as a deleted world or a changed game rule, by its number. What others have changed since then in the same place is lost. |  |  | yes | yes | yes | yes |

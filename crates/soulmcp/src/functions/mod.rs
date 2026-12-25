@@ -3,6 +3,8 @@
 //!
 //! A new function is a file with an [`Own`], and its name in the group.
 
+#[cfg(test)]
+mod finding;
 #[cfg(feature = "invented")]
 mod invented;
 mod jobs;

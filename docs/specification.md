@@ -410,7 +410,7 @@ The four:
 
 | Function | Does |
 |---|---|
-| `find_functions(what, group?)` | searches name, title and description, also in simple synonyms and other forms of a word; returns up to 8 with full description and input fields |
+| `find_functions(what, group?)` | searches name, title, description and fields, also in simple synonyms and other forms of a word; returns up to 8 with full description and input fields |
 | `read_function(name, input)` | calls a function of the class **read** |
 | `change_function(name, input)` | calls one of the class **change** |
 | `danger_function(name, input)` | calls one of the class **danger** |
