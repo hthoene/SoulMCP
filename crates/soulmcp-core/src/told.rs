@@ -45,6 +45,9 @@ pub struct Question {
     /// What a yes counts for beside the input, such as who has to leave. If there is another one when
     /// it runs, a person is asked again.
     pub facts: Vec<String>,
+    /// The players it is done to, each by their id. A yes counts for them alone, and without one
+    /// they count for how many an agent may reach.
+    pub players: Vec<String>,
 }
 
 impl Question {
@@ -74,7 +77,9 @@ impl Question {
 
     /// Whether it is about something a yes to the other one does not count for.
     pub fn goes_beyond(&self, agreed: &Self) -> bool {
-        self.facts.iter().any(|fact| !agreed.facts.contains(fact))
+        let is_new =
+            |all: &[String], agreed: &[String]| all.iter().any(|one| !agreed.contains(one));
+        is_new(&self.facts, &agreed.facts) || is_new(&self.players, &agreed.players)
     }
 }
 

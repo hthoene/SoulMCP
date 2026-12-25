@@ -144,6 +144,35 @@ impl Call<'_> {
         }
     }
 
+    /// How many players the agent has reached without a question by now, with these, and within how
+    /// many minutes.
+    pub fn reaches(&self, players: &[String]) -> (usize, u32) {
+        let minutes = self.settings().confirm.players_minutes;
+        let time = Duration::from_secs(60 * u64::from(minutes));
+        (self.usage.reaches(players, time, Instant::now()), minutes)
+    }
+
+    /// Notes whom the call reaches, right before it does. Whom a person has agreed to does not
+    /// count.
+    pub fn reach(&self, question: &Question) -> Result<(), Stop> {
+        if self.is_confirmed || self.is_preview || question.players.is_empty() {
+            return Ok(());
+        }
+        let confirm = &self.settings().confirm;
+        let time = Duration::from_secs(60 * u64::from(confirm.players_minutes));
+        let players = &question.players;
+        if self
+            .usage
+            .reach(players, confirm.players, time, Instant::now())
+        {
+            return Ok(());
+        }
+        Err(Stop::refused(
+            "Nothing has happened: another call of yours reaches as many players as it may without \
+             a person. Call again.",
+        ))
+    }
+
     /// Whether a person calls it by a command, and no agent.
     pub fn is_by_person(&self) -> bool {
         self.id.is_empty()

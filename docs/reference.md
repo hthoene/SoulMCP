@@ -315,7 +315,8 @@ Questions to a person before an agent does something.
 | `default` | `"danger"` | What new keys ask for: "danger", "all" (changes too), "after-foreign-text" (changes too, for half an hour after the agent has read text of strangers). Only the console can switch the questions off, for a single key: /soulmcp key confirm. |
 | `wait-minutes` | `10` | Minutes until a question without an answer means no. |
 | `always-minutes` | `60` | Minutes for which "always" agrees to the same function for the same key. |
-| `players` | `5` | Players an agent may kick, ban or move at once without a question. 0 asks for each. |
+| `players` | `5` | Players an agent may kick, ban, let in, move or put on the whitelist without a question, in one call or in several within players-minutes. 0 asks for each. |
+| `players-minutes` | `10` | Minutes for which these players are counted. |
 
 ### `[limits]`
 
