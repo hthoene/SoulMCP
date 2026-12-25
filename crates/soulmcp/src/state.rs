@@ -71,6 +71,13 @@ impl Runner for State {
         }
     }
 
+    fn check(&self, call: Call<'_>) -> Result<Option<String>, Stop> {
+        match call.function.plugin {
+            Some(_) => Ok(None),
+            None => functions::check(&call),
+        }
+    }
+
     fn asked(&self, job: &Job) {
         self.tell_people(&question::asked(job));
     }

@@ -42,6 +42,17 @@ impl Runner for Echo {
         }
     }
 
+    fn check(&self, call: Call<'_>) -> Result<Option<String>, Stop> {
+        let Data::Fields(fields) = &call.input else {
+            return Ok(None);
+        };
+        match (call.function.name.as_str(), fields.get("number")) {
+            ("sample.destroys", Some(Data::Int(0))) => Err(Stop::refused("There is no 0.")),
+            ("sample.destroys", Some(Data::Int(9))) => Ok(Some("Destroy 9 of 10.".to_owned())),
+            _ => Ok(None),
+        }
+    }
+
     fn asked(&self, job: &Job) {
         self.asked.lock().unwrap().push(job.number);
     }
@@ -89,6 +100,10 @@ fn server(name: &str) -> Server {
         Tool::read("sample.reads", "It reads a number.").of::<Input, Input>(),
         Tool::change("sample.changes", "It changes a number.").of::<Input, Input>(),
         Tool::danger("sample.destroys", "It destroys a number.").of::<Input, Input>(),
+        Tool::danger("sample.previews", "It says what it would destroy.")
+            .title("Destroy")
+            .preview()
+            .of::<Input, Input>(),
         Tool::read("sample.asks", "It asks.").of::<Input, Input>(),
         Tool::read("sample.breaks", "It breaks.").of::<Input, Input>(),
         Tool::change("sample.unclear", "It is unclear.").of::<Input, Input>(),
@@ -384,6 +399,22 @@ fn a_person_agrees_to_exactly_what_was_asked() {
             .unwrap()
             .contains("may not do this any more")
     );
+}
+
+#[test]
+fn nobody_is_asked_about_what_cannot_work() {
+    let server = server("checks");
+    let destroy = |number| server.says("sample_destroys", &json!({ "number": number }));
+    assert_eq!(destroy(0), "There is no 0.");
+    assert_eq!(server.runner.asked.lock().unwrap().len(), 0);
+    assert!(destroy(9).contains("\"what\":\"Destroy 9 of 10.\""));
+    let preview = server.call("sample_previews", &json!({ "number": 7 }));
+    let what = &preview["result"]["structuredContent"]["what"];
+    assert_eq!(what, "Destroy: number 7");
+    // A key that never asks is not asked by the function either.
+    server.change(Change::Confirm(Confirm::Never));
+    let answer = server.call("sample_asks", &json!({ "number": 7 }));
+    assert_eq!(answer["result"]["isError"], false);
 }
 
 #[test]

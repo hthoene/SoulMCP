@@ -46,6 +46,10 @@ pub trait Runner: Send + Sync {
     /// Runs a function. The input fits its description.
     fn run(&self, call: Call<'_>) -> Result<Done, Stop>;
 
+    /// Looks whether a call can work before a person is asked about it, and says what exactly would
+    /// happen. `None` if the function cannot say; whoever has a preview is asked for that then.
+    fn check(&self, call: Call<'_>) -> Result<Option<String>, Stop>;
+
     /// Asks people about a job that waits for them.
     fn asked(&self, job: &Job);
 
@@ -75,7 +79,8 @@ pub struct Call<'a> {
     pub function: &'a Function,
     /// What it is given.
     pub input: Data,
-    /// Whether a person has agreed to exactly this call.
+    /// Whether nobody has to be asked any more: a person has agreed to exactly this call or to all
+    /// of this function for a while, or the key never asks.
     pub is_confirmed: bool,
     /// Whether the function shall only say what it would do. Only for one that can.
     pub is_preview: bool,
@@ -542,10 +547,71 @@ impl Gate {
             && usage.is_under_influence(time);
         let asks = is_influenced || doors::asks_always(view.key.confirm, &tool.class);
         if asks && !is_preview && !usage.is_agreed(&function.name, time) {
-            let title = tool.title.as_deref().unwrap_or(&function.name);
-            return self.ask(core, runner, function, run, title.to_owned());
+            return match self.would(core, runner, function, &run) {
+                Ok(text) => self.ask(core, runner, function, run, text),
+                Err(stop) => refused(match stop {
+                    Stop::Ask(why) | Stop::Refused(why) => why,
+                    Stop::Failed(why) | Stop::Unclear(why) => {
+                        format!("Nothing has happened: what would happen cannot be said. {why}")
+                    }
+                }),
+            };
         }
         self.run(core, runner, function, run)
+    }
+
+    /// What a function gets.
+    fn handed<'a>(
+        &'a self,
+        core: &'a Core,
+        function: &'a Function,
+        run: &Run<'a>,
+        is_preview: bool,
+    ) -> Call<'a> {
+        let is_agreed = || run.usage.is_agreed(&function.name, Instant::now());
+        Call {
+            view: run.view,
+            id: &run.visitor.id,
+            function,
+            input: run.input.clone(),
+            is_confirmed: run.agreed.is_some()
+                || run.view.key.confirm == Confirm::Never
+                || is_agreed(),
+            is_preview,
+            gate: self,
+            core,
+            usage: run.usage,
+            is_gone: run.is_gone,
+        }
+    }
+
+    /// What exactly a call would do, for the person who is asked; or why nobody needs to be asked,
+    /// since it cannot work.
+    fn would(
+        &self,
+        core: &Core,
+        runner: &dyn Runner,
+        function: &Function,
+        run: &Run<'_>,
+    ) -> Result<String, Stop> {
+        let tool = &function.tool;
+        let title = tool.title.as_deref().unwrap_or(&function.name);
+        let call = |is_preview| self.handed(core, function, run, is_preview);
+        let text = match safely(|| runner.check(call(false))) {
+            Ok(None) if tool.preview => {
+                if tool.foreign {
+                    run.usage.has_read_foreign(Instant::now());
+                }
+                let done = safely(|| runner.run(call(true)));
+                done.map(|done| Some(format!("{title}: {}", in_words(&done.data))))
+            }
+            checked => checked,
+        };
+        match text {
+            Ok(text) => Ok(text.unwrap_or_else(|| title.to_owned())),
+            Err(Stop::Ask(text)) => Ok(text),
+            Err(stop) => Err(stop),
+        }
     }
 
     /// Asks a person about a call, which is a job from then on.
@@ -608,23 +674,8 @@ impl Gate {
             ));
         }
         let start = Instant::now();
-        let call = Call {
-            view: run.view,
-            id: &run.visitor.id,
-            function,
-            input: run.input.clone(),
-            is_confirmed: run.agreed.is_some(),
-            is_preview: run.is_preview,
-            gate: self,
-            core,
-            usage: run.usage,
-            is_gone: run.is_gone,
-        };
-        let ran = catch_unwind(AssertUnwindSafe(|| runner.run(call)));
-        let ran = ran.unwrap_or_else(|_| {
-            let what = "The function is broken; the console of the server says more.";
-            Err(Stop::Failed(what.to_owned()))
-        });
+        let call = self.handed(core, function, &run, run.is_preview);
+        let ran = safely(|| runner.run(call));
         if function.tool.foreign {
             run.usage.has_read_foreign(Instant::now());
         }
@@ -750,6 +801,37 @@ impl Gate {
     }
 }
 
+/// Runs what a function does. If it breaks, that is its answer.
+fn safely<T>(run: impl FnOnce() -> Result<T, Stop>) -> Result<T, Stop> {
+    catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
+        let what = "The function is broken; the console of the server says more.";
+        Err(Stop::Failed(what.to_owned()))
+    })
+}
+
+/// Fields as people read them: `before 12.5, coins 14`. Of long ones the beginning.
+fn in_words(data: &Value) -> String {
+    /// Letters a person reads before they agree.
+    const MOST: usize = 300;
+    let word = |value: &Value| match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    let text = match data {
+        Value::Object(fields) => {
+            let known = fields.iter().filter(|(_, value)| !value.is_null());
+            let known =
+                known.map(|(name, value)| format!("{} {}", name.replace('-', " "), word(value)));
+            known.collect::<Vec<_>>().join(", ")
+        }
+        other => word(other),
+    };
+    if text.chars().count() <= MOST {
+        return text;
+    }
+    format!("{}…", text.chars().take(MOST).collect::<String>())
+}
+
 /// Whether a key counts now, or why not.
 fn counts(key: &Key) -> Result<(), &'static str> {
     if key.is_paused {
@@ -808,6 +890,8 @@ fn too_much(full: Full) -> String {
 pub struct Far {
     /// Its number.
     pub job: u64,
+    /// What it does, or what would happen after a yes.
+    pub what: String,
     /// In a few words.
     pub state: &'static str,
     /// What the function has answered.
@@ -847,6 +931,7 @@ impl Far {
         });
         Self {
             job: job.number,
+            what: job.asked.text.clone(),
             state,
             answer,
             why,
@@ -856,7 +941,7 @@ impl Far {
     }
 
     fn fields(self) -> Value {
-        let mut fields = json!({ "job": self.job, "state": self.state });
+        let mut fields = json!({ "job": self.job, "what": self.what, "state": self.state });
         let more = [
             ("answer", self.answer),
             ("why", self.why.map(Value::from)),

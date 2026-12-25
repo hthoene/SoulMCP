@@ -5,6 +5,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 ## Unreleased
 
 - Agents connect at `http://127.0.0.1:25590/mcp` as soon as a key exists, with MCP 2026-07-28 or the versions back to 2025-03-26. Whoever loses a right loses the function at once, without connecting anew.
+- Nobody is asked about a call that cannot work: it is refused at once. The question, and the answer the agent gets while it waits, say what exactly would happen.
 - What is dangerous waits for a person: `/soulmcp yes`, `no` and `details`, with buttons in the game. The agent is told how long the question stays open.
 - `/soulmcp stop` cuts off all agents, also after a restart, until `/soulmcp start`; so does a file named `STOP` in the folder of the plugin.
 - Every call is a line in `plugins/soulmcp/log/`.

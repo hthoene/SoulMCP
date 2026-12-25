@@ -199,7 +199,9 @@ enum Answer { Yes, Off, Key, Plugin, Missing(Node) }   // who said no, for /soul
 
 **Confirmation.** A waiting question holds the function, the *checked* input, its SHA-256, the text for people and a time limit. A yes starts exactly this input; nothing is parsed a second time. Before it starts, the rights are checked again. For the agent it is a job with the state `waiting for a person`, so every client can wait for it.
 
-The text for people is made by us from the input: a sentence of the function with its values, cleaned. The agent's own words ("because …") stand below it, marked as such.
+**Before a person is asked** the function looks whether the call can work (`Own::check`): what does not exist or cannot be done is refused at once, without a question. What it answers is the question, one sentence that says exactly what would happen: how large, who is there, kept until when. A function that has nothing to say there but a preview is asked for that, also one of another plugin; without either the question is its title. The agent reads the same sentence as `what` in its waiting answer. The check comes again right before the function runs, since minutes may have passed until the yes, so the body need not repeat it. It can also ask for a yes itself where the class does not, such as for a change of very much. A key that never asks, and a function a person has agreed to for a while, are not held up by that.
+
+The text for people is cleaned. The agent's own words ("because …") stand below it, marked as such.
 
 **Jobs.** `Jobs` holds at most 64: number, key, function, state, share done, result (up to 60 kB, one hour). Long work of our plugins runs there; SoulMCP keeps their order number and hears the end as an event (`<plugin>:done`, SoulKit 13). In S7 the same list gets MCP's Tasks as a second front.
 

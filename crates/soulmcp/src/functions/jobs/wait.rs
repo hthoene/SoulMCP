@@ -23,6 +23,8 @@ record! {
     pub struct Answer {
         /// Its number.
         job: u64,
+        /// What it does, or what happens after a yes.
+        what: String,
         /// `waiting for a person`, `running`, `done` or `not done`.
         state: String,
         /// What the function has answered.
@@ -56,6 +58,7 @@ impl Own for Wait {
             .ok_or_else(|| Stop::refused("You have no such job. Results are kept for an hour."))?;
         let answer = Answer {
             job: far.job,
+            what: far.what,
             state: far.state.to_owned(),
             result: far.answer.and_then(|answer| json::to_data(answer).ok()),
             why: far.why,
