@@ -8,8 +8,8 @@ use soulmcp_core::told::{Question, Stop};
 
 use super::super::tick::failed;
 
-/// Players in one call.
-const MOST: usize = 100;
+/// Players or addresses in one call.
+pub const MOST: usize = 100;
 /// Names in a sentence, which people read in the chat.
 const MOST_NAMES: usize = 10;
 

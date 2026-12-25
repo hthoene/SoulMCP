@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -12,6 +14,7 @@ use soulmcp_core::server_log::{self, Level, Wanted};
 use soulmcp_core::time;
 use soulmcp_core::told::Stop;
 
+use super::super::players::here;
 use super::super::tick::failed;
 use super::super::{Own, Reply};
 
@@ -53,7 +56,8 @@ record! {
 record! {
     /// An entry of the log.
     pub struct Line {
-        /// When it was written; of several the last time.
+        /// When it was written; of several the last time. For who came and went only the day, unless
+        /// your key sees private data.
         time: String,
         /// `info`, `warning`, `error`, or `debug` for what is below that.
         level: String,
@@ -76,6 +80,8 @@ record! {
         lines: Vec<Line>,
         /// Always true: the lines hold text of strangers.
         foreign: bool,
+        /// How many more lines tell who came and went. Look for a name with `text`.
+        more_who_came: u32 = 0,
         /// If there may be more: what to give as `before` for them.
         next: Option<u64>,
         /// When this log begins. What was before is in packed files next to it, which this
@@ -87,6 +93,9 @@ record! {
 }
 
 pub struct Read;
+
+/// Whoever may not call this reads no chat here either.
+const CHAT: &str = "chat.read";
 
 fn level(bad: &Bad) -> Level {
     match bad {
@@ -145,14 +154,17 @@ impl Own for Read {
 
     fn tool() -> Tool {
         let text = "What the server and its plugins have written into the log today, the newest \
-            first: errors, warnings, who came and went, commands. For what is wrong ask for the \
-            level warning. The same line many times is told once with its number. Passwords are \
-            hidden, and addresses of players too unless your key may see them.";
+            first: errors, warnings, commands. For what is wrong ask for the level warning. The \
+            same line many times is told once with its number. Passwords are hidden, and so are \
+            addresses and what may be private unless your key sees that. Who came and went stands at \
+            the end of the first page then, without since and until. The chat is in it only if your \
+            key may read it.";
         Tool::read("log.read", text).title("Read the log").foreign()
     }
 
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
         let now = now();
+        let (settings, sees_private) = (call.settings(), call.view.rights.sees_private());
         let wanted = Wanted {
             level: level(&input.level),
             since: at(input.since.as_deref(), now)?,
@@ -161,27 +173,42 @@ impl Own for Read {
             text: input.text.as_deref(),
             limit: input.limit.clamp(1, 200) as usize,
             // Quotes and breaks of lines take more in the answer than in the text.
-            bytes: call.settings().answers.size_kb * 700,
+            bytes: settings.answers.size_kb * 700,
             before: input.before,
+            sees_chat: call.view.function(CHAT).is_some(),
+            sees_comings: sees_private,
         };
-        let mut hide = Hide::new(call.view.rights.sees_private());
+        let private = &settings.private;
+        let mut hide = Hide::new(sees_private);
+        hide = hide.with_commands(&private.shown_commands, &private.login_commands);
+        let known = RefCell::new(HashMap::new());
+        let is_player = |name: &str| {
+            let mut known = known.borrow_mut();
+            let ask = || here(name).is_some();
+            *known.entry(name.to_owned()).or_insert_with(ask)
+        };
         let (file, length, written) = open()?;
-        let found = server_log::read(file, length, written, &wanted, &mut hide);
+        let found = server_log::read(file, length, written, &wanted, &mut hide, &is_player);
         let found = found.map_err(|error| Stop::Failed(format!("The log cannot be read: {error}")));
         let found = found?.ok_or_else(|| {
             Stop::refused("The server has begun a new log since then. Call again without before.")
         })?;
         let lines = found.entries.into_iter().map(|entry| Line {
-            time: time::text(entry.at),
+            time: if entry.is_day {
+                time::day(entry.at)
+            } else {
+                time::text(entry.at)
+            },
             level: word(entry.level).to_owned(),
             plugin: entry.plugin,
             text: entry.text,
             times: entry.times,
-            first: (entry.times > 1).then(|| time::text(entry.first)),
+            first: (entry.times > 1 && !entry.is_day).then(|| time::text(entry.first)),
         });
         let answer = Answer {
             lines: lines.collect(),
             foreign: true,
+            more_who_came: found.more_comings,
             next: found.next,
             begins: found.begins.map(time::text),
             plugins: if input.plugin.is_some() {

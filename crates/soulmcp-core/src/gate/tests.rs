@@ -77,6 +77,9 @@ impl Runner for Echo {
                     return Err(Stop::refused("No such number."));
                 }
                 let number = kept.has_happened();
+                if call.input == data!({ "number": 14 }) {
+                    return Ok(json!({ "text": "x".repeat(30_000) }).into());
+                }
                 Ok(json!({ "number": number }).into())
             }
             _ => Ok(Done {
@@ -574,7 +577,7 @@ fn a_right_that_was_lost_before_the_yes_is_missed() {
     let server = server("lost");
     let tool = Tool::danger("sample.secret", "Private.").private();
     server.core.offer(vec![Source {
-        tools: vec![tool.of::<Input, Input>()],
+        tools: vec![tool.of::<Input, Input>().into()],
         ..Source::default()
     }]);
     let right = |text: &str| server.change(Change::Right(Entry::parse(text).unwrap()));
@@ -583,6 +586,26 @@ fn a_right_that_was_lost_before_the_yes_is_missed() {
     right("-soulmcp.see.private");
     let end = server.yes(1);
     assert!(end.answer.is_none() && end.why.unwrap().contains("may not do this any more"));
+}
+
+#[test]
+fn the_number_for_the_undo_gets_through_in_any_case() {
+    let server = server("gate-long-answer");
+    let told = server.says("sample_changes", &json!({ "number": 14 }));
+    assert!(told.contains("has 31 kB"), "{told}");
+    assert!(
+        told.ends_with("undo.run takes it back with the number 1."),
+        "{told}"
+    );
+}
+
+#[test]
+fn an_unknown_name_writes_no_line_of_its_own() {
+    let server = server("gate-unknown-name");
+    let name = "zz\n[soulmcp] §ano \u{202e}error";
+    server.call(name, &json!({}));
+    let last = server.gate.journal.last(None, 1);
+    assert_eq!(last[0]["function"], "zz[soulmcp] ano error");
 }
 
 #[test]

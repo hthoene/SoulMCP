@@ -15,6 +15,7 @@ use soulkit_server::texts::Texts;
 use soulmcp_core::Core;
 use soulmcp_core::core::random;
 use soulmcp_core::gate::{Call, Gate, Runner, now};
+use soulmcp_core::hide::plain;
 use soulmcp_core::jobs::Job;
 use soulmcp_core::key::{Hash, hash, hex, whole};
 use soulmcp_core::keys::write_private;
@@ -87,7 +88,7 @@ impl Runner for State {
     }
 
     fn log(&self, line: &str) {
-        info!("{line}");
+        info!("{}", plain(line));
     }
 }
 

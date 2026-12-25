@@ -56,6 +56,13 @@ struct Plan {
 
 /// Addresses as the server writes them.
 pub fn addresses(texts: &[String]) -> Result<Vec<String>, Stop> {
+    if texts.len() > who::MOST {
+        return Err(Stop::Refused(format!(
+            "These are {} addresses, and {} are the most for one call.",
+            texts.len(),
+            who::MOST
+        )));
+    }
     let mut found = Vec::new();
     for text in texts {
         let address = text.trim().parse::<IpAddr>();
@@ -197,5 +204,22 @@ impl Own for BanThem {
             answer.undo = Some(undo);
             answer.into()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_have_a_maximum_like_players() {
+        let many = |count: u32| -> Vec<_> {
+            let all = (0..count).map(std::net::Ipv4Addr::from);
+            all.map(|address| address.to_string()).collect()
+        };
+        assert_eq!(addresses(&many(100)).unwrap().len(), 100);
+        assert!(addresses(&many(101)).unwrap_err().why().contains("100"));
+        let twice = ["198.51.100.7".to_owned(), "::ffff:198.51.100.7".to_owned()];
+        assert_eq!(addresses(&twice).unwrap(), ["198.51.100.7"]);
     }
 }

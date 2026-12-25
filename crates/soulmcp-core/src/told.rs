@@ -172,6 +172,18 @@ impl Told {
         }
     }
 
+    /// The same with a text of at most so many bytes, which says how much is missing.
+    #[must_use]
+    pub fn within(mut self, most: usize) -> Self {
+        if self.text.len() > most {
+            let end = self.text.floor_char_boundary(most);
+            let more = self.text.split_off(end).chars().count();
+            let more = format!("… ({more} more letters)");
+            self.text.push_str(&more);
+        }
+        self
+    }
+
     /// What a function has answered, unless it is longer than an agent should read. That is said
     /// with its beginning, never cut in silence.
     pub fn done(done: Done, most: usize) -> Self {

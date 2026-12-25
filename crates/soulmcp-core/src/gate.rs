@@ -20,6 +20,7 @@ use soulkit_api::tools::{Class, json as data};
 use crate::core::Core;
 use crate::doors::{self, DOORS, FIND, PREVIEW};
 use crate::guard::Guard;
+use crate::hide::plain;
 use crate::jobs::{Asked, Job, Jobs};
 use crate::journal::{Journal, Line, What, shown};
 use crate::key::{Confirm, Key, hash, split};
@@ -98,6 +99,8 @@ pub struct Call<'a> {
     agreed: Option<&'a Question>,
     /// Whether the function shall only say what it would do. Only for one that can.
     pub is_preview: bool,
+    /// Whether the input is ours, such as old values that are put back, and not from an agent.
+    pub is_ours: bool,
     /// Where all of it comes together.
     pub gate: &'a Gate,
     core: &'a Core,
@@ -199,6 +202,7 @@ impl Call<'_> {
         Call {
             function,
             input,
+            is_ours: true,
             ..*self
         }
     }
@@ -614,7 +618,8 @@ impl Gate {
         visitor: &Visitor,
         name: &str,
     ) -> String {
-        let name: String = name.chars().take(80).collect();
+        // People read it in lines of ours.
+        let name: String = plain(name).chars().take(80).collect();
         let why = Some("unknown or not allowed");
         let line = line(What::Refused, view, visitor, &name);
         let _ = self.write(core, runner, &Line { why, ..line });
@@ -737,6 +742,7 @@ impl Gate {
             is_confirmed: run.person.is_some() || is_agreed,
             agreed: job.map(|job| &job.asked.question),
             is_preview,
+            is_ours: false,
             gate: self,
             core,
             runner,
@@ -934,9 +940,16 @@ impl Gate {
         if function.tool.foreign {
             run.usage.has_read_foreign(Instant::now());
         }
+        let most = settings.answers.size_kb * 1000;
+        // The answer of a job comes inside that of jobs.wait.
+        let most = most - run.job.map_or(0, |_| most / 10);
         let (what, why, told) = match ran {
             Ok(done) => {
-                let told = Told::done(done, settings.answers.size_kb * 1000);
+                let mut told = Told::done(done, most);
+                if let (true, Some(undo)) = (told.is_error, undo.get()) {
+                    let more = format!("\nundo.run takes it back with the number {undo}.");
+                    told.text.push_str(&more);
+                }
                 (What::Done, None, told)
             }
             Err(Stop::Ask(question)) => match run.job.filter(|_| run.person.is_some()) {
@@ -974,7 +987,12 @@ impl Gate {
             ..line(what)
         };
         let _ = self.write(core, runner, &line);
-        told
+        // An answer has said by itself that it is too long.
+        if what == What::Done {
+            told
+        } else {
+            told.within(most)
+        }
     }
 
     /// Notes that a person has said no.

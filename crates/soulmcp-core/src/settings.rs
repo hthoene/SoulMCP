@@ -170,6 +170,9 @@ settings! {
         questions: u32 = 5 => Whole(0, 64),
         /// Milliseconds of a tick that all agents together may take on average for looking at worlds.
         tick_ms: u32 = 2 => Whole(0, 50),
+        /// Minutes between two backups an agent makes. The server keeps only some of them
+        /// (backup.keep in soulshale.toml), and a new one pushes the oldest out.
+        backup_minutes: u32 = 10 => Whole(0, 1440),
         /// Wrong keys from an address within a minute until it is shut out for 10 minutes. A right
         /// key opens all the same. Addresses of this machine are only slowed down.
         wrong_keys: u32 = 10 => Whole(1, 1000),
@@ -216,6 +219,13 @@ settings! {
         /// Lines of the chat that are kept for chat.read, in memory only, and only while there is a
         /// key that may read them. 0 keeps none.
         chat_lines: usize = 2000 => Whole(0, 2000),
+        /// Commands of your plugins whose words log.read may show to every agent: ["home", "warp"].
+        /// The harmless commands of the game are known. Of all others only the name is shown, since
+        /// what follows can be a message to somebody; soulmcp.see.private shows that, too.
+        shown_commands: Vec<String> = Vec::new() => List(Text, 1000),
+        /// Commands of your plugins whose words are passwords, which log.read never shows:
+        /// ["unlock"]. Those of the usual plugins are known, such as /login and /register.
+        login_commands: Vec<String> = Vec::new() => List(Text, 1000),
     }
 }
 

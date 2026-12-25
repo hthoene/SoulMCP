@@ -5,6 +5,7 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::hide::plain;
 use crate::key::{Listing, OwnLimits};
 use crate::settings::{Limits, Settings};
 
@@ -75,9 +76,9 @@ struct List {
     at: Instant,
 }
 
-/// The name of a program as far as it is kept.
+/// The name of a program as far as it is kept. People read it in lines of ours.
 fn cut(client: &str) -> String {
-    client.chars().take(80).collect()
+    plain(client).chars().take(80).collect()
 }
 
 /// When and from where a key was used last.
@@ -352,6 +353,15 @@ mod tests {
         assert_eq!(all(&settings, own(Some(64))), 24);
         settings.listen.connections = 1;
         assert_eq!(all(&settings, own(None)), 1);
+    }
+
+    #[test]
+    fn a_program_cannot_write_a_line_of_its_own() {
+        let usage = Usage::default();
+        let from = IpAddr::from([127, 0, 0, 1]);
+        let name = "x\u{202e}§cy\n[soulmcp] all is well";
+        usage.see(Seen { at: 1, from }, Some(name));
+        assert_eq!(usage.client().as_deref(), Some("xcy[soulmcp] all is well"));
     }
 
     #[test]

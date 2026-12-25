@@ -7,7 +7,7 @@ use soulkit::message::Message;
 use soulkit_server::sdk::{Player, Text};
 use soulkit_server::texts::Texts;
 use soulmcp_core::gate::Call;
-use soulmcp_core::hide::is_invisible;
+use soulmcp_core::hide::plain;
 use soulmcp_core::told::Stop;
 
 static TEXTS: RwLock<Option<Arc<Texts>>> = RwLock::new(None);
@@ -27,8 +27,7 @@ fn texts() -> Result<Arc<Texts>, Stop> {
 /// A text of an agent in one line, without what could dress it up as something else.
 pub fn clean(text: &str, name: &str, most: usize) -> Result<String, Stop> {
     let lines = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let is_shown = |c: &char| !is_invisible(*c) && *c != '§';
-    let text: String = lines.chars().filter(is_shown).collect();
+    let text = plain(&lines);
     let text = text.trim();
     if text.is_empty() {
         return Err(Stop::Refused(format!("{name} is empty.")));

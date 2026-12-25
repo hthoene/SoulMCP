@@ -212,6 +212,13 @@ impl Room {
     }
 }
 
+/// Whether a message that so many of all players get is public: all of them, or all but the few who
+/// ignore somebody. The channel of a group reaches less, and in doubt a message is private.
+pub fn is_public(reading: usize, all: usize) -> bool {
+    let left_out = all.saturating_sub(reading);
+    left_out == 0 || reading > 1 && left_out <= (all / 10).max(1)
+}
+
 /// A command with which players say something.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Typed<'a> {
@@ -362,6 +369,16 @@ mod tests {
         assert_eq!(search("COME", "00000000000000000000000000000007"), 1);
         assert_eq!(search("198", "steve"), 0);
         assert_eq!(search("come", "Alex"), 0);
+    }
+
+    #[test]
+    fn a_channel_is_not_public() {
+        for (reading, all) in [(0, 0), (1, 1), (4, 4), (3, 4), (18, 20), (90, 100)] {
+            assert!(is_public(reading, all), "{reading} of {all}");
+        }
+        for (reading, all) in [(1, 2), (2, 4), (10, 20), (17, 20), (89, 100)] {
+            assert!(!is_public(reading, all), "{reading} of {all}");
+        }
     }
 
     #[test]

@@ -15,11 +15,12 @@
 //! | [`jobs`], [`journal`], [`told`] | questions to people, the log, what an agent is told |
 //! | [`undo`] | what can be taken back |
 //! | [`chat`], [`players`] | the chat as agents may read it, bans and statistics |
-//! | [`worlds`] | the folders of worlds on the disk |
+//! | [`worlds`], [`backups`] | the folders of worlds on the disk, and their backups |
 //! | [`settings`] | the settings of the plugin |
 
 #![forbid(unsafe_code)]
 
+pub mod backups;
 pub mod chat;
 pub mod core;
 pub mod doors;

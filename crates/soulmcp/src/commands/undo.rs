@@ -8,9 +8,10 @@ use soulkit::message::{Click, Message, Tone};
 use soulkit_server::sdk::calls::Data;
 use soulkit_server::sdk::data;
 use soulmcp_core::gate::now;
+use soulmcp_core::hide::plain;
 
 use super::SOULMCP;
-use super::question::{person, plain};
+use super::question::person;
 use crate::connection::beside;
 use crate::{Command, SoulMcp};
 

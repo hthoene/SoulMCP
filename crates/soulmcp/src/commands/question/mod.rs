@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use soulkit::command::{Call, Caller, Failure, Fault, Kind, Offers, Sender};
 use soulkit::message::{Click, Message, Tone};
-use soulmcp_core::hide::is_invisible;
+use soulmcp_core::hide::plain;
 use soulmcp_core::jobs::Job;
 use soulmcp_core::node::FUNCTION;
 
@@ -81,12 +81,6 @@ pub fn asked(job: &Job) -> Vec<Message> {
     lines
 }
 
-/// Without what could dress up a line: no control characters, no invisible ones.
-pub fn plain(text: &str) -> String {
-    let is_shown = |c: &char| !is_invisible(*c) && *c != '§';
-    text.chars().filter(is_shown).collect()
-}
-
 /// Who answers, for the log and the agent.
 pub fn person(call: &Call<'_, SoulMcp>) -> String {
     match call.sender() {
@@ -110,14 +104,4 @@ fn take(call: &Call<'_, SoulMcp>, job: &Job, agrees: bool) -> Result<Arc<State>,
     let gone = || Message::new("question.unknown").arg(job.number);
     taken.ok_or_else(gone)?;
     Ok(Arc::clone(state))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_agent_cannot_dress_up_its_wish() {
-        assert_eq!(plain("a\nb\u{202e}c§4d\u{200b}é"), "abc4dé");
-    }
 }
