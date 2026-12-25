@@ -424,10 +424,10 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 
 | | Missing | Needed for | Weight | Answer |
 |---|---|---|---|---|
-| **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest** | agreed (R98) |
-| **(b)** | live console lines in batches | waiting for warnings and errors | middle | agreed (R99) |
+| **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest** | agreed |
+| **(b)** | live console lines in batches | waiting for warnings and errors | middle | agreed |
 | **G3** | list of all plugins with state and error (`plugins()` names only running native ones, without their kind); on, off, load as calls | `plugins.list` with the state of plugins in Java and WebAssembly and the reason of a failure, which it takes from the log until then; `plugins.switch`; `plugins.install` without a restart | middle | yes, large, not scheduled: on, off, on at the next start, each with a reason; loading only for Java plugins |
-| **G4** | named backup, list, restore as calls | the same | low once (a) is there | yes, as a part of a larger plan for backups (R95); named ones are never rotated away |
+| **G4** | named backup, list, restore as calls | the same | low once (a) is there | yes, as a part of a larger plan for backups; named ones are never rotated away |
 | **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle | yes, large, not scheduled; `lag` first, one measurement at a time |
 | **G6** | settings: catalogue, set, secret or not, needs a restart; the same for the schedule | the same | middle | yes, large, not scheduled; a secret is named without its value, several settings change in one call |
 | **G7** | encrypted HTTP for plugins on the game's port | rented servers with one port | middle | yes, later and small: the owner gives certificate and key as files, without them it is off. Not through Soulshale's tunnel |
