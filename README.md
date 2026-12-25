@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/state-in%20development-e2ac3f" alt="State: in development"></a>
+  <a href="https://github.com/hthoene/SoulMCP/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulMCP?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
   <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.39%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.39 or newer"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
@@ -32,7 +32,7 @@
 </p>
 
 > [!WARNING]
-> **SoulMCP is being built, and there is no release yet.** What is on `main` works, but has been tried only on test servers, and an agent can change and delete worlds with it. Do not use it on a server that matters to you.
+> **SoulMCP is new and only for test servers.** It has been tried only there, and an agent can change and delete worlds with it. Do not use it on a server that matters to you. If something does not work as you expect, please [open an issue](https://github.com/hthoene/SoulMCP/issues).
 
 > **Built with AI.** SoulMCP is developed with AI. A person decides what is built and what is released, and every change has to pass the automatic checks first.
 
@@ -58,7 +58,7 @@ SoulMCP » The agent helper waits for you:
 
 You need a test server with [Soulshale 0.1.0-beta.39](https://github.com/hthoene/soulshale/releases) or newer, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
 
-**1. Install the plugin.** There is no download yet, so build it: `scripts/package.sh` makes `dist/soulmcp.soul`. That needs [Rust](https://rustup.rs), git, bash and Python 3.11 or newer. Copy the file into `plugins/` and restart the server.
+**1. Install the plugin.** Download `soulmcp.soul` from the [releases](https://github.com/hthoene/SoulMCP/releases), copy it into `plugins/` and restart the server. The one file is for Linux and macOS (x86_64 and ARM64) and for Windows (x86_64). The builds for Windows and macOS have hardly been tried yet.
 
 **2. Choose what your agent may do,** and type one line on the console of the server. `helper` is the name of the agent, choose any.
 
@@ -146,7 +146,7 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 | [Specification](docs/specification.md) | How everything behaves, and what is planned |
 | [Architecture](docs/architecture.md) | How it is built, and in which order |
 | [Offering functions to agents](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md) | For authors of plugins, in any language; [an example](examples/shop) |
-| [Changelog](CHANGELOG.md) | What has been built |
+| [Changelog](CHANGELOG.md) | What each version brings |
 
 ## More for your server
 
@@ -168,6 +168,7 @@ All of them work alone and know each other. More plugins: [soulshale.org/plugins
 ```sh
 scripts/quick-check.sh        # what a change can affect, before every push
 scripts/check.sh              # everything
+scripts/package.sh            # builds dist/soulmcp.soul for this machine
 scripts/server.py run         # a server with SoulMCP
 scripts/agents.py             # tries it on a real server as an agent does
 scripts/extensions.py         # with examples/shop, native, as WASM and in Java (JAVA_HOME: a JDK 25)

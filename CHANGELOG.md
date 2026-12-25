@@ -2,7 +2,16 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## Unreleased
+## 0.1.0
+
+The first version, for Soulshale 0.1.0-beta.39 or newer: AI agents such as Claude Code and Codex look after a server, within the limits its owner sets. [Installation and first steps](README.md), [guide](docs/guide.md), [reference](docs/reference.md).
+
+- **For test servers.** An agent can change and delete worlds. Try it on a server that does not matter to you, or on a copy.
+- **Native only.** WASM plugins cannot listen on a port, so there is no `soulmcp.wasm`.
+- **Mostly tried on Linux.** The package holds builds for Windows and macOS, too, but those have hardly been tried yet. [Tell us](https://github.com/hthoene/SoulMCP/issues) how it went.
+- **Not there yet:** running any command, and switching plugins on, off or to a new version without a restart. Both wait for Soulshale.
+
+### What is in it
 
 - Agents connect at `http://127.0.0.1:25590/mcp` as soon as a key exists, with MCP 2026-07-28 or the versions back to 2025-03-26. Whoever loses a right loses the function at once, without connecting anew.
 - One address, one key or a wrong key beside the right one cannot cut off the others: each has a share of the connections, a right key opens even where wrong ones were tried, and requests that call nothing have a limit (`limits.requests-a-minute`). Whoever shows no key gives way to a new connection (`listen.strangers`). A proxy on the same machine that SoulMCP does not know is refused, with a message that says what to enter in `trusted-proxies`.
