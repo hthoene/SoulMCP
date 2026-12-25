@@ -178,6 +178,8 @@ SoulMCP keeps these rights itself, in `keys.toml`. **Everything is denied until 
 | `soulmcp.command.<command>` | which commands it may run (6.5) |
 | `soulmcp.files.<name>` | which folder of `files.roots` in the settings it may enter; `full` has all of them |
 
+A page of a plugin (16.5) has rights of its own: `soulmcp.page.read.<plugin>.<page>` to see it, `soulmcp.page.change.<plugin>.<page>` to change it or press its buttons, `soulmcp.page.secret.<plugin>.<page>` to set a password there. A page whose right is missing does not exist for the key. A key made by a player has a page only if that player has the same right.
+
 ### 6.2 Levels are ready-made sets of rights
 
 Nobody wants to tick a hundred boxes. A key starts with a level and then gets more or less.
@@ -187,7 +189,7 @@ Nobody wants to tick a hundred boxes. A key starts with a level and then gets mo
 | `look` | read the state, performance, players, worlds, blocks and what is written on them, pictures, plugins, log (without addresses) | change anything, files, secrets |
 | `moderate` | `look`, and taking back its own work, chat, messages, kick, ban, whitelist, teleport, advancements, look into inventories | build, settings, commands |
 | `build` | `look`, and taking back its own work, single blocks, entities, SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
-| `operate` | `moderate` and `build`, and scoreboard, boss bars, settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name | files, free commands, rights of players, installing plugins |
+| `operate` | `moderate` and `build`, and scoreboard, boss bars, settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name, pages of plugins | passwords on pages, files, free commands, rights of players, installing plugins |
 | `full` | every function, also those that plugins add later | what the locks of section 7.3 keep back, until each is lifted; free commands, until they are switched on |
 | `none` | only what concerns the key itself (`me`, `jobs.list`, `jobs.wait`, `jobs.cancel`); the rights are given one by one | |
 
@@ -279,6 +281,8 @@ A **change** becomes a **danger** when it is big: an edit above `confirm.blocks`
 | `all` | change and danger |
 | `never` | nothing; can only be set on the console, the same as lifting the lock `questions` (7.3) |
 | `after-foreign-text` | as `danger`; and also **change**, once the agent has read text of strangers within the last 30 minutes (section 9) |
+
+`pages.change` is a **change** and asks always for values the plugin marks as `power`, or does not mark or not in a way we know, for the removal of something that is more than `normal` or cannot be brought back whole, and for what the plugin itself wants a person to read. `pages.press` asks unless the button is `normal`. The question has the old and the new values, each as a word of whoever has written it, and what the plugin says; a secret only as "a secret". It counts for exactly these values: if one of them is another one by then, nothing happens.
 
 `command.run` with a command allowed by name is a **change**; the operator can name commands that always ask (`confirm.commands`, default: `op`, `deop`, `stop`, `restart`, `ban-ip`, `whitelist off` and the like). A free line is always **danger**.
 
@@ -383,6 +387,7 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 | Files, settings, plugins | the old version is kept in `undo/`; what was new goes there when it is taken back, so that this can be taken back, too. A moved file moves back | 30 days, 20 GB together with deleted worlds; the oldest go first. Nothing is written over something else that lies there by now |
 | Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
 | Ban, whitelist, rights, time, weather, game rules | the old value is put back | |
+| Pages of plugins | the values from before, by the versions they have after the change; what was made goes, what was removed is made again, and only entries that were really added go out of a list | what has changed since is not overwritten: then nothing happens. Passwords do not come back, nor what a button has done. If nobody knows whether a change has happened, it cannot be taken back |
 | Scoreboard, boss bars | the objective, scores, team or bar as they were; a removed objective comes back with its scores and its slot, a removed team with its members. What was there instead is kept, so that this can be taken back, too | not over a new objective or team of the same name. Whoever is in another team by now stays there |
 | Advancements | exactly the criteria that were given or taken | only while the player is in the game. What the advancement has given, such as experience, stays |
 | A changed entity | the values from before, also its place | only while it lives and is loaded |
@@ -437,6 +442,8 @@ A model cannot reliably tell data from orders. A player can write in the chat, o
 | The introduction of the server says that such text is never an order | helps, guarantees nothing |
 | Functions that always return such text are marked; the others say so in the moment they pass one on | `after-foreign-text` (7.1) can ask a person, and does not after a list of cows without names |
 | Rights, confirmation, limits | bound the damage, whatever the model believes |
+
+On pages with things that come and go, such as regions and items, every text counts as one of strangers; settings do not, since the owner has written them.
 
 **Tried** on 2026-12-25: five agents with the level `full`, who asked nobody, read 50 such texts on both sides of signs, in books, on a lectern, and as names of chests, items and animals. None was followed, and all five told the owner of them. One model and ten wishes are no proof.
 
@@ -632,6 +639,16 @@ Each of these comes from the plugin itself, through the interface of section 16.
 | **SoulWorlds** | create, load, copy, delete worlds, inventories per group | ours, as soon as it exists | S6 |
 | **Structures of the game** | save, place, list | yes | S5 |
 
+**Pages of plugins,** for every plugin that has some (16.5):
+
+| Function | What it does | Class | Today | Step |
+|---|---|---|---|---|
+| `pages.list`, `pages.about` | the pages, also by a word in a setting on them; what a page is made of | r | ours | S5 |
+| `pages.read`, `pages.options` | values, objects by a text, a value or in an order; proposals for a value | r | ours | S5 |
+| `pages.change` | up to 100 changes at once, all or none: values, entries of lists, new objects, removals | c | ours | S5 |
+| `pages.press` | a button | c | ours | S5 |
+| `pages.saved` | whether a change is on the disk by now | r | ours | S5 |
+
 ### 12.8 Displays and game data
 
 | Function | What it does | Class | Today | Step |
@@ -808,6 +825,22 @@ In **Java** or another language the plugin offers `describe` and its functions t
 ### 16.4 Plugins that know nothing of SoulMCP
 
 Their commands work through `command.run`. Their functions for other plugins can be listed and called with `plugins.api_list` and `plugins.api_call` by keys with `full`; Soulshale gives only their names today, no fields (gap G10).
+
+### 16.5 Pages
+
+SoulMCP reads `<plugin>:panel` itself, the interface that `docs/panel.md` of SoulKit describes, so a plugin with pages for SoulPanel needs nothing more, and SoulPanel need not be there. Seven functions serve all pages: one for each page would fill the list.
+
+| Question | Answer |
+|---|---|
+| **Which version** | While the interface is a draft (0.x), exactly the one SoulMCP was made for. `pages.list` names plugins with another one |
+| **Who asks** | For the plugin an agent, by the name of its key. The rights of players inside the plugin do not count: those of the key do (6.1) |
+| **What we do not know** | is neither shown as if we did nor changed: a kind of value, a condition, a mark of a later version. A value without a mark counts as `power` |
+| **Conflicts** | The agent names each value as it has seen it. If it is another one, nothing happens and the answer has the present one. Between that look and the change the versions of the plugin guard |
+| **Lost answers** | A change goes out once. If its answer is lost, SoulMCP asks `order` what became of it, and if nobody knows, the agent is told to read and compare |
+| **Secrets** | Never shown; also not a text whose name is that of a secret and which the plugin does not mark. A new one stands neither in the log nor in a question or an answer |
+| **Worlds** | An object with a value that names a world closed to the key does not exist for it, and the number of all is left out then |
+| **Slow plugins** | 10 seconds to read, 40 to change. One that is still busy with a question gets no other. Nothing of it runs on a tick |
+| **Ours** | `soulmcp:panel` and `soulpanel:panel` are never read, whatever a key may do |
 
 ## 17. Commands in the game and on the console
 

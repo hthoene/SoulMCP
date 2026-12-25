@@ -21,6 +21,7 @@ mod log;
 mod me;
 mod names;
 pub mod operator;
+pub mod pages;
 pub mod places;
 mod players;
 pub mod plugins;
@@ -131,6 +132,7 @@ const ALL: &[&[Entry]] = &[
     chat::GROUP,
     jobs::GROUP,
     log::GROUP,
+    pages::GROUP,
     players::GROUP,
     plugins::GROUP,
     scoreboard::GROUP,

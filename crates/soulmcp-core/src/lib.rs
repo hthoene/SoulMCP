@@ -17,6 +17,7 @@
 //! | [`chat`], [`players`] | the chat as agents may read it, bans and statistics |
 //! | [`worlds`], [`backups`] | the folders of worlds on the disk, and their backups |
 //! | [`files`] | files of the server: where a path leads, what is hidden, how they are changed |
+//! | [`pages`] | what plugins offer for a panel: what a key sees of it, and how it is changed |
 //! | [`settings`] | the settings of the plugin |
 
 #![forbid(unsafe_code)]
@@ -37,6 +38,7 @@ pub mod level;
 pub mod lock;
 pub mod net;
 pub mod node;
+pub mod pages;
 pub mod players;
 pub mod protocol;
 pub mod register;

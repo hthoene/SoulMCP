@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::{fs, io};
 
+use serde_json::Value;
 use soulkit::command::Sender;
 use soulkit::files::Problem;
 use soulkit::message::{Message, Text};
@@ -19,12 +20,13 @@ use soulmcp_core::hide::plain;
 use soulmcp_core::jobs::Job;
 use soulmcp_core::key::{Hash, hash, hex, whole};
 use soulmcp_core::keys::write_private;
-use soulmcp_core::register::{LeftOut, Source, Why};
+use soulmcp_core::register::{Function, LeftOut, Source, Why};
 use soulmcp_core::told::{Done, Question, Stop};
 
 use crate::commands::question::{self, CONFIRM};
 use crate::connection::{Connection, beside};
 use crate::foreign::Foreign;
+use crate::foreign::pages::Live;
 use crate::functions;
 
 /// Where the console finds a new key: what it is told also stands in the log.
@@ -104,6 +106,10 @@ impl Runner for State {
         self.tell_people(&[line.arg(job.asked.key.as_str())]);
     }
 
+    fn shown(&self, function: &Function, input: &Value) -> Option<Value> {
+        functions::pages::shown(function, input)
+    }
+
     fn log(&self, line: &str) {
         info!("{}", plain(line));
     }
@@ -149,8 +155,15 @@ impl State {
         let _ = self.own.set(Arc::downgrade(self));
         let _ = self.foreign.set(foreign);
         functions::voice::use_texts(Some(Arc::clone(&texts)));
+        functions::pages::use_owners(Some(Arc::<Live>::default()));
         let _ = self.texts.set(texts);
         self.use_look();
+    }
+
+    /// Lets jobs run in a test.
+    #[cfg(test)]
+    pub fn with_jobs(self: &Arc<Self>) {
+        let _ = self.own.set(Arc::downgrade(self));
     }
 
     /// The name in front of messages, and their colours, as the settings have them.
@@ -172,6 +185,7 @@ impl State {
         self.gate.set_over(&self.core, true);
         if let Some(foreign) = self.foreign.get() {
             foreign.close();
+            functions::pages::use_owners(None);
         }
         self.connection.close(self);
         let jobs = std::mem::take(&mut *self.jobs.lock().unwrap_or_else(PoisonError::into_inner));

@@ -9,6 +9,8 @@ use soulkit::message::Text;
 pub const FUNCTION: &str = "soulmcp.fn.";
 /// What the right to a world begins with.
 pub const WORLD: &str = "soulmcp.world.";
+/// What the right to a page of a plugin begins with; `read.shop.items` or `change.shop.items` follows.
+pub const PAGE: &str = "soulmcp.page.";
 /// What the right to a folder of `files.roots` begins with.
 pub const FILES: &str = "soulmcp.files.";
 /// The right to the private data of players: addresses, private messages, exact times.
@@ -16,7 +18,14 @@ pub const PRIVATE: &str = "soulmcp.see.private";
 
 /// What a right can begin with. There is none for all of them: whoever allows everything would
 /// allow private data and commands along with it, unseen.
-const AREAS: [&str; 5] = [FUNCTION, WORLD, "soulmcp.see.", "soulmcp.command.", FILES];
+const AREAS: [&str; 6] = [
+    FUNCTION,
+    WORLD,
+    PAGE,
+    "soulmcp.see.",
+    "soulmcp.command.",
+    FILES,
+];
 const MOST_LETTERS: usize = 200;
 
 /// Rights that are allowed or denied: `players.list`, `players.*`, `-files.*`,
@@ -109,6 +118,16 @@ impl Entry {
     /// Whether it is about worlds.
     pub fn is_world(&self) -> bool {
         self.node.starts_with(WORLD)
+    }
+
+    /// Whether it is about pages of plugins.
+    pub fn is_page(&self) -> bool {
+        self.node.starts_with(PAGE)
+    }
+
+    /// The right with a `*` behind it if it stands for several, as a player holds it.
+    pub fn whole(&self) -> String {
+        format!("{}{}", self.node, if self.is_group { "*" } else { "" })
     }
 
     /// The right, or what those it stands for begin with.

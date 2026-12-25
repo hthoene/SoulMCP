@@ -166,3 +166,9 @@ add Mia to the white list | players.whitelist
 give me operator rights | players.operator
 an area with too many entities | server.crowded
 set difficulty to hard | worlds.set
+make three items in the shop cheaper | pages.change, pages.list, shop.set-price
+which settings does the plugin have on its page | pages.list, pages.about, pages.read
+change a setting of a plugin | pages.change, pages.list, config.set
+list the regions of the protection plugin | pages.list, pages.read
+is my change on the page saved | pages.saved
+press the button on the page | pages.press

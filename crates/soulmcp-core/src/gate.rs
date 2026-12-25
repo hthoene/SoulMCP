@@ -64,6 +64,12 @@ pub trait Runner: Send + Sync {
     /// happen. `None` if the function cannot say; whoever has a preview is asked for that then.
     fn check(&self, call: Call<'_>) -> Result<Option<Question>, Stop>;
 
+    /// The input as people and the log may see it, if there is a secret in it that its name does not
+    /// tell. `None` if there is none.
+    fn shown(&self, _function: &Function, _input: &Value) -> Option<Value> {
+        None
+    }
+
     /// Lets [`Gate::work`] do a job on a thread of its own, one a `person` has agreed to if there is
     /// one.
     fn beside(&self, job: &Job, person: Option<&str>) -> io::Result<()>;
@@ -228,6 +234,11 @@ impl Call<'_> {
         self.undo.get()
     }
 
+    /// Whether the owner lets agents use what this plugin offers.
+    pub fn counts(&self, plugin: &str) -> bool {
+        crate::core::counts(&self.settings().functions, plugin) == Some(true)
+    }
+
     /// The settings.
     pub fn settings(&self) -> Arc<Settings> {
         self.core.settings.get()
@@ -299,6 +310,12 @@ impl Kept<'_> {
     /// The folder for what is kept.
     pub fn folder(&self) -> PathBuf {
         self.undos.folder(self.number)
+    }
+
+    /// Writes down what is only known now that it has happened. Where that fails, what stood there
+    /// before stays.
+    pub fn amend(&self, data: Value) -> io::Result<()> {
+        self.undos.amend(self.number, data)
     }
 
     /// Notes that it has happened, and answers the number with which it is taken back.
@@ -782,8 +799,10 @@ impl Gate {
         (function, input, again): (&Function, &Value, Option<&Given>),
         is_gone: &dyn Fn() -> bool,
     ) -> Told {
+        let bare = runner.shown(function, input);
+        let bare = bare.as_ref().unwrap_or(input);
         let refused = |why: String| {
-            let brief = Shown::of(input).brief();
+            let brief = Shown::of(bare).brief();
             let line = Line {
                 input: Some(&brief),
                 why: Some(&why),
@@ -821,7 +840,7 @@ impl Gate {
             let told = self.called_again(core, runner, &visitor.id, call, given, is_gone);
             return told.unwrap_or_else(refused);
         }
-        let shown = Shown::of(input);
+        let shown = Shown::of(bare);
         let run = Run {
             view,
             visitor,
