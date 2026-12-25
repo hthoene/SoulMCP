@@ -1,5 +1,6 @@
 use std::fs;
 use std::sync::mpsc;
+use std::thread;
 
 use soulkit::testing::folder;
 use soulkit_api::record;
@@ -489,6 +490,18 @@ fn an_address_with_many_wrong_keys_is_shut_out() {
     );
 }
 
+#[test]
+fn many_wrong_keys_from_this_machine_hold_no_place() {
+    let server = server("no-wait");
+    let (host, start) = (("host", "localhost"), Instant::now());
+    let answers: Vec<_> = (0..30)
+        .map(|_| server.admit(&[host], "soulmcp_a_b", HERE).unwrap_err())
+        .collect();
+    assert_eq!((answers[0], answers[29]), (401, 429));
+    assert!(start.elapsed() < Duration::from_millis(900));
+    assert!(server.admit(&[host], &server.bearer(), HERE).is_ok());
+}
+
 /// Whatever way an agent takes, a function it may not have is as unknown as one that is not there.
 #[test]
 fn what_a_key_may_not_have_does_not_exist_for_it() {
@@ -579,6 +592,43 @@ fn nothing_changes_without_a_log() {
             .starts_with("Nothing has happened")
     );
     assert_eq!(server.says("sample_reads", &json!({})), "{}");
+}
+
+#[test]
+fn what_a_plugin_would_do_stands_apart_from_our_words() {
+    let server = server("words-of-plugin");
+    let tool = Tool::danger("price", "Changes a price.").title("Change a price");
+    let tool = tool.preview().of::<Input, Input>();
+    server.core.offer(vec![Source::new(Some("shop"), [tool])]);
+    server.change(Change::Right(Entry::parse("shop.*").unwrap()));
+    server.says("shop_price", &json!({ "number": 5 }));
+    let question = server.gate.jobs.get(1).unwrap().asked.question;
+    assert_eq!(question.text, "Change a price, in the plugin shop");
+    assert_eq!(question.by_plugin.as_deref(), Some("number 5"));
+}
+
+#[test]
+fn a_new_secret_ends_what_was_begun_with_the_old_one() {
+    let server = server("renewed-work");
+    server.says("sample_digs", &json!({ "number": 1 }));
+    server.says("sample_destroys", &json!({ "number": 9 }));
+    let usage = server.gate.usage(&server.id);
+    usage.agree("sample.destroys", Instant::now() + KEEP_ALIVE);
+    assert_eq!(server.gate.jobs.of(&server.id).len(), 2);
+    server.change(Change::Secret(hash("other"), None));
+    server
+        .gate
+        .renewed(&server.core, &server.runner, &server.id);
+    // The work stops at its next step, and nobody can agree any more.
+    assert_eq!(server.gate.jobs.of(&server.id), []);
+    assert!(server.gate.jobs.is_cancelled(1));
+    assert!(server.gate.jobs.take(2, Instant::now()).is_none());
+    assert!(!usage.is_agreed("sample.destroys", Instant::now()));
+    let line = &server.gate.journal.last(None, 1)[0];
+    assert_eq!(
+        (&line["job"], &line["what"]),
+        (&2.into(), &"declined".into())
+    );
 }
 
 #[test]

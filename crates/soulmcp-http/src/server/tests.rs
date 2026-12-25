@@ -301,15 +301,36 @@ fn somebody_let_in_counts_until_the_line_has_ended() {
 }
 
 #[test]
-fn more_connections_than_allowed_get_nothing() {
-    let server = server(|options| options.connections = 3);
-    let held: Vec<_> = (0..3).map(|_| connect(&server)).collect();
-    let start = Instant::now();
-    while server.connections() < 3 {
-        assert!(start.elapsed() < Duration::from_secs(5));
+fn whoever_shows_no_key_gives_way_and_nobody_else() {
+    let server = server(|options| {
+        options.connections = 3;
+        options.head_time = Duration::from_secs(60);
+    });
+    let whole = format!("{HEAD}Content-Length: 0\r\n\r\n");
+    let held = |bytes: &str| -> Vec<_> {
+        let lines = (0..3).map(|_| {
+            let mut stream = connect(&server);
+            stream.write_all(bytes.as_bytes()).unwrap();
+            stream
+        });
+        let held = lines.collect();
+        let start = Instant::now();
+        while server.connections() < 3 {
+            assert!(start.elapsed() < Duration::from_secs(5));
+        }
+        held
+    };
+    let slow = held("POST");
+    for _ in 0..5 {
+        assert_eq!(status(&ask(&server, whole.as_bytes())), "200");
     }
-    assert_eq!(ask(&server, b""), "");
-    drop(held);
+    drop(slow);
+    let head = "POST /stream HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n\r\n";
+    let mut streams = held(head);
+    for stream in &mut streams {
+        stream.read_exact(&mut [0; 200]).unwrap();
+    }
+    assert_eq!(status(&ask(&server, whole.as_bytes())), "none");
 }
 
 /// Damaged requests get an answer or none, and never bring anything down. `SOULMCP_FUZZ` is for how

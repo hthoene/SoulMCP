@@ -293,7 +293,8 @@ fn nobody_holds_a_thread_who_does_not_shake_hands() {
         assert!(start.elapsed() < Duration::from_secs(5));
     }
     let mut client = trusting(&server, &pair.0, &TLS13);
-    assert!(asks(&mut client, format!("{HEAD}\r\n").as_bytes()).is_err());
+    let answer = asks(&mut client, format!("{HEAD}\r\n").as_bytes()).unwrap();
+    assert_eq!(status(&answer), "200");
     drop(held);
 }
 

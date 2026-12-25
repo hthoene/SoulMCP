@@ -10,7 +10,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
@@ -437,7 +436,12 @@ impl Gate {
             let most = settings.limits.wrong_keys;
             let is_many = bearer.is_some() && self.guard.wrong(from, most, time) >= most;
             if is_many && from.is_loopback() {
-                thread::sleep(Duration::from_secs(1));
+                // It is never shut out, and no wait may hold a place here: that would lock out
+                // the agents of the owner.
+                return Err(Closed {
+                    again_after: Some(60),
+                    ..closed(429, None)
+                });
             }
             return Err(closed(401, None));
         };
@@ -819,7 +823,7 @@ impl Gate {
         run: &Run<'_>,
     ) -> Result<Question, Stop> {
         let tool = &function.tool;
-        let title = tool.title.as_deref().unwrap_or(&function.name);
+        let title = function.title();
         let undo = Cell::new(None);
         let call = |is_preview| self.handed(core, runner, function, run, is_preview, &undo);
         let question = match safely(|| runner.check(call(false))) {
@@ -828,12 +832,20 @@ impl Gate {
                     run.usage.has_read_foreign(Instant::now());
                 }
                 let done = safely(|| runner.run(call(true)));
-                done.map(|done| Some(format!("{title}: {}", in_words(&done.data)).into()))
+                done.map(|done| {
+                    let words = in_words(&done.data);
+                    // What another plugin answers may be the words of the agent.
+                    Some(if function.plugin.is_some() {
+                        Question::from(title.as_str()).with_words_of_plugin(&words)
+                    } else {
+                        format!("{title}: {words}").into()
+                    })
+                })
             }
             checked => checked,
         };
         match question {
-            Ok(question) => Ok(question.unwrap_or_else(|| title.into())),
+            Ok(question) => Ok(question.unwrap_or_else(|| title.as_str().into())),
             Err(Stop::Ask(question)) => Ok(question),
             Err(stop) => Err(stop),
         }
@@ -1104,6 +1116,19 @@ impl Gate {
             .retain(|id| core.key(id).is_some_and(|key| counts(&key).is_ok()));
     }
 
+    /// Ends what was asked for with the secret a key had before: its work, its questions, their
+    /// results, and what somebody has agreed to for a while. Whoever had it hears nothing more, and
+    /// whoever has the new one asked for none of it.
+    pub fn renewed(&self, core: &Core, runner: &dyn Runner, id: &str) {
+        self.usage(id).agree_no_more();
+        for job in self.jobs.questions() {
+            if job.asked.id == id {
+                self.write_job(core, runner, &job, None, "the key has a new secret");
+            }
+        }
+        self.jobs.retain(|own| own != id);
+    }
+
     /// One line a minute for all calls of a key that were over a limit.
     fn write_refused(&self, core: &Core, runner: &dyn Runner, time: Instant) {
         let usages = self.usages.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1136,7 +1161,9 @@ impl Gate {
 
     fn write(&self, core: &Core, runner: &dyn Runner, line: &Line<'_>) -> io::Result<()> {
         let settings = core.settings.get();
-        let text = self.journal.write(line, now(), &settings.log)?;
+        let own = core.key(line.id).and_then(|key| key.limits.log_mb_a_day);
+        let most = settings.log.share(own);
+        let text = self.journal.write(line, now(), &settings.log, most)?;
         if settings.log.also_console {
             runner.log(&text);
         }

@@ -153,7 +153,9 @@ fn asks(state: &State, input: &str) {
         function: "players.kick".to_owned(),
         input: Data::Fields([("why".to_owned(), Data::from(input))].into()),
         shown: Shown::of(&serde_json::json!({ "why": input })),
-        question: Question::from("Kick").with_words(&input[..3]),
+        question: Question::from("Kick")
+            .with_words(&input[..3])
+            .with_words_of_plugin("Kick it."),
     };
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
     state.gate.jobs.ask(asked, until, 9, || Ok(())).unwrap();
@@ -174,7 +176,7 @@ fn people_answer_the_questions_of_agents() {
         "{said}"
     );
     assert!(
-        said.contains("The agent writes: \"one\"")
+        said.contains("\nThe plugin writes: \"Kick it.\"\nThe agent writes: \"one\"")
             && said.contains("why: \"one\"")
             && said.contains("yes, 1 · no · details"),
         "{said}"

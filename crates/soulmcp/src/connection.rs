@@ -39,6 +39,8 @@ pub struct Connection {
 struct Place {
     address: SocketAddr,
     connections: usize,
+    strangers: usize,
+    handshakes_a_second: u32,
     proxies: Vec<IpAddr>,
     tls: Option<Files>,
 }
@@ -112,6 +114,8 @@ fn place(listen: &Listen, folder: &Path) -> Result<Place, Text> {
     Ok(Place {
         address: SocketAddr::new(address, listen.port),
         connections: listen.connections,
+        strangers: listen.strangers,
+        handshakes_a_second: listen.tls.handshakes_a_second,
         proxies: proxies.collect::<Result<_, _>>()?,
         tls,
     })
@@ -263,6 +267,8 @@ impl Open {
             tls: tls.clone(),
         };
         let mut options = Options::new(place.address, place.connections, place.proxies.clone());
+        options.strangers = place.strangers;
+        options.handshakes_a_second = place.handshakes_a_second;
         options.tls.clone_from(&tls);
         let server = Arc::new(Server::start(options, Arc::new(desk))?);
         let is_over = Arc::new(AtomicBool::new(false));
@@ -454,6 +460,7 @@ mod tests {
             tls: Encryption {
                 certificate: tls.0.to_owned(),
                 key: tls.1.to_owned(),
+                ..Encryption::default()
             },
             ..Listen::default()
         };

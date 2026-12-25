@@ -7,7 +7,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, Tc
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::body::{End, Incoming};
 use crate::head::Head;
@@ -32,6 +32,11 @@ pub struct Options {
     pub address: SocketAddr,
     /// Connections at the same time.
     pub connections: usize,
+    /// Connections from one address, or one /64 of IPv6, whose sender has not shown who they are. One
+    /// more cuts the oldest. For a /56 it is twice as many.
+    pub strangers: usize,
+    /// New connections a second from one stranger's address that are encrypted; 0 for any number.
+    pub handshakes_a_second: u32,
     /// Proxies that are believed when they say whom they speak for.
     pub proxies: Vec<IpAddr>,
     /// What it encrypts with, if it does.
@@ -50,6 +55,8 @@ impl Options {
         Self {
             address,
             connections,
+            strangers: 8,
+            handshakes_a_second: 20,
             proxies,
             tls: None,
             head_time: Duration::from_secs(10),
@@ -82,6 +89,8 @@ pub trait Service: Send + Sync + 'static {
 struct Connection {
     stream: TcpStream,
     thread: Option<JoinHandle<()>>,
+    /// Whether it has lost its place, and only its thread is still there for a moment.
+    is_cut: bool,
 }
 
 struct Shared<S> {
@@ -117,7 +126,7 @@ impl<S: Service> Server<S> {
         let listener = TcpListener::bind(options.address)?;
         let address = listener.local_addr()?;
         let shared = Arc::new(Shared {
-            places: Places::new(options.connections),
+            places: Places::new(options.connections, options.strangers),
             options,
             service,
             is_over: AtomicBool::new(false),
@@ -142,7 +151,7 @@ impl<S: Service> Server<S> {
 
     /// The connections there are.
     pub fn connections(&self) -> usize {
-        self.shared.tidy()
+        self.shared.tidy().0
     }
 
     /// Closes the port and cuts all connections. Afterwards no thread of it is left.
@@ -188,12 +197,21 @@ impl<S: Service> Shared<S> {
         self.is_over.load(Ordering::Acquire)
     }
 
-    /// Forgets the connections that have ended, and counts the others.
-    fn tidy(&self) -> usize {
+    /// Forgets the connections that have ended, and counts those that go on and those that were cut.
+    fn tidy(&self) -> (usize, usize) {
         let mut connections = locked(&self.connections);
         let is_there = |one: &Connection| one.thread.as_ref().is_none_or(|t| !t.is_finished());
         connections.retain(|_, one| is_there(one));
-        connections.len()
+        let cut = connections.values().filter(|one| one.is_cut).count();
+        (connections.len() - cut, cut)
+    }
+
+    /// Ends a connection for another one that takes its place.
+    fn cut(&self, number: u64) {
+        if let Some(connection) = locked(&self.connections).get_mut(&number) {
+            connection.is_cut = true;
+            let _ = connection.stream.shutdown(Shutdown::Both);
+        }
     }
 
     fn listen(self: &Arc<Self>, listener: &TcpListener) {
@@ -210,10 +228,25 @@ impl<S: Service> Shared<S> {
             let from = from.ip().to_canonical();
             // A proxy stands for many, and so does this machine, where a tunnel ends.
             let is_many = from.is_loopback() || self.options.proxies.contains(&from);
-            let Some(stranger) = self.places.enter(from, is_many, self.tidy()) else {
+            let options = &self.options;
+            if options.tls.is_some() && !is_many {
+                let most = options.handshakes_a_second;
+                if !self.places.may_shake_hands(from, most, Instant::now()) {
+                    continue;
+                }
+            }
+            let (there, cut) = self.tidy();
+            // Those that were cut need a moment to end, and are no way to have endless threads.
+            if cut >= options.connections {
+                continue;
+            }
+            number += 1;
+            let Some((stranger, cut)) = self.places.enter(number, from, is_many, there) else {
                 continue;
             };
-            number += 1;
+            if let Some(cut) = cut {
+                self.cut(cut);
+            }
             // Without a place in the list nobody could cut it, so it ends here.
             let _ = self.serve(number, stream, from, stranger);
         }
@@ -233,6 +266,7 @@ impl<S: Service> Shared<S> {
         let connection = Connection {
             stream: stream.try_clone()?,
             thread: None,
+            is_cut: false,
         };
         locked(&self.connections).insert(number, connection);
         let thread = thread.spawn(move || own.talk(&stream, from, stranger));
@@ -277,7 +311,9 @@ impl<S: Service> Shared<S> {
                 return self.finish(&wire, LITTLE_PATIENCE);
             }
         };
-        stranger.comes_in();
+        if !stranger.comes_in() {
+            return;
+        }
         let body = incoming.body(&head, self.options.most_body, self.options.body_time);
         let patience = if body.is_ok() { A_MOMENT } else { PATIENCE };
         send(body.map(|body| {

@@ -31,14 +31,17 @@ impl From<Value> for Done {
     }
 }
 
-/// Letters of an agent that stand in a question. Its details have all of them.
+/// Letters of an agent or a plugin that stand in a question. Its details have all of them.
 const MOST_WORDS: usize = 500;
 
 /// What a call would do, for the person who is asked about it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Question {
-    /// What we know of it, in our own words. Nothing the agent has written stands here.
+    /// What we know of it, in our own words. Nothing the agent has written stands here, nor what
+    /// another plugin says, which may have it from the agent.
     pub text: String,
+    /// What the plugin of the function says of it. People see it apart, as a word of the plugin.
+    pub by_plugin: Option<String>,
     /// What the agent has written and somebody will read, such as the reason of a ban. People see it
     /// apart, as a word of the agent.
     pub words: Option<String>,
@@ -51,23 +54,19 @@ pub struct Question {
 }
 
 impl Question {
-    /// Adds what the agent has written, in one line and without anything that could end the marks
-    /// around it.
+    /// Adds what the agent has written.
     #[must_use]
     pub fn with_words(mut self, words: &str) -> Self {
-        let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
-        let mut letters = line
-            .chars()
-            .filter(|c| !is_invisible(*c) && *c != '§')
-            .map(|c| if is_quote(c) { '\'' } else { c });
-        let mut words: String = letters.by_ref().take(MOST_WORDS).collect();
-        if letters.next().is_some() {
-            words.push('…');
-        }
-        self.words = (!words.is_empty()).then_some(words);
+        self.words = quoted(words);
         self
     }
 
+    /// Adds what the plugin of the function says.
+    #[must_use]
+    pub fn with_words_of_plugin(mut self, words: &str) -> Self {
+        self.by_plugin = quoted(words);
+        self
+    }
     /// Adds what a yes counts for.
     #[must_use]
     pub fn with_facts(mut self, facts: impl IntoIterator<Item = String>) -> Self {
@@ -81,6 +80,20 @@ impl Question {
             |all: &[String], agreed: &[String]| all.iter().any(|one| !agreed.contains(one));
         is_new(&self.facts, &agreed.facts) || is_new(&self.players, &agreed.players)
     }
+}
+
+/// Words of somebody else in one line, without anything that could end the marks around them.
+fn quoted(words: &str) -> Option<String> {
+    let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut letters = line
+        .chars()
+        .filter(|c| !is_invisible(*c) && *c != '§')
+        .map(|c| if is_quote(c) { '\'' } else { c });
+    let mut words: String = letters.by_ref().take(MOST_WORDS).collect();
+    if letters.next().is_some() {
+        words.push('…');
+    }
+    (!words.is_empty()).then_some(words)
 }
 
 /// Whether a letter could be taken for the end of a quotation.
@@ -111,6 +124,13 @@ impl From<&str> for Question {
 impl fmt::Display for Question {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.text)?;
+        let has_more = self.by_plugin.is_some() || self.words.is_some();
+        if has_more && !self.text.ends_with(['.', '!', '?']) {
+            f.write_str(".")?;
+        }
+        if let Some(words) = &self.by_plugin {
+            write!(f, " The plugin writes: \"{words}\"")?;
+        }
         match &self.words {
             Some(words) => write!(f, " The agent writes: \"{words}\""),
             None => Ok(()),

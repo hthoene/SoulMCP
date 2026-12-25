@@ -350,7 +350,7 @@ impl Jobs {
         late
     }
 
-    /// Forgets everything of the keys that do not count any more.
+    /// Forgets everything of the keys that do not count any more. Their work stops at its next step.
     pub fn retain(&self, counts: impl Fn(&str) -> bool) {
         self.inner().all.retain(|_, job| counts(&job.asked.id));
         self.bell.notify_all();

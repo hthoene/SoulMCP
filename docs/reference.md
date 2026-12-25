@@ -127,7 +127,7 @@ Gives a key another level. What it is allowed or denied besides stays.
 Gives a key a limit of its own; 0 means none.
 
 - `key` – the name of a key
-- `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions, questions-a-minute
+- `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions, questions-a-minute, log-mb-a-day
 - `most` – a whole number from 0 to 100000
 - Permission: `soulmcp.key.limit`
 
@@ -220,7 +220,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `players.whitelist` | change | The whitelist, the list of players who are allowed to join: says who is on it and whether it is on, adds players and removes them, and switches it on or off. |  |  | yes |  | yes | yes |
 | `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. If players say that it lags or stutters, farms and heaps of items that slow the server down show up here. |  | yes | yes | yes | yes | yes |
 | `server.restart` | danger | Restarts the server after a countdown that players see, or calls a planned restart off with cancel. The connection breaks then; when the server is back, last-restart in server.status says that it worked. What server.set has changed is as before after it. |  |  |  |  | yes | yes |
-| `server.set` | change | Changes settings of the server: message of the day, player limit, view distance, protected spawn, when it pauses while empty. It counts at once and until the next restart. A shorter view distance takes work off a slow server. |  |  |  |  | yes | yes |
+| `server.set` | change | Changes settings of the server: message of the day, player limit, view distance, protected spawn, when it pauses while empty. It counts at once and until the next restart. A shorter view distance takes work off a slow server. A person has to agree if nobody else could join. |  |  |  |  | yes | yes |
 | `server.status` | read | How the server is doing: whether it keeps up, memory, processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
 | `undo.list` | read | What you have done here and can take back, the newest first. undo.run does it. |  |  | yes | yes | yes | yes |
 | `undo.run` | change | Takes back something you have done, such as a deleted world or a changed game rule, by its number. What others have changed since then in the same place is lost. |  |  | yes | yes | yes | yes |
@@ -285,6 +285,7 @@ Where SoulMCP listens. Without a key it does not listen at all.
 | `origins` | `[]` | Web pages that may call SoulMCP, such as "https://example.com". All others are refused. |
 | `trusted-proxies` | `[]` | Addresses of proxies in front of SoulMCP, ["127.0.0.1"] for one on this machine. Only from them the header X-Forwarded-For says who an agent is, and they have to send it. |
 | `connections` | `32` | Connections at the same time. One of eight is kept for addresses from which an agent has come in before, and one key never takes more than three of four. |
+| `strangers` | `8` | Connections from one address (IPv6: a /64) that have not shown a key yet; from a /56 twice as many. One more cuts the oldest of them, as it does when no place is left at all: an agent shows its key at once. This machine and trusted-proxies stand for many and have only the limit of all places. |
 
 ### `[listen.tls]`
 
@@ -294,6 +295,7 @@ The connection is encrypted with a certificate of yours, for agents on other mac
 |---|---|---|
 | `certificate` | `""` | The certificate, followed by its chain, such as fullchain.pem of certbot. The programs of the agents have to trust it, and have to connect to a name that is in it. |
 | `key` | `""` | The private key without a password, such as privkey.pem of certbot. The user the server runs as has to be able to read it, and nobody else should. |
+| `handshakes-a-second` | `20` | New connections a second from one address (IPv6: a /56), since each costs the processor about a millisecond. Addresses from which an agent has come in before, this machine and trusted-proxies have no limit. 0 means no limit. |
 
 ### `[functions]`
 
@@ -335,7 +337,7 @@ Limits for each key that has none of its own (/soulmcp key limit). 0 means no li
 | `questions-a-minute` | `6` | New questions to people a minute, so that nobody has to read one after the other from an agent that takes each of them back. |
 | `tick-ms` | `2` | Milliseconds of a tick that all agents together may take on average for looking at worlds. |
 | `backup-minutes` | `10` | Minutes between two backups an agent makes. The server keeps only some of them (backup.keep in soulshale.toml), and a new one pushes the oldest out. |
-| `wrong-keys` | `10` | Wrong keys from an address within a minute until it is shut out for 10 minutes. A right key opens all the same. Addresses of this machine are only slowed down. |
+| `wrong-keys` | `10` | Wrong keys from an address within a minute until it is shut out for 10 minutes. A right key opens all the same. Addresses of this machine are never shut out; they only get a 429. |
 
 ### `[answers]`
 
@@ -353,6 +355,7 @@ What agents do is written into log/\<day>.jsonl, refused calls too. Of a day wit
 |---|---|---|
 | `days` | `90` | Days it is kept. |
 | `size-mb` | `1000` | Megabytes all of it takes at most. The oldest file goes first. |
+| `key-mb-a-day` | `20` | Megabytes one key writes in a day. After that its lines are short ones for the rest of the day: the function, what became of it, and only the hash of the input. So no agent pushes out what the others have done. 0 means no limit; /soulmcp key limit has one for a single key. |
 | `also-console` | `false` | Whether the console shows it as well, for servers that collect their log elsewhere. |
 
 ### `[private]`

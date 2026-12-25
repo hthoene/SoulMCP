@@ -66,7 +66,8 @@ def calls(server, agent):
     asked = agent.call("shop_set_price", item=DIAMOND, coins=5000)
     waits = asked[1]["state"] == "waiting for a person" and 500 < asked[1]["seconds-left"] <= 600
     check("waits for a person", waits and price()[1] == {"coins": 20}, asked)
-    line = server.wait_for(r"helper waits for you", 5, start)
+    line = server.wait_for(r"helper waits for you: .*, in the plugin shop \(shop\.set-price\)", 5, start)
+    check("the shop speaks for itself", server.wait_for(r'The plugin writes: "', 5, start), server.lines[start:])
     server.expect(f"asks: {line}", "soulmcp status", "1 ")
     server.expect("a yes", "soulmcp yes 1", "may go on")
     check("runs after it", until(5, lambda: price()[1] == {"coins": 5000}), price())

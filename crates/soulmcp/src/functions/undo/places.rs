@@ -3,17 +3,16 @@
 use serde_json::{Value, json};
 use soulkit_server::sdk::{Location, Vec3, World};
 use soulmcp_core::gate::Call;
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::{How, Undo};
 
 use super::super::places::find;
-use super::super::players::{Known, go, in_game, listed, names};
+use super::super::players::{Known, go, ids as ids_of, in_game, listed, names, question};
 use super::Way;
 
 pub const WAY: Way = Way {
     kind: "places",
-    // Each world is looked at in `back`, before anybody is moved.
-    check: |_, _| Ok(None),
+    check,
     back,
 };
 
@@ -41,6 +40,20 @@ fn number(value: &Value) -> f64 {
 #[allow(clippy::cast_possible_truncation, reason = "it was an f32 before")]
 fn angle(value: &Value) -> f32 {
     number(value) as f32
+}
+
+/// Whom it moves, who count as when they were moved there. Each world is looked at in [`back`], before
+/// anybody is moved.
+fn check(call: &Call<'_>, data: &Value) -> Result<Option<Question>, Stop> {
+    let ids = data.as_array().into_iter().flatten();
+    let ids = ids.filter_map(|one| one["uuid"].as_str());
+    let there = ids.filter_map(|id| Some(in_game(&[id.to_owned()]).ok()?.0));
+    let there: Vec<_> = there.flatten().collect();
+    if there.is_empty() {
+        return Ok(None);
+    }
+    let text = format!("This moves {}.", listed(&names(&there)));
+    question(call, ids_of(&there), text.into())
 }
 
 fn back(call: &Call<'_>, _: &Undo, data: &Value) -> Result<Option<String>, Stop> {

@@ -3,15 +3,15 @@
 use serde_json::{Value, json};
 use soulmcp_core::gate::Call;
 use soulmcp_core::players::{Ban, Banned};
-use soulmcp_core::told::Stop;
+use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::{How, Undo};
 
-use super::super::players::ban_again;
+use super::super::players::{ban_again, listed, question};
 use super::Way;
 
 pub const WAY: Way = Way {
     kind: "bans",
-    check: |_, _| Ok(None),
+    check,
     back,
 };
 
@@ -39,6 +39,18 @@ fn read(data: &Value) -> Vec<Ban> {
     entries
         .filter_map(|entry| Ban::read(&entry.to_string()))
         .collect()
+}
+
+/// Who is banned again, and counts as with any other ban.
+fn check(call: &Call<'_>, data: &Value) -> Result<Option<Question>, Stop> {
+    let bans = read(data);
+    let whom = |ban: &Ban| match &ban.who {
+        Banned::Player { id, name } => (soulkit::uuid::write(*id), name.clone()),
+        Banned::Address(address) => (address.clone(), address.clone()),
+    };
+    let (ids, names): (Vec<_>, Vec<_>) = bans.iter().map(whom).unzip();
+    let text = format!("This bans {}.", listed(&names));
+    question(call, ids, text.into())
 }
 
 fn back(_: &Call<'_>, _: &Undo, data: &Value) -> Result<Option<String>, Stop> {

@@ -101,7 +101,7 @@ How each is set up: [remote.md](remote.md).
 - **An address that is not local, without TLS, is refused** at the start with a message that names the ways above. `allow-plain = true` overrides it.
 - **The files of the certificate are looked at once a second.** A changed pair is taken when it has been the same for two looks, for new connections only. One that is broken or does not match is refused with a message on the console and in `/soulmcp`, and the old one stays in use. At the start, or with new paths in the settings, such a pair means that the port stays closed: never plain instead.
 - **Each mistake has its own message:** a file that cannot be read, no certificate or no key in it, a damaged one, a key with a password, a key of another certificate, only one of the two settings. What is in the key is never shown.
-- The handshake counts as part of the head: the same 10 seconds, the same number of connections. A plain request on the encrypted port gets a 400 that says so.
+- The handshake counts as part of the head: the same 10 seconds, the same number of connections. It costs about a millisecond of the processor, so an address gets 20 a second (`listen.tls.handshakes-a-second`), unless an agent has come in from there before: a stranger beside the owner could use up their share otherwise. A plain request on the encrypted port gets a 400 that says so.
 - `/soulmcp key create`, `/soulmcp` and the console name the address with `https` and a name of the certificate; what it does not say stands there as `YOUR-SERVER`.
 - **A proxy on this machine that is not in `trusted-proxies` is refused** (403) as soon as it sends `X-Forwarded-For` or `Forwarded`; the message says what to enter. Otherwise all strangers would be programs of this machine. A proxy has to send `X-Forwarded-For`.
 - In Docker the plugin has to listen on `0.0.0.0` inside the container; the example in the settings file maps it with `-p 127.0.0.1:25590:25590`.
@@ -134,7 +134,7 @@ One key for each agent. Nothing else opens SoulMCP.
 | Has | name, level, rights (section 6), confirmation (section 7), limits (section 8); if wanted an end date, allowed addresses, allowed worlds, an area |
 | Paused | `/soulmcp key pause`; the next request gets "403", also one whose body was still on its way, and running work of the key is cancelled |
 | Withdrawn | `/soulmcp key remove`; final, at once |
-| Renewed | `/soulmcp key renew`; new secret, same rights; the old one stays valid for an hour if wanted. If not, requests and streams with it end, and what somebody has agreed to with `always` is forgotten |
+| Renewed | `/soulmcp key renew`; new secret, same rights; the old one stays valid for an hour if wanted. If not, requests and streams with it end, its jobs, their results and its questions to people end, and what somebody has agreed to with `always` is forgotten: whoever has the new secret asked for none of it |
 | Last used | `/soulmcp key list` shows when and from which address |
 
 **Who may create keys**
@@ -144,7 +144,7 @@ One key for each agent. Nothing else opens SoulMCP.
 | Console | everything |
 | In the game, with `soulmcp.key.create` | only functions the person holds as a right themself (`soulmcp.fn.…`), never `full`, never without questions |
 
-A key of the console, once paused, asked for more or limited, is loosened again only on the console; to tighten it, the right for the command is enough. So nobody makes themself stronger with a key. An agent can never create, change or read keys through a function; there is none for it.
+A key of the console, once paused, asked for more or limited, is loosened again only on the console; to tighten it, the right for the command is enough. At a key made in the game that counts for what the console has set there: a pause, questions beyond the default, limits, and a right it denied or a level it chose, after which only the console widens the rights. `held` in `keys.toml` says so. So nobody makes themself stronger with a key. An agent can never create, change or read keys through a function; there is none for it.
 
 **OAuth** (a login page instead of a copied key) is needed only for ChatGPT in the browser. It means a public login page, consent, tokens and their renewal: as much attack surface as everything else together. It comes last (S7), if wanted at all.
 
@@ -271,7 +271,7 @@ Every function belongs to one class:
 | **change** | can be undone, or does little harm | `souledit.set`, `worlds.set`, `chat.say`, `players.ban` for one player |
 | **danger** | destroys, stops, or gives power | free commands, operator, `files.write`, `plugins.install` and loading, `backups.restore`, `server.restart`, deleting worlds, bans of many |
 
-A **change** becomes a **danger** when it is big: an edit above `confirm.blocks` (default 1,000,000), more than `confirm.players` people (default 5) in `players.kick`, `players.ban`, `players.unban`, `players.teleport`, `players.whitelist` and `worlds.load`, where those count who would have to leave. All of them count together for each key, everybody once, over `confirm.players-minutes` (default 10), so that many small calls ask like a large one; whom a person has agreed to does not count. Banning an address or an operator and switching the whitelist off always ask. Messages never do, however many read them, and nobody is asked when there is nothing to do.
+A **change** becomes a **danger** when it is big: an edit above `confirm.blocks` (default 1,000,000), more than `confirm.players` people (default 5) in `players.kick`, `players.ban`, `players.unban`, `players.teleport`, `players.whitelist` and `worlds.load`, where those count who would have to leave. All of them count together for each key, everybody once, over `confirm.players-minutes` (default 10), so that many small calls ask like a large one; whom a person has agreed to does not count. Taking back a teleport or an unban counts whom it moves or bans again in the same way. Banning an address or an operator, switching the whitelist off, and a player limit that lets nobody else join (`server.set`) always ask. Messages never do, however many read them, and nobody is asked when there is nothing to do.
 
 | `confirm` of the key | Asks for |
 |---|---|
@@ -290,7 +290,7 @@ A **change** becomes a **danger** when it is big: an edit above `confirm.blocks`
 4. Without an answer it ends after 10 minutes with "nobody answered".
 
 - **The yes counts for exactly these arguments and for what is shown**, once. Right before it runs, the function looks again. If it would do something now that did not stand in the question, such as send away somebody else, push another world out of `undo/`, or call off another restart, nothing happens and people are asked again under a new number. If less would happen, the yes counts.
-- What matters is shown first and in our own words. What the agent has written, such as a reason, comes last on a line of its own: *The agent writes: "…"*. Quotation marks, control characters and formatting in it are removed, so that an agent cannot dress up its request.
+- What matters is shown first and in our own words. What the agent has written, such as a reason, comes last on a line of its own: *The agent writes: "…"*. Quotation marks, control characters and formatting in it are removed, so that an agent cannot dress up its request. What another plugin says of its function, in a question or a preview, may hold words of the agent, too. So the first line is ours there as well, *Change a price, in the plugin shop*, and below it stands *The plugin writes: "…"*.
 - After the yes the rights of the key are looked at once more, also the further ones of 6.5.
 - A person who creates a key in the game cannot confirm more than they may do themself.
 - `/soulmcp yes 12 always` allows the same function for this key for one hour (setting), not for ever.
@@ -321,7 +321,7 @@ Functions of the class danger and all bulk edits take `preview: true`. Then noth
 
 ### 8.1 Log
 
-Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash, all of them together to 4 kB, of a refused call to 1 kB), who confirmed, result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Calls over the limit of 8.4 share one line a minute, with their number and without arguments. Kept 90 days, at most 1 GB: a day is split into files, `<date>.2.jsonl` and so on, and while the log is written the oldest file goes when the next one begins. So no agent can fill the disk. `/soulmcp log <key>` searches back up to 256 MB, so that it does not push the trace of another one out of sight either.
+Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash, all of them together to 4 kB, of a refused call to 1 kB), who confirmed, result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Calls over the limit of 8.4 share one line a minute, with their number and without arguments. Kept 90 days, at most 1 GB: a day is split into files, `<date>.2.jsonl` and so on, and while the log is written the oldest file goes when the next one begins. So no agent can fill the disk. Nor does one push out what the others have done: why something was refused has at most 300 bytes, and from 20 MB a day on (`log.key-mb-a-day`, never more than a twentieth of the whole log; `log-mb-a-day` for a single key) the lines of a key are short ones for the rest of that day, with the hash of the input in its place. `/soulmcp log <key>` searches back up to 256 MB, so that it does not push the trace of another one out of sight either.
 
 `/soulmcp log [key] [page]` shows it in the game. Agents with `soulmcp.fn.audit.read` can read it; no function deletes or changes it.
 
@@ -364,10 +364,12 @@ It does not take back what happened before; for that there is 8.2.
 | New questions to people | 6 a minute | also if the agent takes each of them back |
 | Other requests | 60 a minute | the list of functions, the search in it, the start of a connection; the same for all keys |
 | Connections | as many as calls at the same time, and 6 more | the calls that hang count here, too; never more than three quarters of all |
-| Wrong keys from an address | 10 in a minute, then 10 minutes no more | a right key is let in all the same: with 256 random bits nobody guesses it, and an old key beside it shall not lock out the owner. Addresses of the own machine are only slowed down |
+| Wrong keys from an address | 10 in a minute, then 10 minutes no more | a right key is let in all the same: with 256 random bits nobody guesses it, and an old key beside it shall not lock out the owner. The own machine is never shut out: more wrong keys get a 429 at once, without a wait that would hold a connection |
+| Connections that have not shown a key | 8 from an address (IPv6: a /64; 16 from a /56) | `listen.strangers`; one more cuts the oldest instead of being refused, see 3.2 of the architecture |
+| Lines in the log | 20 MB a day, then short ones | `log.key-mb-a-day` |
 | Share of the tick | 2 ms for all agents together | more work waits for the next tick |
 
-All are settings, for all and, except the last four and backups, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. Those for blocks and files come with the functions that use them.
+All are settings, for all and, except those of other requests, connections, wrong keys, the tick and backups, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. Those for blocks and files come with the functions that use them.
 
 ## 9. Text written by strangers
 
@@ -412,7 +414,7 @@ Addresses of players, private messages (`/msg`) and what an agent could use to f
 
 | What | Who reads it |
 |---|---|
-| words behind the command of a player | everybody, if it is a command of the game that carries neither a message nor a password, or one in `private.shown-commands`. Of all others only the name stays, since any plugin can have a command for messages: `Ann issued server command: /party <hidden>`. With `soulmcp.see.private` they are shown. `/execute … run msg` counts as `/msg`, `/minecraft:msg` too |
+| words behind the command of a player | everybody, if it is a command of the game that carries neither a message nor a password, or one in `private.shown-commands`. Of all others only the name stays, since any plugin can have a command for messages: `Ann issued server command: /party <hidden>`. With `soulmcp.see.private` they are shown. Commands of the game that plugins have, too, with messages behind them are shown only in the form of the game: `/team` with `add`, `join`, `leave`, `modify`, `list`, `empty` or `remove`, `/tag … add`, `/trigger … set`. `[Spy] Steve: /msg …` and `Steve executed command: /msg …` count as typed commands. `/execute … run msg` counts as `/msg`, `/minecraft:msg` too |
 | words behind a command for passwords | nobody. The usual ones are known, `private.login-commands` adds others |
 | private messages in the form of a chat plugin (`[a -> b] …`, `a whispers to b: …`) | with `soulmcp.see.private` |
 | the public chat | with the right for `chat.read` |
@@ -769,8 +771,8 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 
 | Section | Entries (default) |
 |---|---|
-| `[listen]` | `address` ("127.0.0.1"), `port` (25590), `allow-plain` (false), `origins` ([]), `trusted-proxies` ([]), `connections` (32) |
-| `[listen.tls]` | `certificate` (""), `key` ("") |
+| `[listen]` | `address` ("127.0.0.1"), `port` (25590), `allow-plain` (false), `origins` ([]), `trusted-proxies` ([]), `connections` (32), `strangers` (8) |
+| `[listen.tls]` | `certificate` (""), `key` (""), `handshakes-a-second` (20) |
 | `[functions]` | `off` ([]), `new` ("allow" or "ask"; "allow"), `class` (table of changed classes) |
 | `[messages]`, `[colors]` | the common entries of all our plugins (SoulKit, docs/chat-design.md) |
 | `[levels.<name>]` | `based-on`, `rights` |
@@ -780,7 +782,7 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 | `[answers]` | `size-kb` (20), `most-kb` (60) |
 | `[private]` | `hide-names` (patterns for secret names), `chat-lines` (2000), `shown-commands` ([]), `login-commands` ([]) |
 | `[files]` | `roots` ([]), `never` (further patterns) |
-| `[log]` | `days` (90), `size-mb` (1000), `also-console` (false) |
+| `[log]` | `days` (90), `size-mb` (1000), `key-mb-a-day` (20), `also-console` (false) |
 | `[undo]` | `days` (30), `size-mb` (20000), `entries` (1000) |
 | `[sleep]` | `keep-awake` (false) |
 | `[pictures]` | `size`, `area`, `memory-mb` (32) |

@@ -32,8 +32,7 @@ pub const COMMAND: Command = Command::new(&["key renew"], "soulmcp.key.renew", |
         let change = Change::Secret(hash, until);
         as_sender(caller, |by| state.core.change(&input.key, change, by)).map_err(refused)?;
         if !input.keep {
-            // Whoever had the old secret may have asked for what was agreed to.
-            state.gate.usage(&input.key).agree_no_more();
+            state.gate.renewed(&state.core, state.as_ref(), &input.key);
         }
         let line = Message::new("key.renewed").arg(name(&state, &input.key));
         let client = input.client.unwrap_or(Client::Other);

@@ -5,14 +5,14 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 ## Unreleased
 
 - Agents connect at `http://127.0.0.1:25590/mcp` as soon as a key exists, with MCP 2026-07-28 or the versions back to 2025-03-26. Whoever loses a right loses the function at once, without connecting anew.
-- One address, one key or a wrong key beside the right one cannot cut off the others: each has a share of the connections, a right key opens even where wrong ones were tried, and requests that call nothing have a limit (`limits.requests-a-minute`). A proxy on the same machine that SoulMCP does not know is refused, with a message that says what to enter in `trusted-proxies`.
+- One address, one key or a wrong key beside the right one cannot cut off the others: each has a share of the connections, a right key opens even where wrong ones were tried, and requests that call nothing have a limit (`limits.requests-a-minute`). Whoever shows no key gives way to a new connection (`listen.strangers`). A proxy on the same machine that SoulMCP does not know is refused, with a message that says what to enter in `trusted-proxies`.
 - The port can be encrypted (TLS 1.3 and 1.2) with a certificate of yours: `listen.tls.certificate` and `listen.tls.key`. A renewed one is used without a restart, and a broken one never replaces a good one. [Connecting from another machine](docs/remote.md) has this and the simpler ways.
 - Nobody is asked about a call that cannot work: it is refused at once. The question, and the answer the agent gets while it waits, say what exactly would happen.
 - What takes longer than 5 seconds goes on as a job: the agent gets its number, what it does and how far it is. `jobs.list` shows them, `jobs.wait` waits for the end, `jobs.cancel` stops one or takes back a question to a person. After a crash the agent is told what was cut off. Work of other plugins that goes on after their answer is in the same list (version 1.1 of the agreement `<plugin>:tools`).
 - Each key can have limits of its own for jobs at the same time and for waiting questions (`/soulmcp key limit`), and `limits.tick-ms` says how much of a tick agents may take.
 - What is dangerous waits for a person: `/soulmcp yes`, `no` and `details`, with buttons in the game. The agent is told how long the question stays open.
 - `/soulmcp stop` cuts off all agents, also after a restart, until `/soulmcp start`; so does a file named `STOP` in the folder of the plugin.
-- Every call is a line in `plugins/soulmcp/log/`.
+- Every call is a line in `plugins/soulmcp/log/`. A key with very much to say gets short lines for the rest of the day (`log.key-mb-a-day`), so that it does not push out the others.
 - What agents have done can be taken back: `undo.list` and `undo.run` for the agent, `/soulmcp undo` for people. `[undo]` in the settings says how long and how much is kept.
 - `worlds.load` loads and unloads worlds. `worlds.delete` deletes one after a person has agreed, and keeps it for `undo.run`.
 - `worlds.set` changes time, weather, border, spawn, difficulty and game rules of a world, and `undo.run` puts the old values back.
