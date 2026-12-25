@@ -208,8 +208,11 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `undo.list` | read | What you have done here and can take back, the newest first. undo.run does it. |  |  | yes | yes | yes | yes |
 | `undo.run` | change | Takes back something you have done, such as a deleted world or a changed game rule, by its number. What others have changed since then in the same place is lost. |  |  | yes | yes | yes | yes |
 | `world.map` | read | A picture of the ground from above, north at the top, with coordinates and players. Look here before you choose a place, and again after you have built. Darker water is deeper; brighter ground rises to the south. |  | yes | yes | yes | yes | yes |
+| `worlds.delete` | danger | Deletes a world with everything in it. Players go to the main world. Its folder is kept for a while, so that undo.run brings it back whole. The main world with its nether and end cannot be deleted. A person has to agree. |  |  |  |  | yes | yes |
 | `worlds.get` | read | Everything about one world: size, spawn, border, time, weather, difficulty and game rules. |  | yes | yes | yes | yes | yes |
-| `worlds.list` | read | The worlds that are loaded, with players and chunks. worlds.get tells more of one. |  | yes | yes | yes | yes | yes |
+| `worlds.list` | read | The worlds of the server, with players and chunks. worlds.get tells more of one that is loaded. |  | yes | yes | yes | yes | yes |
+| `worlds.load` | change | Loads a world that is on the disk, or saves and unloads one: `loaded: false`. Players in it go to the main world. Nothing of the world is lost, and after a restart the server loads the worlds it loads by itself. |  |  |  |  | yes | yes |
+| `worlds.set` | change | Changes one world: time, such as day or night, weather, border, spawn, difficulty and game rules, one or several at once. Others may share what is changed; the answer names it. |  |  |  | yes | yes | yes |
 
 ## Permissions
 

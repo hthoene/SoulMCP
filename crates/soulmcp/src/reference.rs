@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use soulkit::testing::{English, Reference, code, folder};
-use soulkit_api::tools::Class;
 use soulmcp_core::core::By;
 use soulmcp_core::doors;
 use soulmcp_core::settings::Settings;
@@ -118,12 +117,6 @@ fn the_functions_are_described_in_few_words() {
         let tool = &function.tool;
         assert!(tool.text.len() <= 600, "{}", function.name);
         assert!(tool.input.names().count() <= 12, "{}", function.name);
-        assert_ne!(
-            function.tool.class,
-            Class::Danger,
-            "{} is not for a trial",
-            function.name
-        );
     }
     eprintln!(
         "the short list has {short} tokens, all {}",

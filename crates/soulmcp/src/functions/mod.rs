@@ -101,10 +101,15 @@ const ALL: &[&[Entry]] = &[
     worlds::GROUP,
 ];
 
-/// All of them, for the register.
-pub fn source() -> Source {
+/// All of them, for the register, without what the `others` do better.
+pub fn source(others: &[Source]) -> Source {
+    let has_worlds = others
+        .iter()
+        .any(|other| other.plugin.as_deref() == Some("soulworlds"));
     let tools = ALL.iter().flat_map(|group| *group);
     let tools = tools.map(|entry| (entry.tool)());
+    let tools =
+        tools.filter(|tool| !has_worlds || !worlds::OF_SOULWORLDS.contains(&tool.name.as_str()));
     #[cfg(feature = "invented")]
     let tools = tools.chain(invented::tools());
     Source {

@@ -12,7 +12,6 @@ use super::Way;
 pub const WAY: Way = Way { kind: "call", back };
 
 /// Taken back by calling a function of ours with this input.
-#[allow(dead_code, reason = "for the functions that change something")]
 pub fn again(function: &str, input: impl Fields) -> How {
     How {
         kind: WAY.kind.to_owned(),
@@ -20,12 +19,12 @@ pub fn again(function: &str, input: impl Fields) -> How {
     }
 }
 
-fn back(call: &Call<'_>, _: &Undo, data: &Value) -> Result<(), Stop> {
+fn back(call: &Call<'_>, _: &Undo, data: &Value) -> Result<Option<String>, Stop> {
     let gone = || Stop::refused("The function that could take it back is gone.");
     let name = data["function"].as_str().unwrap_or_default();
     let register = call.register();
     let function = register.find(name).ok_or_else(gone)?;
     let input = data::to_data(data["input"].clone());
     let input = input.map_err(|wrong| Stop::Failed(wrong.to_string()))?;
-    super::super::run(&call.of(function, input)).map(|_| ())
+    super::super::run(&call.of(function, input)).map(|_| None)
 }

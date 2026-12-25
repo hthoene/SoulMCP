@@ -14,6 +14,7 @@
 //! | [`usage`], [`guard`], [`net`] | limits, wrong keys, addresses |
 //! | [`jobs`], [`journal`], [`told`] | questions to people, the log, what an agent is told |
 //! | [`undo`] | what can be taken back |
+//! | [`worlds`] | the folders of worlds on the disk |
 //! | [`settings`] | the settings of the plugin |
 
 #![forbid(unsafe_code)]
@@ -38,5 +39,6 @@ pub mod told;
 pub mod undo;
 pub mod usage;
 pub mod view;
+pub mod worlds;
 
 pub use crate::core::Core;

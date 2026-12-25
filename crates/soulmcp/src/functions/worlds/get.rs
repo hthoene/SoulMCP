@@ -2,17 +2,37 @@ use std::collections::BTreeMap;
 
 use soulkit_api::record;
 use soulkit_api::tools::Tool;
+use soulkit_server::sdk::BlockPos;
 use soulkit_server::sdk::abi::worlds::weather;
-use soulkit_server::sdk::{BlockPos, registry_entries};
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
 use super::super::places::{at, find, key, loaded, players, short};
 use super::super::tick::{failed, look};
 use super::super::{Own, Reply};
+use super::set::rules;
 
 /// Ticks of a day.
-const DAY: i64 = 24_000;
+pub const DAY: i64 = 24_000;
+
+/// By the numbers the game has for them.
+pub const DIFFICULTIES: [&str; 4] = ["peaceful", "easy", "normal", "hard"];
+
+/// The name of a difficulty.
+pub fn difficulty(number: i64) -> &'static str {
+    let place = usize::try_from(number).ok();
+    let name = place.and_then(|place| DIFFICULTIES.get(place));
+    name.copied().unwrap_or("hard")
+}
+
+/// The name of a weather.
+pub const fn sky(number: u32) -> &'static str {
+    match number {
+        weather::RAIN => "rain",
+        weather::THUNDER => "thunder",
+        _ => "clear",
+    }
+}
 
 record! {
     /// Which world.
@@ -103,12 +123,10 @@ impl Own for Get {
                 state,
             ))
         })?;
-        let (chunks, spawn, border, (block_entities, difficulty, hardcore)) = copied;
+        let (chunks, spawn, border, (block_entities, hard, hardcore)) = copied;
         let time = world.time().map_err(failed)?;
-        let sky = world.weather().map_err(failed)?;
-        let rules = registry_entries("minecraft:game_rule").unwrap_or_default();
-        let rules = rules.into_iter().filter_map(|rule| {
-            let rule = rule.strip_prefix("minecraft:").unwrap_or(&rule).to_owned();
+        let now = world.weather().map_err(failed)?;
+        let rules = rules().into_iter().filter_map(|rule| {
             let value = world.game_rule(&rule).ok()?;
             Some((rule, value))
         });
@@ -128,19 +146,8 @@ impl Own for Get {
             },
             day: time.div_euclid(DAY),
             time: time.rem_euclid(DAY),
-            weather: match sky.weather {
-                weather::RAIN => "rain",
-                weather::THUNDER => "thunder",
-                _ => "clear",
-            }
-            .to_owned(),
-            difficulty: match difficulty {
-                0 => "peaceful",
-                1 => "easy",
-                2 => "normal",
-                _ => "hard",
-            }
-            .to_owned(),
+            weather: sky(now.weather).to_owned(),
+            difficulty: difficulty(hard).to_owned(),
             hardcore,
             rules: rules.collect(),
         };

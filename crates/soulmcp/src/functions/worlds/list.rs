@@ -6,6 +6,7 @@ use soulmcp_core::told::Stop;
 use super::super::places::{key, loaded, players, seen};
 use super::super::tick::{failed, look};
 use super::super::{Own, Reply};
+use super::extra;
 
 record! {
     /// A world in short.
@@ -22,10 +23,12 @@ record! {
 }
 
 record! {
-    /// The worlds that are loaded.
+    /// The worlds of the server.
     pub struct Answer {
-        /// All of them, the main world first.
+        /// All that are loaded, the main world first.
         worlds: Vec<Short>,
+        /// The names of those that are only on the disk.
+        not_loaded: Vec<String>,
     }
 }
 
@@ -36,8 +39,8 @@ impl Own for List {
     type Output = Answer;
 
     fn tool() -> Tool {
-        let text =
-            "The worlds that are loaded, with players and chunks. worlds.get tells more of one.";
+        let text = "The worlds of the server, with players and chunks. worlds.get tells more of one that is \
+             loaded.";
         Tool::read("worlds.list", text).title("Worlds")
     }
 
@@ -53,6 +56,9 @@ impl Own for List {
                 loaded_chunks: u32::try_from(chunks).unwrap_or(u32::MAX),
             });
         }
-        Ok(Answer { worlds }.into())
+        let others = extra::all(call)?.into_values();
+        let not_loaded = others.filter(|extra| extra.world.is_none());
+        let not_loaded = not_loaded.map(|extra| extra.name).collect();
+        Ok(Answer { worlds, not_loaded }.into())
     }
 }
