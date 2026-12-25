@@ -2,7 +2,7 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulmcp_core::files::mask::has_sections;
 use soulmcp_core::files::rules::{is_of_player, is_program};
-use soulmcp_core::files::{Kind, Place, Rules};
+use soulmcp_core::files::{Kind, Place, Rules, Spot};
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::New;
@@ -69,11 +69,18 @@ fn is_no_trick(call: &Call<'_>, rules: &Rules, from: &Place, to: &Place) -> Resu
             "This name would make a program of it. plugins.install puts plugins where they belong.",
         ));
     }
-    let plugins = rules.server.path().join("plugins");
-    let comes_in = to.path().starts_with(&plugins) && !from.path().starts_with(&plugins);
+    let path = rules.server.path().join("plugins");
+    let plugins = Spot::of(&path);
+    let is_in = |place: &Place| match &plugins {
+        Some(plugins) => place.is_in(plugins),
+        None => place.path().starts_with(&path),
+    };
+    // Another name in the same folder puts nothing in, except for a folder that is one for plugins.
+    let is_renamed = from.path().parent() == to.path().parent() && (is_file || to.name != "wasm");
     let may_install = || call.is_by_person() || call.view.function("plugins.install").is_some();
     if (is_program(&from.name) || !is_file)
-        && (comes_in || is_file && to.path().parent() == Some(&plugins))
+        && is_in(to)
+        && !(is_in(from) && is_renamed)
         && !may_install()
     {
         return Err(Stop::refused(

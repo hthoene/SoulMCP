@@ -1,6 +1,7 @@
 //! The new content of a file: what an agent writes, brought together with what it could not see.
 
 use super::mask::{Lost, Mask, Masked};
+use crate::hide::HIDDEN;
 
 /// Lines of a difference that are told.
 const MOST_LINES: usize = 60;
@@ -62,6 +63,10 @@ pub struct Edited {
     pub gone: usize,
     /// How many lines come.
     pub come: usize,
+    /// Whether the agent has written exactly what it reads there.
+    pub is_same: bool,
+    /// Whether it has written a value itself that would be hidden from it.
+    pub has_secret: bool,
 }
 
 /// Whether all lines of a text end as Windows ends them.
@@ -96,7 +101,12 @@ pub fn edit(old: &str, change: Change<'_>, mask: impl Fn() -> Mask) -> Result<Ed
         }
     };
     let mut text = masked.restored(&new, mask()).map_err(NoEdit::Lost)?;
-    let mut edited = difference(&shown, &Masked::new(&text, mask()).text());
+    let after = Masked::new(&text, mask()).text();
+    let mut edited = difference(&shown, &after);
+    edited.is_same = new == shown;
+    // A line with something hidden that the agent did not leave as it reads it.
+    let is_own = |(shown, written): (&str, &str)| shown != written && shown.contains(HIDDEN);
+    edited.has_secret = after.split('\n').zip(new.split('\n')).any(is_own);
     if has_returns {
         text = text.replace('\n', "\r\n");
     }
@@ -135,7 +145,9 @@ pub fn is_whole(name: &str, old: &str, new: &str) -> Result<(), String> {
 /// What becomes of a file whose new content is known already.
 pub fn between(old: &str, new: String, mask: impl Fn() -> Mask) -> Edited {
     let shown = |text: &str| Masked::new(&text.replace("\r\n", "\n"), mask()).text();
-    let mut edited = difference(&shown(old), &shown(&new));
+    let before = shown(old);
+    let mut edited = difference(&before, &shown(&new));
+    edited.is_same = old == new && !before.contains(HIDDEN);
     edited.text = new;
     edited
 }
@@ -198,6 +210,7 @@ fn difference(old: &str, new: &str) -> Edited {
         lines,
         gone,
         come,
+        ..Edited::default()
     }
 }
 
@@ -239,6 +252,20 @@ mod tests {
             passage(text, "password", "note"),
             Err(NoEdit::Lost(_))
         ));
+    }
+
+    #[test]
+    fn a_right_guess_looks_like_a_wrong_one() {
+        let text = "password: one\nport: 1";
+        for guess in ["one", "two"] {
+            let new = format!("password: {guess}");
+            let edited = passage(text, "password: <hidden>", &new).unwrap();
+            assert!(edited.has_secret && !edited.is_same, "{guess}");
+            assert!(edited.lines.is_empty(), "{guess}");
+        }
+        let edited = passage(text, "port: 1", "port: 1").unwrap();
+        assert!(edited.is_same && !edited.has_secret);
+        assert!(!passage(text, "port: 1", "port: 2").unwrap().has_secret);
     }
 
     #[test]

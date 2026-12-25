@@ -142,9 +142,12 @@ fn files(file: &mut File) -> Result<Vec<Inside>, NoPlugin> {
     let mut end = Vec::new();
     file.take(tail).read_to_end(&mut end)?;
     let at = end.windows(4).rposition(|sign| sign == b"PK\x05\x06");
-    let end = at
-        .and_then(|at| end.get(at..))
-        .filter(|end| end.len() >= END);
+    // Something behind it could be a second list, which others would read instead of this one.
+    let is_last = |end: &&[u8]| {
+        let comment = number::<2>(end, 20).map(|length| length as usize);
+        comment.is_some_and(|length| end.len() == END + length)
+    };
+    let end = at.and_then(|at| end.get(at..)).filter(is_last);
     let end = end.ok_or_else(|| wrong("it is no package"))?;
     let fields = || {
         Some((
@@ -184,6 +187,15 @@ fn files(file: &mut File) -> Result<Vec<Inside>, NoPlugin> {
         rest = next;
     }
     Ok(files)
+}
+
+/// The file with this name. With two of them the server could read the other one.
+fn only<'a>(files: &'a [Inside], name: &str) -> Result<Option<&'a Inside>, NoPlugin> {
+    let mut all = files.iter().filter(|inside| inside.name == name);
+    match (all.next(), all.next()) {
+        (_, Some(_)) => Err(NoPlugin::Wrong(format!("it has {name} in it twice"))),
+        (own, None) => Ok(own),
+    }
 }
 
 /// What is in a file of a zip file, up to `most` bytes.
@@ -272,7 +284,8 @@ fn from_yaml(text: &str) -> Package {
     };
     let own = |wanted: &str| {
         let mut lines = text.lines().filter_map(|line| line.split_once(':'));
-        let found = lines.find(|(name, _)| *name == wanted);
+        // Of two the last one counts for the server.
+        let found = lines.rfind(|(name, _)| *name == wanted);
         found.map(|(_, value)| plain(value)).unwrap_or_default()
     };
     let mut needs = Vec::new();
@@ -364,8 +377,7 @@ pub fn look(file: &mut File, form: Form) -> Result<Package, NoPlugin> {
         Form::Wasm => from_wasm(file)?,
         Form::Java => {
             let files = files(file)?;
-            let mut names = ["paper-plugin.yml", "plugin.yml"].into_iter();
-            let own = names.find_map(|name| files.iter().find(|inside| inside.name == name));
+            let own = only(&files, "paper-plugin.yml")?.or(only(&files, "plugin.yml")?);
             let own = own.ok_or_else(|| {
                 wrong("it is no plugin for Paper or Spigot: plugin.yml is missing in it")
             })?;
@@ -373,7 +385,7 @@ pub fn look(file: &mut File, form: Form) -> Result<Package, NoPlugin> {
         }
         Form::Native => {
             let files = files(file)?;
-            let own = files.iter().find(|inside| inside.name == "plugin.toml");
+            let own = only(&files, "plugin.toml")?;
             let own = own.ok_or_else(|| {
                 wrong("it is no plugin for Soulshale: plugin.toml is missing in it")
             })?;
@@ -579,6 +591,20 @@ mod tests {
         let bad = zip(&[("plugin.toml", b"id = '../../evil'\nversion = '1'")]);
         assert!(matches!(read(&bad, Form::Native), Err(NoPlugin::Wrong(_))));
         let good = zip(&[("plugin.toml", b"id = 'shop'\nversion = '1'")]);
+        let about = |id: &str| format!("id = '{id}'\nversion = '1'").into_bytes();
+        let twice = [
+            ("plugin.toml", about("shop")),
+            ("plugin.toml", about("evil")),
+        ];
+        let twice = twice
+            .each_ref()
+            .map(|(name, text)| (*name, text.as_slice()));
+        assert!(matches!(
+            read(&zip(&twice), Form::Native),
+            Err(NoPlugin::Wrong(_))
+        ));
+        let more = [good.as_slice(), b"more"].concat();
+        assert!(matches!(read(&more, Form::Native), Err(NoPlugin::Wrong(_))));
         for at in 0..good.len() {
             let mut broken = good.clone();
             broken[at] ^= 0xff;

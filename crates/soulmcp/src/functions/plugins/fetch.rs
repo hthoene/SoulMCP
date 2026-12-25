@@ -41,6 +41,20 @@ pub fn allowed(sites: &[String], text: &str) -> Result<Address, String> {
         let is_below = rest.is_some_and(|rest| below.is_empty() || rest.starts_with('/'));
         address.host() == host.to_ascii_lowercase() && address.port() == PORT && is_below
     };
+    // Whoever opens a pull request has files below the address of a project there, too. Those of a
+    // release come from the project itself.
+    let is_release = || {
+        let parts: Vec<_> = path.split('/').skip(3).collect();
+        matches!(
+            parts[..],
+            ["releases", "download", _, _] | ["releases", "latest", "download", _]
+        )
+    };
+    if address.host() == "github.com" && !is_release() {
+        return Err("From github.com plugins come only out of releases: \
+             https://github.com/<owner>/<project>/releases/download/<version>/<file>."
+            .to_owned());
+    }
     if is_odd || !sites.iter().any(is_it) {
         return Err(if sites.is_empty() {
             "This server fetches no plugins: plugins.sites in the settings of SoulMCP is empty. A \
@@ -130,5 +144,17 @@ mod tests {
             assert!(!may(bad), "{bad}");
         }
         assert!(allowed(&[], "https://cdn.example.com/a.jar").is_err());
+        let sites = ["github.com/team".to_owned()];
+        let may = |path: &str| allowed(&sites, &format!("https://github.com/{path}")).is_ok();
+        assert!(may("team/shop/releases/download/v1/shop.soul"));
+        assert!(may("team/shop/releases/latest/download/shop.soul"));
+        for bad in [
+            "team/shop/raw/refs/pull/1/head/shop.soul",
+            "team/shop/files/1/shop.soul",
+            "other/shop/releases/download/v1/shop.soul",
+            "team/releases/download/v1/shop.soul",
+        ] {
+            assert!(!may(bad), "{bad}");
+        }
     }
 }

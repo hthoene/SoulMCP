@@ -69,6 +69,7 @@ pub fn rules(call: &Call<'_>) -> Result<Rules, Stop> {
     let sees_private = call.is_by_person() || view.rights.sees_private();
     Ok(Rules {
         worlds: grounds(call, &server)?,
+        logs: Spot::of(&server.join("logs")),
         server: Spot::of(&server).ok_or_else(gone)?,
         // One that is not there opens nothing.
         roots: roots
