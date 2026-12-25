@@ -12,6 +12,8 @@ use std::time::Duration;
 use crate::body::{End, Incoming};
 use crate::head::Head;
 use crate::line::{Answer, Line};
+use crate::tls::Tls;
+use crate::wire::Wire;
 
 /// Connections from one address that may be there before they have shown who they are.
 const MOST_STRANGERS: usize = 8;
@@ -26,7 +28,9 @@ pub struct Options {
     pub connections: usize,
     /// Proxies that are believed when they say whom they speak for.
     pub proxies: Vec<IpAddr>,
-    /// Time for the head.
+    /// What it encrypts with, if it does.
+    pub tls: Option<Arc<Tls>>,
+    /// Time for the head, and for the handshake before it.
     pub head_time: Duration,
     /// Time for the body.
     pub body_time: Duration,
@@ -35,12 +39,13 @@ pub struct Options {
 }
 
 impl Options {
-    /// The usual times and sizes.
+    /// The usual times and sizes, and nothing encrypted.
     pub const fn new(address: SocketAddr, connections: usize, proxies: Vec<IpAddr>) -> Self {
         Self {
             address,
             connections,
             proxies,
+            tls: None,
             head_time: Duration::from_secs(10),
             body_time: Duration::from_secs(30),
             most_body: 1024 * 1024,
@@ -256,31 +261,41 @@ impl<S: Service> Shared<S> {
         // Answers are written in one go.
         let _ = stream.set_nodelay(true);
         let _ = stream.set_write_timeout(Some(self.options.head_time));
-        let answered = self.answer(stream, from);
+        let wire = match &self.options.tls {
+            None => Wire::plain(stream),
+            Some(tls) => match Wire::encrypted(stream, tls) {
+                Ok(wire) => wire,
+                // It would be for a certificate that is refused when it is read.
+                Err(_) => return self.leave(from),
+            },
+        };
+        let answered = self.answer(&wire, from);
         if let Some(answer) = answered.unwrap_or_else(|end| end) {
-            let _ = answer.send(stream);
+            let _ = answer.send(&wire);
         }
-        self.finish(stream);
+        self.finish(&wire);
     }
 
     /// Ends the connection so that the answer arrives: whoever still sends would get an error
     /// before it.
-    fn finish(&self, stream: &TcpStream) {
-        let _ = stream.shutdown(Shutdown::Write);
-        let mut rest = Incoming::new(stream, Duration::from_secs(1).min(self.options.head_time));
+    fn finish(&self, wire: &Wire<'_>) {
+        wire.end();
+        // Nobody decrypts what nobody wants.
+        let rest = Wire::plain(wire.tcp());
+        let mut rest = Incoming::new(&rest, Duration::from_secs(1).min(self.options.head_time));
         rest.skip(256 * 1024);
-        let _ = stream.shutdown(Shutdown::Both);
+        let _ = wire.tcp().shutdown(Shutdown::Both);
     }
 
-    fn answer(&self, stream: &TcpStream, from: IpAddr) -> Result<Option<Answer>, End> {
-        let mut incoming = Incoming::new(stream, self.options.head_time);
+    fn answer(&self, wire: &Wire<'_>, from: IpAddr) -> Result<Option<Answer>, End> {
+        let mut incoming = Incoming::new(wire, self.options.head_time);
         let head = incoming.head();
         self.leave(from);
         let head = head?;
         let from = self.speaks_for(&head, from);
         let pass = self.service.admit(&head, from).map_err(Some)?;
         let body = incoming.body(&head, self.options.most_body, self.options.body_time)?;
-        let mut line = Line::new(stream);
+        let mut line = Line::new(wire);
         Ok(self.service.answer(pass, &head, &body, &mut line))
     }
 
@@ -308,3 +323,5 @@ impl<S: Service> Shared<S> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tls_tests;

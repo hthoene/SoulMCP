@@ -10,6 +10,7 @@
 //! | [`head`] | what a request says before its body, and what makes it refused |
 //! | [`Server`] | the port, a thread for each connection, and the end of all of them |
 //! | [`Line`] | the way back to the agent |
+//! | [`Tls`] | the certificate and key of the operator, if the port is encrypted |
 
 #![forbid(unsafe_code)]
 
@@ -17,7 +18,10 @@ mod body;
 pub mod head;
 mod line;
 mod server;
+mod tls;
+mod wire;
 
 pub use head::Head;
 pub use line::{Answer, Line};
 pub use server::{Options, Server, Service};
+pub use tls::{Files, Tls, TlsError};

@@ -1,8 +1,9 @@
 //! The way back to the agent.
 
 use std::fmt::Write as _;
-use std::io::{self, ErrorKind, Write};
-use std::net::TcpStream;
+use std::io;
+
+use crate::wire::Wire;
 
 /// An answer in one piece.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,7 +36,7 @@ impl Answer {
         }
     }
 
-    pub(crate) fn send(&self, mut stream: &TcpStream) -> io::Result<()> {
+    pub(crate) fn send(&self, wire: &Wire<'_>) -> io::Result<()> {
         let mut head = start(self.status);
         // Writing into a text cannot fail.
         let _ = write!(head, "Content-Length: {}\r\n", self.body.len());
@@ -53,7 +54,7 @@ impl Answer {
         head.push_str("\r\n");
         let mut bytes = head.into_bytes();
         bytes.extend_from_slice(&self.body);
-        stream.write_all(&bytes)
+        wire.write(&bytes)
     }
 }
 
@@ -81,14 +82,14 @@ fn start(status: u16) -> String {
 /// The way back to an agent: for an answer in several pieces, and to see whether it still waits.
 #[derive(Debug)]
 pub struct Line<'a> {
-    stream: &'a TcpStream,
+    wire: &'a Wire<'a>,
     is_open: bool,
 }
 
 impl<'a> Line<'a> {
-    pub(crate) const fn new(stream: &'a TcpStream) -> Self {
+    pub(crate) const fn new(wire: &'a Wire<'a>) -> Self {
         let is_open = false;
-        Self { stream, is_open }
+        Self { wire, is_open }
     }
 
     /// Sends an event with this JSON. The first one opens the stream; there is no other answer
@@ -110,20 +111,11 @@ impl<'a> Line<'a> {
             self.is_open = true;
         }
         all.extend(bytes);
-        self.stream.write_all(&all)
+        self.wire.write(&all)
     }
 
     /// Whether the agent has hung up, which takes back what it has asked for.
     pub fn is_gone(&self) -> bool {
-        let peek = || {
-            self.stream.set_nonblocking(true)?;
-            let peeked = self.stream.peek(&mut [0]);
-            self.stream.set_nonblocking(false)?;
-            peeked
-        };
-        match peek() {
-            Ok(count) => count == 0,
-            Err(error) => error.kind() != ErrorKind::WouldBlock,
-        }
+        self.wire.is_gone()
     }
 }

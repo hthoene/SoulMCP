@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """SoulMCP as agents see it, on a real server: both forms of the protocol, rights that change, the
 lockout, the emergency stop, what the functions say of a small world, what they do to the server,
-a world that is deleted and brought back, also by a server that is killed meanwhile, and what they do
-with players and hear in the chat. And that a run that is broken off does not disturb the next one.
+a world that is deleted and brought back, also by a server that is killed meanwhile, what they do
+with players and hear in the chat, and an encrypted connection whose certificate is renewed. And that
+a run that is broken off does not disturb the next one.
 
 usage: agents.py [trial]...
 
 Without a word all of them, side by side: connection, looks, paused, operates, deletes,
-killed, sets, players, chat, leftover.
+killed, sets, players, chat, encrypted (needs openssl),
+leftover.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
 Minecraft's EULA (https://aka.ms/MinecraftEULA).
@@ -21,6 +23,7 @@ import os
 import re
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -38,9 +41,16 @@ META = "io.modelcontextprotocol/"
 class Agent:
     """Speaks MCP with a key."""
 
-    def __init__(self, port, key, version=NEW):
-        self.port, self.key, self.version = port, key, version
+    def __init__(self, port, key, version=NEW, trusts=None):
+        """With a certificate it `trusts`, the connection is encrypted."""
+        self.port, self.key, self.version, self.trusts = port, key, version, trusts
         self.line = None
+
+    def connection(self):
+        if not self.trusts:
+            return http.client.HTTPConnection("127.0.0.1", self.port, timeout=70)
+        context = ssl.create_default_context(cafile=self.trusts)
+        return http.client.HTTPSConnection("localhost", self.port, timeout=70, context=context)
 
     def request(self, method, params=None, **others):
         """The connection with the answer to a request."""
@@ -53,7 +63,7 @@ class Agent:
             if "name" in params:
                 head["Mcp-Name"] = params["name"]
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
-        line = http.client.HTTPConnection("127.0.0.1", self.port, timeout=70)
+        line = self.connection()
         line.request("POST", "/mcp", body, head | others)
         return line, line.getresponse()
 
@@ -751,8 +761,83 @@ def leftover(name):
     return server
 
 
+class Pair:
+    """A certificate that trusts itself, for names such as DNS:localhost, and its key."""
+
+    def __init__(self, folder, name, names):
+        self.certificate, self.key = folder / f"{name}.pem", folder / f"{name}.key"
+        command = ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes"]
+        command += ["-days", "2", "-subj", "/CN=trial", "-addext", f"subjectAltName={names}"]
+        command += ["-keyout", self.key, "-out", self.certificate]
+        subprocess.run(command, check=True, capture_output=True)
+
+    def put(self, folder, key=None):
+        """Where the server looks for them, with the key of another pair if there is one."""
+        (folder / "fullchain.pem").write_bytes(self.certificate.read_bytes())
+        (folder / "privkey.pem").write_bytes((key or self).key.read_bytes())
+
+
+def encrypted(name):
+    """Agents of other machines come in encrypted, and the certificate is renewed while they do."""
+    own = TARGET / "server" / f"{name}-pairs"
+    own.mkdir(parents=True, exist_ok=True)
+    old, new = Pair(own, "old", "DNS:localhost"), Pair(own, "new", "DNS:*.example.com,DNS:localhost")
+    old.put(own)
+    server = Place()
+    check = server.check
+    tls = f'tls.certificate = "{own}/fullchain.pem"\ntls.key = "{own}/privkey.pem"\n'
+    server.begin(name, settings=f'address = "0.0.0.0"\n{tls}')
+    first = server.agent("first", "look")
+    text = (server.folder / "plugins/soulmcp/new-key.txt").read_text()
+    check("the address for the agent", f"https://localhost:{server.port}/mcp" in text, text.split()[0])
+    server.expect("the state", "soulmcp", f"https://localhost:{server.port}/mcp")
+
+    def answers(pair):
+        """Whether an agent that trusts this certificate is answered."""
+        first.trusts = pair.certificate
+        try:
+            return first.call("me")[0]
+        except ssl.SSLCertVerificationError:
+            return False
+
+    first.trusts = None
+    status, message = first.ask("tools/list")
+    check("not encrypted", status == 400 and "https://" in message["error"], message)
+    check("encrypted", answers(old) and not answers(new), "the wrong certificate")
+    first.trusts = old.certificate
+    line, stream = first.request("subscriptions/listen", {"notifications": {"toolsListChanged": True}})
+    heard = []
+    threading.Thread(target=lambda: heard.extend(iter(stream.readline, b"")), daemon=True).start()
+    check("listens", until(5, lambda: any(b"acknowledged" in text for text in heard)), heard)
+
+    start = len(server.lines)
+    new.put(own)
+    server.wait_for("the new certificate is in use", 10, start)
+    check("renewed", answers(new) and not answers(old), "still the old one")
+    server.expect("a right less", "soulmcp key deny first server.status", "may no longer use")
+    check("the open connection goes on", until(3, lambda: any(b"list_changed" in text for text in heard)), heard)
+
+    start = len(server.lines)
+    old.put(own, key=new)
+    server.wait_for("old one stays in use.*does not belong", 10, start)
+    check("a pair that does not match", answers(new) and not answers(old), "it is in use")
+    server.expect("says so", "soulmcp", "old one stays in use")
+    server.expect("reloads", "soulmcp reload", "")
+    check("still there after a reload", answers(new), "it is gone")
+    start = len(server.lines)
+    old.put(own)
+    server.wait_for("the new certificate is in use", 10, start)
+    check("mended", answers(old), "it is not")
+    server.stop()
+    secrets = [part for pair in (old, new) for part in pair.key.read_text().splitlines()[1:-1]]
+    check("no key in the log", not any(part in line for part in secrets for line in server.lines), "see the log")
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
 TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates, "deletes": deletes,
-          "killed": killed, "sets": sets, "players": players, "chat": chat, "leftover": leftover}
+          "killed": killed, "sets": sets, "players": players, "chat": chat, "encrypted": encrypted,
+          "leftover": leftover}
 
 
 if __name__ == "__main__":

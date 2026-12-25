@@ -96,10 +96,16 @@ SoulMCP listens on its own port with one address, `/mcp`, and speaks MCP over HT
 | **Certificate in SoulMCP** | a server without a proxy | SoulMCP (TLS 1.3 and 1.2) | `tls.certificate` and `tls.key`; read again when the files change |
 | **Rented server with a single port** | many | nobody yet | not possible today; Soulshale plans it without a date (gap G7) |
 
+How each is set up: [remote.md](remote.md).
+
 - **An address that is not local, without TLS, is refused** at the start with a message that names the ways above. `allow-plain = true` overrides it.
+- **The files of the certificate are looked at once a second.** A changed pair is taken when it has been the same for two looks, for new connections only. One that is broken or does not match is refused with a message on the console and in `/soulmcp`, and the old one stays in use. At the start, or with new paths in the settings, such a pair means that the port stays closed: never plain instead.
+- **Each mistake has its own message:** a file that cannot be read, no certificate or no key in it, a damaged one, a key with a password, a key of another certificate, only one of the two settings. What is in the key is never shown.
+- The handshake counts as part of the head: the same 10 seconds, the same number of connections. A plain request on the encrypted port gets a 400 that says so.
+- `/soulmcp key create`, `/soulmcp` and the console name the address with `https` and a name of the certificate; what it does not say stands there as `YOUR-SERVER`.
 - In Docker the plugin has to listen on `0.0.0.0` inside the container; the example in the settings file maps it with `-p 127.0.0.1:25590:25590`.
 - SoulMCP opens no connection to the outside by itself. There is no cloud service of ours.
-- A request with an `Origin` that is not allowed is refused (403), as MCP demands, so that no web page in a browser reaches a local SoulMCP. Pages of the very machine, such as a tool a developer runs on `localhost`, may ask from there; they need a key like everybody. `Host` is checked as well when the address is local.
+- A request with an `Origin` that is not allowed is refused (403), as MCP demands, so that no web page in a browser reaches a local SoulMCP. Pages of the very machine, such as a tool a developer runs on `localhost`, may ask from there; they need a key like everybody. `Host` is checked as well when the request comes from this machine: it has to name this machine, or a name in our certificate, which no foreign page has.
 
 ### 4.3 Which programs work
 
@@ -741,7 +747,8 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 
 | Section | Entries (default) |
 |---|---|
-| `[listen]` | `address` ("127.0.0.1"), `port` (25590), `allow-plain` (false), `origins` ([]), `trusted-proxies` ([]), `tls.certificate`, `tls.key`, `connections` (32) |
+| `[listen]` | `address` ("127.0.0.1"), `port` (25590), `allow-plain` (false), `origins` ([]), `trusted-proxies` ([]), `connections` (32) |
+| `[listen.tls]` | `certificate` (""), `key` ("") |
 | `[functions]` | `off` ([]), `new` ("allow" or "ask"; "allow"), `class` (table of changed classes) |
 | `[messages]`, `[colors]` | the common entries of all our plugins (SoulKit, docs/chat-design.md) |
 | `[levels.<name>]` | `based-on`, `rights` |

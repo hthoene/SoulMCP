@@ -185,7 +185,9 @@ impl Server {
                 .find(|(known, _)| *known == name)
                 .map(|(_, value)| *value)
         };
-        let admitted = self.gate.admit(&self.core, head, Some(bearer), from);
+        let is_certified = |name: &str| name == "mc.example.com";
+        let gate = &self.gate;
+        let admitted = gate.admit(&self.core, head, Some(bearer), from, is_certified);
         admitted.map_err(|closed| closed.status)
     }
 
@@ -279,6 +281,11 @@ fn only_a_key_opens() {
         );
     }
     assert!(server.admit(&[("host", "example.com")], &key, AWAY).is_ok());
+    // The name in our certificate, unless a proxy stands in between that nobody has told us of.
+    let certified = ("host", "mc.example.com:25590");
+    assert!(server.admit(&[certified], &key, HERE).is_ok());
+    let proxy = ("x-forwarded-for", "9.9.9.9");
+    assert_eq!(server.admit(&[certified, proxy], &key, HERE), Err(403));
 
     server.change(Change::Pause);
     assert_eq!(server.admit(&[here], &key, HERE), Err(403));

@@ -64,7 +64,7 @@ SoulMCP » The agent helper waits for you:
 | Players and chat | being built; the list of players is there |
 | Log file, backups, restart, settings of the server | being built |
 | Commands under the agent's own name | waits for Soulshale |
-| Encryption for agents on other machines | before the first release; until then an [SSH tunnel](docs/specification.md#42-from-another-machine) |
+| [Agents on other machines](docs/remote.md): SSH tunnel, private network, proxy or a certificate of yours | there |
 
 [All functions](docs/reference.md#functions-for-agents), with the level that has them.
 
@@ -96,6 +96,7 @@ Levels already have their place for functions that are still being built.
 | Page | What is in it |
 |---|---|
 | [Reference](docs/reference.md) | All commands, functions, permissions and settings |
+| [Connecting from another machine](docs/remote.md) | The four ways, and certificates |
 | [Specification](docs/specification.md) | How everything behaves, and what is planned |
 | [Architecture](docs/architecture.md) | How it is built, and in which order |
 | [Offering functions to agents](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md) | For authors of plugins, in any language; [an example](examples/shop) |
