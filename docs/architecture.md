@@ -91,7 +91,7 @@ flowchart TD
 | Listener | while an active key exists and `stop` is not in force | accepts, checks the number of connections, hands over |
 | One for each connection, up to 32 | from the first byte to the answer | reads a request, runs the core, writes the answer; waits if the call waits |
 | Watcher | together with the listener | once a second: the file `STOP`, keys whose time is over, questions nobody has answered |
-| Job | while a function runs that a person has agreed to | nobody may be connected for it any more |
+| Job | while a function runs that takes long, or that a person has agreed to | nobody may be connected for it any more |
 | Pictures | while one is made | section 9 |
 
 A connection that waits (`jobs.wait`, a stream that listens) keeps its thread: with 32 connections at most a waiting thread costs less than a second way to hold a connection, about 20 kB each. The log is written by the thread that has something to say; for **change** and **danger** the line has to be on the disk before the work begins anyway.
@@ -203,7 +203,13 @@ enum Answer { Yes, Off, Key, Plugin, Missing(Node) }   // who said no, for /soul
 
 The text for people is cleaned. The agent's own words ("because …") stand below it, marked as such.
 
-**Jobs.** `Jobs` holds at most 64: number, key, function, state, share done, result (up to 60 kB, one hour). Long work of our plugins runs there; SoulMCP keeps their order number and hears the end as an event (`<plugin>:done`, SoulKit 13). In S7 the same list gets MCP's Tasks as a second front.
+**Jobs.** What takes longer than a moment is a job: a function marked `long` runs on a thread of its own, and whoever called it waits 5 seconds. If it has ended by then, the agent gets the answer as always and there was no job; if not, it gets the number, what the job does and how far it is. So a number an agent knows is in the list from the first moment, and the function does nothing for it. In its body it calls `call.go_on()?` before each step, which is an error once the job was cancelled, SoulMCP stops, or the key has lost the right, one of its worlds or itself, and `call.is_at(share, "saving north")` to say how far it is. What cannot be stopped goes on to its end.
+
+`Jobs` holds at most 64: number, key, function, what it does, state, share done, result (up to 60 kB, one hour). `jobs.list`, `jobs.wait` and `jobs.cancel` see only those of their own key, and nobody is asked before a job is cancelled. Of the same call made twice while the first one runs there is one job. A question to a person is a job as well, and work that finds out that it needs a yes becomes one.
+
+**After a restart** the numbers go on where the log ends, so none comes twice. What had begun and has no end in the log is reported to its key as cut off, for a day: it may have happened in part. A question without an answer has done nothing. This is read before the first agent can connect, from the end of the last two days with jobs.
+
+In S7 the same list gets MCP's Tasks as a second front.
 
 **Events.** A ring of 1,000 entries, 1 MB at most, each with a running number. A handler of Soulshale is switched on with the first agent that waits for this kind and rests 10 minutes after the last (`set_armed` [R]). Chat is only kept while `chat.read` is allowed for at least one key.
 
@@ -265,7 +271,7 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
   - `undo/<number>.json` is on the disk before the work begins; `undo/<number>/` holds what is kept and gets it by one rename. So a crash leaves no doubt: an empty folder means that nothing has happened, or that it was taken back.
 - **Stop:** one atomic value, read before each request and each step of a job, set without any lock; the state is kept in a file. Connections are shut down from outside.
 - **Files:** opened piece by piece relative to an open folder, links not followed (`openat2` with `RESOLVE_BENEATH` on Linux; step by step elsewhere). No check of a path followed by an opening by name.
-- **Crash:** at the start jobs that began and did not end are found in the log and reported to the key as interrupted.
+- **Crash:** at the start jobs that began and did not end are found in the log and reported to the key as interrupted (section 7).
 
 ## 11. What comes from SoulKit
 

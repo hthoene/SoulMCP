@@ -40,8 +40,12 @@ pub struct OwnLimits {
     pub calls_a_minute: Option<u32>,
     /// Calls at the same time.
     pub calls_at_once: Option<u32>,
+    /// Jobs that run at the same time.
+    pub jobs_at_once: Option<u32>,
     /// Pictures a minute.
     pub pictures_a_minute: Option<u32>,
+    /// Questions to people that wait at the same time.
+    pub questions: Option<u32>,
 }
 
 /// The hash of a secret.

@@ -1,5 +1,6 @@
 //! The log of what agents do: `log/<day>.jsonl`, a line for each call.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::net::IpAddr;
@@ -42,6 +43,8 @@ pub enum What {
     Refused,
     /// It has run, or may have, and something was wrong.
     Failed,
+    /// It was cut off when SoulMCP stopped, and its agent does not know yet.
+    Interrupted,
     /// A person is asked.
     Asks,
     /// A person has agreed.
@@ -67,9 +70,12 @@ pub struct Line<'a> {
     /// What it was given. Secrets are blanked and long texts shortened when it is written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input: Option<&'a Value>,
-    /// The number of the question.
+    /// The number of the job, if it is one: long work, or a question to a person.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub question: Option<u64>,
+    pub job: Option<u64>,
+    /// What the job does, as its agent and people are told.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<&'a str>,
     /// The number with which it can be taken back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub undo: Option<u64>,
@@ -136,6 +142,40 @@ impl Journal {
             open.file.write_all(format!("{text}\n").as_bytes())?;
         }
         Ok(text)
+    }
+
+    /// The highest number of a job there was, and the last line of each job that has not ended. Looks
+    /// only at the last days, and at none before the day a job ended or began.
+    pub fn jobs(&self) -> (u64, Vec<Value>) {
+        const DAYS: usize = 7;
+        let (mut last, mut jobs) = (0, BTreeMap::<u64, Option<Value>>::new());
+        let days = self.days();
+        let mut is_last = false;
+        for (_, _, path) in days.iter().rev().take(DAYS) {
+            for line in end_of(path).unwrap_or_default().lines().rev() {
+                let Ok(line) = serde_json::from_str::<Value>(line) else {
+                    continue;
+                };
+                let Some(number) = line["job"].as_u64() else {
+                    continue;
+                };
+                last = last.max(number);
+                if matches!(
+                    line["what"].as_str(),
+                    Some("asks" | "begins" | "interrupted")
+                ) {
+                    jobs.entry(number).or_insert(Some(line));
+                } else {
+                    jobs.insert(number, None);
+                }
+            }
+            // Work can go on past midnight.
+            if is_last {
+                break;
+            }
+            is_last = last > 0;
+        }
+        (last, jobs.into_values().flatten().collect())
     }
 
     /// The last lines, the newest first, all or those of a key by its name.
@@ -243,7 +283,8 @@ mod tests {
             from: Some([127, 0, 0, 1].into()),
             function: "files.write",
             input: Some(input),
-            question: None,
+            job: None,
+            about: None,
             undo: None,
             person: None,
             ms: None,
@@ -281,7 +322,7 @@ mod tests {
         for number in 0..6 {
             let mut line = line(&input);
             line.key = if number % 2 == 0 { "even" } else { "odd" };
-            line.question = Some(number);
+            line.job = Some(number);
             journal
                 .write(&line, number * DAY / 2, &Log::default())
                 .unwrap();
@@ -289,9 +330,7 @@ mod tests {
         fs::write(folder.join("log/1970-01-04.jsonl"), "{ damaged\n").unwrap();
         let numbers = |key, count| -> Vec<_> {
             let lines = journal.last(key, count).into_iter();
-            lines
-                .map(|line| line["question"].as_u64().unwrap())
-                .collect()
+            lines.map(|line| line["job"].as_u64().unwrap()).collect()
         };
         assert_eq!(numbers(None, 3), [5, 4, 3]);
         assert_eq!(numbers(Some("odd"), 9), [5, 3, 1]);

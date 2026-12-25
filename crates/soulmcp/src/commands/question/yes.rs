@@ -5,6 +5,7 @@ use soulkit::command::kind::Choice;
 use soulkit::command::{Optional, Required};
 use soulkit::message::Message;
 use soulmcp_core::jobs::Job;
+use soulmcp_core::told::Told;
 
 use super::super::SOULMCP;
 use super::{CONFIRM, Question, person, take};
@@ -30,9 +31,14 @@ pub const COMMAND: Command = Command::new(&["yes"], CONFIRM, |given, call| {
         line = line.arg(job.asked.function.as_str()).arg(minutes);
     }
     // It may take long, and may need the tick this runs in.
-    beside(&state, move |state| {
-        state.gate.agreed(&state.core, state.as_ref(), &job, &person);
+    let number = job.number;
+    let begun = beside(&state, move |state| {
+        state.gate.work(&state.core, state.as_ref(), &job, Some(&person));
     });
+    if let Err(error) = begun {
+        let told = Told::error(format!("A person has agreed, but it cannot begin. {error}"));
+        state.gate.jobs.end(number, told, Instant::now());
+    }
     Ok(line.into())
 })
 .within(&SOULMCP)

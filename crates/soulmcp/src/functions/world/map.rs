@@ -168,9 +168,7 @@ fn read(call: &Call<'_>, world: World, ground: &mut Ground, below: i32) -> Resul
     let (mut missing, mut colors) = (0, Colors::default());
     let mut buffer = ChunkSections::new();
     for z in (north >> 4)..=(last(north) >> 4) {
-        if !call.is_wanted() {
-            return Err(Stop::refused("Nobody waits for the picture any more."));
-        }
+        call.go_on()?;
         let row: Vec<_> = ((west >> 4)..=(last(west) >> 4)).map(|x| (x, z)).collect();
         let copies = world.capture_chunks(&row).map_err(failed)?;
         for ((x, z), copy) in row.into_iter().zip(copies) {

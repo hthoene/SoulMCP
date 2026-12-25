@@ -69,6 +69,8 @@ pub enum Full {
     Calls(Duration),
     /// So many run already.
     AtOnce(u32),
+    /// So many jobs run already.
+    Jobs(u32),
     /// Too many pictures a minute: again after this time.
     Pictures(Duration),
 }

@@ -43,7 +43,8 @@ pub const COMMAND: Command = Command::new(&["undo"], "soulmcp.undo", |given, cal
     };
     let (sender, person) = (call.sender(), person(call));
     // It may take long, and may need the tick this runs in.
-    beside(&state, move |state| {
+    // Without a thread the console says so.
+    let _ = beside(&state, move |state| {
         let input: Data = data!({ "number": i64::from(number) });
         let gate = &state.gate;
         let told = gate.for_person(&state.core, state.as_ref(), "undo.run", input, &person);

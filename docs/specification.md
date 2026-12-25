@@ -346,6 +346,7 @@ It does not take back what happened before; for that there is 8.2.
 |---|---|---|
 | Calls | 120 a minute, 20 at once in a row | then "wait n seconds" |
 | Calls at the same time | 4 | |
+| Jobs at the same time | 4 | work that takes long goes on beside the calls |
 | Changed blocks | 5,000,000 a call, 50,000,000 an hour | besides SoulEdit's own limits |
 | Pictures | 20 a minute, one at a time for the server | |
 | Files | 1 MB a call, 100 MB a day written | |
@@ -353,7 +354,7 @@ It does not take back what happened before; for that there is 8.2.
 | Wrong keys from an address | 10 in a minute, then 10 minutes nothing | addresses of the own machine are only slowed down |
 | Share of the tick | 2 ms for all agents together | more work waits for the next tick |
 
-All are settings, for all and for each key; 0 switches one off.
+All are settings, for all and, except the last two, for each key; 0 switches one off, except for wrong keys. Those for blocks and files come with the functions that use them.
 
 ## 9. Text written by strangers
 
@@ -587,7 +588,7 @@ So the trial and most of S2 to S4 do not wait. There is no substitute meanwhile:
 
 ## 13. Long work and events
 
-**Long work.** A call answers within 50 seconds. What takes longer returns a job with its number at once: `{"job": 41, "state": "running", "done": 0.3}`. `jobs.wait(41)` answers when it ends, at the latest after 50 seconds. That works with every client. Clients that know MCP's extension "Tasks" get it in that form [R: Claude Code does]. A job goes on when the connection breaks and belongs to the key; its result is kept for an hour. At a restart, unfinished jobs are reported as interrupted.
+**Long work.** A call answers within 50 seconds. What takes longer than 5 seconds returns a job with its number: `{"job": 41, "what": "Back up all worlds", "state": "running", "done": 0.3, "doing": "saving north"}`. `jobs.list` shows all of the key, `jobs.cancel(41)` stops one after the step it is in, or takes back a question to a person. `jobs.wait(41)` answers when it ends, at the latest after 50 seconds. That works with every client. Clients that know MCP's extension "Tasks" get it in that form [R: Claude Code does]. A job goes on when the connection breaks and belongs to the key; its result is kept for an hour. At a restart, unfinished jobs are reported as interrupted.
 
 **Events.** `events.wait(kinds, after, seconds)` answers as soon as something of these kinds happens, or after at most 50 seconds, with a mark to go on from without missing anything.
 

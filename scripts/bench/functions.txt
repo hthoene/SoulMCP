@@ -77,10 +77,6 @@ schedule.list | read | What the server does by itself at certain times. | | {"ta
 schedule.add | danger | Lets the server do something by itself at certain times, such as a backup every night: a backup, a restart or a command. | when!:s=Such as daily 04:00, or every 30m.; do!:backup/restart/command=What to do.; command:s=The command, if it is one. | {"task":3,"when":"$when","do":"$do"}
 schedule.remove | danger | Ends something the server does by itself at certain times. | task!:i=Its number in schedule.list. | {"removed":"$task"}
 events.wait | read | Waits up to 50 seconds until something happens: a player joins, a backup ends, a tick takes long. | kinds!:l=What to wait for, such as player-joins.; seconds:i=How long, up to 50. | {"events":[],"mark":841}
-jobs.list | read | Your jobs: what still runs or waits for a person and how far it is, and what has ended within the last hour. | | {"jobs":[]}
-jobs.cancel | change | Cancels a job of yours: stops work that still runs, such as a backup, or takes back a call that waits for a person. | job!:i=Its number. | {"job":"$job","state":"cancelled"}
-undo.list | read | What you have changed and can still take back. | | {"changes":[{"number":8,"what":"souledit.set, 400 blocks","time":"2026-12-25T12:02:19Z"}]}
-undo.run | change | Takes back a change of yours. | number:i=Its number in undo.list; without it the last one. | {"undone":8}
 audit.read | read | What agents have done here: each call with key, time and result. | key:s=Only of this key.; since:s=Only later ones, such as 1d. | {"calls":[],"total":0}
 souledit.set | change | Fills a box with a block or a mix of blocks. | world:s=The world.; from!:p=One corner.; to!:p=The opposite corner.; block!:s=The block, or a mix such as 50%stone,50%andesite. | {"blocks":121,"edit":9}
 souledit.replace | change | Replaces blocks of some kinds in a box by others. | world:s=The world.; from!:p=One corner.; to!:p=The opposite corner.; what!:s=The blocks to replace.; block!:s=What comes there. | {"blocks":64,"edit":9}

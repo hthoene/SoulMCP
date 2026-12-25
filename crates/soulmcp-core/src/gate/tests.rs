@@ -28,6 +28,9 @@ record! {
 #[derive(Default)]
 struct Echo {
     asked: Mutex<Vec<u64>>,
+    begun: Mutex<Vec<Job>>,
+    /// Long work ends when this is set, or when it shall not go on.
+    is_over: AtomicBool,
     log: Mutex<Vec<String>>,
 }
 
@@ -36,6 +39,14 @@ impl Runner for Echo {
         match call.function.name.as_str() {
             "sample.asks" if !call.is_confirmed => Err(Stop::Ask("The place is Anna's.".into())),
             "sample.breaks" => panic!("on purpose"),
+            "sample.digs" => {
+                call.is_at(Some(0.5), "half way down");
+                while !self.is_over.load(Ordering::Acquire) {
+                    call.go_on()?;
+                    thread::yield_now();
+                }
+                Ok(json!({ "number": 1 }).into())
+            }
             "sample.unclear" => Err(Stop::Unclear("Gone.".into())),
             "sample.changes" if call.input != Data::Fields(BTreeMap::new()) => {
                 let how = How {
@@ -69,6 +80,11 @@ impl Runner for Echo {
             ("sample.destroys", Some(Data::Int(9))) => Ok(Some("Destroy 9 of 10.".to_owned())),
             _ => Ok(None),
         }
+    }
+
+    fn beside(&self, job: &Job) -> io::Result<()> {
+        self.begun.lock().unwrap().push(job.clone());
+        Ok(())
     }
 
     fn asked(&self, job: &Job) {
@@ -122,6 +138,10 @@ fn server(name: &str) -> Server {
             .title("Destroy")
             .preview()
             .of::<Input, Input>(),
+        Tool::change("sample.digs", "It digs for long.")
+            .title("Dig")
+            .long()
+            .of::<Input, Input>(),
         Tool::read("sample.asks", "It asks.").of::<Input, Input>(),
         Tool::read("sample.breaks", "It breaks.").of::<Input, Input>(),
         Tool::change("sample.unclear", "It is unclear.").of::<Input, Input>(),
@@ -141,7 +161,10 @@ fn server(name: &str) -> Server {
         .create("helper", "none", secret(), 0, By::Console)
         .unwrap();
     let server = Server {
-        gate: Gate::new(&folder, "0"),
+        gate: Gate {
+            quick: Duration::from_millis(20),
+            ..Gate::new(&folder, "0")
+        },
         core,
         runner: Echo::default(),
         id,
@@ -391,7 +414,7 @@ fn a_person_agrees_to_exactly_what_was_asked() {
     assert_eq!(*runner.asked.lock().unwrap(), [1, 2]);
 
     let job = gate.jobs.take(1, Instant::now()).unwrap();
-    gate.agreed(core, runner, &job, "Anna");
+    gate.work(core, runner, &job, Some("Anna"));
     let ended = |number| Far::of(&gate.jobs.get(number).unwrap()).fields();
     assert_eq!(ended(1)["answer"], json!({ "number": 5 }));
     let job = gate.jobs.take(2, Instant::now()).unwrap();
@@ -403,14 +426,14 @@ fn a_person_agrees_to_exactly_what_was_asked() {
     assert_eq!(answer["result"]["isError"], true);
     let job = gate.jobs.take(3, Instant::now()).unwrap();
     assert_eq!(job.asked.text, "The place is Anna's.");
-    gate.agreed(core, runner, &job, "Anna");
+    gate.work(core, runner, &job, Some("Anna"));
     assert_eq!(ended(3)["answer"], json!({ "number": 7 }));
 
     // The key has lost the function meanwhile.
     server.call("sample_destroys", &json!({}));
     server.change(Change::Right(Entry::parse("-sample.destroys").unwrap()));
     let job = gate.jobs.take(4, Instant::now()).unwrap();
-    gate.agreed(core, runner, &job, "Anna");
+    gate.work(core, runner, &job, Some("Anna"));
     assert!(
         ended(4)["why"]
             .as_str()
@@ -457,6 +480,118 @@ fn what_can_be_taken_back_is_written_down_with_the_call() {
     assert!(!told.is_error);
     assert_eq!(server.gate.journal.last(Some("Anna"), 9).len(), 2);
     assert_eq!(server.gate.undos.list(Some(&server.id)).len(), 1);
+}
+
+/// Runs `test` while another thread does the work of all jobs that have begun.
+fn while_working(server: &Server, test: impl FnOnce()) {
+    let is_done = AtomicBool::new(false);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_done.load(Ordering::Acquire) {
+                let begun = server.runner.begun.lock().unwrap().pop();
+                if let Some(job) = begun {
+                    server.gate.work(&server.core, &server.runner, &job, None);
+                }
+                thread::yield_now();
+            }
+        });
+        let tested = catch_unwind(AssertUnwindSafe(test));
+        server.runner.is_over.store(true, Ordering::Release);
+        is_done.store(true, Ordering::Release);
+        tested.unwrap();
+    });
+}
+
+impl Server {
+    fn end_of(&self, number: u64) -> Far {
+        let wait = Duration::from_secs(10);
+        let job = self.gate.jobs.wait(number, &self.id, wait, true, &|| true);
+        Far::of(&job.unwrap())
+    }
+}
+
+#[test]
+fn long_work_has_a_number_from_the_first_moment() {
+    let server = server("long");
+    let jobs = &server.gate.jobs;
+    while_working(&server, || {
+        let answer = server.call("sample_digs", &json!({ "number": 3 }));
+        assert_eq!(answer["result"]["isError"], false);
+        let fields = &answer["result"]["structuredContent"];
+        assert_eq!(
+            (&fields["job"], &fields["state"]),
+            (&json!(1), &json!("running"))
+        );
+        assert_eq!(
+            (&fields["what"], &fields["done"]),
+            (&json!("Dig: number 3"), &json!(0.5))
+        );
+        // Called again it is the same one.
+        assert!(
+            server
+                .says("sample_digs", &json!({ "number": 3 }))
+                .contains("\"job\":1,")
+        );
+        // Cancelled, it stops at its next step.
+        assert!(jobs.cancel(1, &server.id, Instant::now()).is_some());
+        let end = server.end_of(1);
+        assert_eq!((end.state, end.share), ("not done", None));
+        assert!(end.why.unwrap().starts_with("It was cancelled."));
+        // So does one whose key loses the right.
+        server.call("sample_digs", &json!({ "number": 4 }));
+        server.change(Change::Right(Entry::parse("-sample.digs").unwrap()));
+        assert!(
+            server
+                .end_of(2)
+                .why
+                .unwrap()
+                .starts_with("Your key may not")
+        );
+        server.change(Change::Reset(Entry::parse("sample.digs").unwrap()));
+        // Whoever is quick answers at once and leaves no job.
+        server.runner.is_over.store(true, Ordering::Release);
+        assert_eq!(
+            server.says("sample_digs", &json!({ "number": 5 })),
+            "{\"number\":1}"
+        );
+        assert_eq!(jobs.of(&server.id).len(), 2);
+    });
+}
+
+#[test]
+fn what_was_cut_off_is_told_after_the_next_start() {
+    let server = server("cut-off");
+    // As if the server had crashed: nobody does the work, and nobody answers.
+    server.call("sample_digs", &json!({ "number": 3 }));
+    let job = server.gate.jobs.get(1).unwrap();
+    let (view, visitor) = (server.core.view(&server.id).unwrap(), server.visitor());
+    let begins = Line {
+        what: What::Begins,
+        about: Some(&job.asked.text),
+        job: Some(1),
+        ..line(What::Begins, &view, &visitor, "sample.digs")
+    };
+    server
+        .gate
+        .write(&server.core, &server.runner, &begins)
+        .unwrap();
+    server.call("sample_destroys", &json!({ "number": 9 }));
+    let start = || {
+        let gate = Gate::new(server.core.folder(), "0");
+        gate.catch_up(&server.core, &server.runner);
+        gate.jobs
+    };
+    let jobs = start();
+    let end = |number| Far::of(&jobs.get(number).unwrap());
+    assert_eq!(end(1).what, "Dig: number 3");
+    assert!(end(1).why.unwrap().contains("may have happened in part"));
+    assert_eq!(end(2).what, "Destroy 9 of 10.");
+    assert!(end(2).why.unwrap().contains("nothing has happened"));
+    // It is told once, and its number does not come again.
+    let jobs = start();
+    assert_eq!(jobs.of(&server.id), []);
+    let (job, _) = jobs.start(job.asked, 0).unwrap();
+    assert_eq!(job.number, 3);
 }
 
 #[test]
