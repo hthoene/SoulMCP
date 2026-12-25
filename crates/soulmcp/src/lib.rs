@@ -2,7 +2,7 @@
 //!
 //! One file per command below `commands`; what they share is in `state`.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod commands;
 mod connection;

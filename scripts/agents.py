@@ -163,8 +163,7 @@ def looks(name):
     wool = next(letter for letter, kind in told["legend"].items() if kind == "red_wool")
     tower = [layer for layer in told["layers"] if layer["y"] == -60]
     check("the tower in letters", tower and tower[0]["up-to"] == -50 and [row[1:5] for row in tower[0]["rows"]] == [wool * 4] * 2, told)
-    packed = tells("packed", "world_blocks", lambda told: told["layers"], **corners, **{"as": "packed"})
-    print(f"      packed: {packed['layers'][:3]}")
+    tells("packed", "world_blocks", lambda told: told["layers"][0]["rows"][0][0] == "6", **corners, **{"as": "packed"})
     box = {"from": [0, -64, 0], "to": [47, 319, 47], "as": "layers"}
     pages, at, seen = 0, -64, []
     while at is not None and pages < 60:
@@ -190,6 +189,25 @@ def looks(name):
     tells("the rest", "entities_list", lambda more: len(more["entities"]) == 1 and "next" not in more
           and more["entities"][0]["id"] not in [one["id"] for one in told["entities"]],
           kind="cow", around=[40, -60, 6], radius=2, after=told["next"])  # fmt: skip
+
+    def looked(what, kind, name, is_right):
+        return tells(what, "game_lookup", is_right, kind=kind, name=name)
+
+    looked("a recipe", "recipe", "lodestone", lambda told: told["recipes"][0]["rows"] == ["BBB", "BAB", "BBB"]
+                  and told["recipes"][0]["letters"]["A"] == "iron_ingot")  # fmt: skip
+    looked("several recipes", "recipe", "iron ingot", lambda told: {r["at"] for r in told["recipes"]}
+                  == {"crafting-table", "smelting", "blasting"})  # fmt: skip
+    looked("a special one", "recipe", "firework rocket", lambda told: told["total"] >= 1)
+    looked("what fits on a sword", "item", "Iron Sword", lambda told: "sharpness" in told["about"]["enchantments"]
+                  and "protection" not in told["about"]["enchantments"] and told["about"]["durability"] == 250)  # fmt: skip
+    looked("a block", "block", "oak_stairs", lambda told: told["about"]["properties"]["half"] == ["top", "bottom"]
+                  and "mineable/axe" in told["about"]["tags"])  # fmt: skip
+    looked("an entity", "entity", "zombie", lambda told: told["about"]["category"] == "monster" and told["total"] > 3)
+    looked("a biome", "biome", "minecraft:plains", lambda told: told["about"]["temperature"] == 0.8)
+    looked("an enchantment", "enchantment", "sharp", lambda told: told["about"]["max_level"] == 5)
+    looked("many", "block", "", lambda told: told["total"] > 1000 and len(told["names"]) == 100)
+    well, told = agent.call("game_lookup", kind="potion", name="speed")
+    check("an unknown kind", not well and "enchantment" in told, told)
     server.stop()
     check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
     return server

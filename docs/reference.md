@@ -199,6 +199,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | Function | Class | What it does | none | look | moderate | build | operate | full |
 |---|---|---|---|---|---|---|---|---|
 | `entities.list` | read | Entities such as animals, monsters, dropped items and armor stands: how many of each kind, and where they are. By kind, area or name. Only in loaded chunks; players are in players.list. |  | yes | yes | yes | yes | yes |
+| `game.lookup` | read | Looks something up in this version of the game: how to craft an item, which enchantments fit on it, names and properties of blocks, items, entities, biomes and enchantments. Also what data packs have added. |  | yes | yes | yes | yes | yes |
 | `jobs.cancel` | change | Cancels a job of yours: stops work that still runs, such as a backup, after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
 | `jobs.list` | read | Your jobs: what still runs and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
 | `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it, or how far it is. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |

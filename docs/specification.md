@@ -544,7 +544,7 @@ Each of these comes from the plugin itself, through the interface of section 16.
 |---|---|---|---|---|
 | `scoreboard.read`, `scoreboard.change` | objectives, scores, teams | r, c | yes | S5 |
 | `bossbars.*`, `advancements.*` | show, set, grant | r, c | yes | S5 |
-| `game.lookup` | names and properties of blocks, items, entities, biomes, recipes, enchantments of this version, with the languages the server has | r | yes | S2 |
+| `game.lookup` | names and properties of blocks, items, entities, biomes, enchantments of this version with their tags; how an item is made; which enchantments fit on it. With what data packs and plugins have added. Names in other languages are missing: the server does not give them to plugins | r | yes, except languages | S2 |
 | `datapacks.list` | with state | r | yes | S5 |
 | `datapacks.write`, `datapacks.switch` | writes files of a pack, checks them, switches it on | d | writing yes, switching (a) | S6 |
 

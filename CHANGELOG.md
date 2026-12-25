@@ -16,6 +16,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `worlds.set` changes time, weather, border, spawn, difficulty and game rules of a world, and `undo.run` puts the old values back.
 - Functions that look at the server: `server.status`, `server.crowded`, `players.list`, `worlds.list`, `worlds.get`, and `world.map`, a picture of the world from above. They take at most 2 ms of a tick on average, and answer while an empty server pauses, too.
 - `world.blocks` counts the blocks of a box or gives them as layers of text, `world.heights` finds the ground, water and flat places to build on, `entities.list` lists animals, monsters and items by kind, area and name. Names people have given are marked as foreign text.
+- `game.lookup` tells how something is crafted, which enchantments fit on an item, and the properties and tags of blocks, items, entities, biomes and enchantments of this version, data packs included.
 - `/soulmcp log [key]` shows the last calls.
 - Messages follow the common design of our plugins; `[messages]` and `[colors]` in the settings change it.
 - Keys for agents with levels, rights, worlds and limits, kept as hashes in `plugins/soulmcp/keys.toml`.

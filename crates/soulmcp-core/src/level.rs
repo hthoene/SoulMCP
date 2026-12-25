@@ -22,6 +22,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
         &[
             "soulmcp.world.*",
             "entities.list",
+            "game.lookup",
             "jobs.cancel",
             "jobs.list",
             "jobs.wait",

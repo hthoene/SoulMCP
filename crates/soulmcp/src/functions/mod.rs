@@ -6,6 +6,7 @@
 mod entities;
 #[cfg(test)]
 mod finding;
+mod game;
 #[cfg(feature = "invented")]
 mod invented;
 mod jobs;
@@ -96,6 +97,7 @@ impl Entry {
 const ALL: &[&[Entry]] = &[
     me::GROUP,
     entities::GROUP,
+    game::GROUP,
     jobs::GROUP,
     players::GROUP,
     server::GROUP,

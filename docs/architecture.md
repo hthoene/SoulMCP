@@ -263,6 +263,8 @@ Soulshale draws no pictures and does not want to; it gives the colours and the b
 
 **As text** (`functions/world/area.rs`). `world.blocks` and `world.heights` copy a box row by row of chunks beside the ticks, never load or generate one, and say how many are missing. Each section is counted by the numbers of its palette, so a name is looked up once and not for each block. An answer stays within `answers.size-kb`.
 
+**The game** (`functions/game/`). `game.lookup` reads registries, tags and recipes, from any thread and without a world. Nothing is kept: a recipe costs a walk over all of them, about 10 ms beside the ticks. The SDK can make recipes but not read them, so `recipes.rs` copies the record of the ABI; it is the only file with unsafe code.
+
 Grid, numbers and the frame are drawn with a small font of our own. One picture at a time; everything is freed afterwards.
 
 ## 10. Log, undo, stop
@@ -395,7 +397,7 @@ Their answer describes `dev` as read, is advice and no promise. What the plan re
 
 ## 16. Gaps in Soulshale
 
-Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered all of them on 2026-12-25. **No date is promised for any**, so the plan does not count on one.
+Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered those with an answer below on 2026-12-25. **No date is promised for any**, so the plan does not count on one.
 
 | | Missing | Needed for | Weight | Answer |
 |---|---|---|---|---|
@@ -412,6 +414,8 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered a
 | **G12** | since when the server runs | `server.status` | low | on `dev`: `server::uptime()`, comes with the next release |
 | **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low | no: `describe` of the agreement (section 8) is enough and stays |
 | **G13** | subscribing to an event of another plugin after `load` in the SDK; the server itself allows it | hearing from plugins that are only found later | low, orders do without | reported |
+| **G14** | reading a recipe in the SDK, which can only make one | `game.lookup` | low; one file reads the record of the ABI with `unsafe` | reported |
+| **G15** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup` finds things by their ids only | low | reported |
 
 Events to agents (MC12) need nothing new: an answer written bit by bit works on today's port, with a line at least every 30 seconds.
 
