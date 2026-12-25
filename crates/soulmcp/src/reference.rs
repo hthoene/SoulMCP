@@ -37,7 +37,7 @@ const EXTRA: &[(&str, &str)] = &[
     ),
     (
         "soulmcp.see.private",
-        "Giving a key the right to see addresses of players.",
+        "Giving a key the right to see addresses of players, private messages, and when exactly somebody was here.",
     ),
     (
         "soulmcp.world.<world>",

@@ -2,7 +2,7 @@
 //!
 //! One file per command below `commands`; what they share is in `state`.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 mod commands;
 mod connection;
@@ -52,6 +52,7 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         foreign.listen(load)?;
         heard::listen(load)?;
         functions::operator::listen(load)?;
+        functions::chat::listen(load)?;
         state.connect(foreign.clone(), Arc::clone(kit.texts()));
         Ok(Self { state, foreign })
     }

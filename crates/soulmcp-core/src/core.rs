@@ -257,6 +257,17 @@ impl Core {
             .any(|(_, key)| !key.is_paused && !key.has_ended(now))
     }
 
+    /// What each key sees that counts now.
+    pub fn active_views(&self, now: u64) -> Vec<Arc<View>> {
+        let keys = locked(&self.keys);
+        let active = keys
+            .iter()
+            .filter(|(_, key)| !key.is_paused && !key.has_ended(now));
+        let ids: Vec<_> = active.map(|(id, _)| id.to_owned()).collect();
+        drop(keys);
+        ids.iter().filter_map(|id| self.view(id)).collect()
+    }
+
     /// All functions.
     pub fn register(&self) -> Arc<Register> {
         Arc::clone(&self.decided().register)

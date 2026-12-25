@@ -5,7 +5,9 @@
 //! it begins.
 
 mod again;
+mod bans;
 mod list;
+mod places;
 mod run;
 mod world;
 
@@ -17,6 +19,8 @@ use soulmcp_core::undo::Undo;
 use super::Entry;
 
 pub use again::again;
+pub use bans::bans;
+pub use places::places;
 pub use world::{KEPT, world};
 
 pub const GROUP: &[Entry] = &[Entry::of::<list::List>(), Entry::of::<run::Run>()];
@@ -30,4 +34,4 @@ struct Way {
     back: fn(call: &Call<'_>, undo: &Undo, data: &Value) -> Result<Option<String>, Stop>,
 }
 
-const WAYS: &[Way] = &[again::WAY, world::WAY];
+const WAYS: &[Way] = &[again::WAY, bans::WAY, places::WAY, world::WAY];

@@ -119,6 +119,7 @@ impl State {
     pub fn connect(self: &Arc<Self>, foreign: Foreign, texts: Arc<Texts>) {
         let _ = self.own.set(Arc::downgrade(self));
         let _ = self.foreign.set(foreign);
+        functions::voice::use_texts(Some(Arc::clone(&texts)));
         let _ = self.texts.set(texts);
         self.use_look();
     }
@@ -148,6 +149,8 @@ impl State {
         for job in jobs {
             let _ = job.join();
         }
+        functions::chat::follow(&self.core, true);
+        functions::voice::use_texts(None);
         let _ = self.forget_new_key();
     }
 

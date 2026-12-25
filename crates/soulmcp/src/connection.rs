@@ -17,6 +17,7 @@ use soulmcp_core::protocol::{Wrong, code};
 use soulmcp_core::settings::Listen;
 use soulmcp_http::{Answer, Head, Line, Options, Server, Service};
 
+use crate::functions;
 use crate::state::State;
 
 /// The emergency stop as a file, for when nobody can type commands. It outlives a restart.
@@ -95,6 +96,7 @@ impl Connection {
         if !state.is_on_server() {
             return;
         }
+        functions::chat::follow(&state.core, state.gate.is_over());
         let mut open = locked(&self.open);
         *locked(&self.problem) = None;
         let is_wanted = !state.gate.is_over() && state.core.has_active_key(now());
@@ -192,6 +194,7 @@ fn watch(state: &Arc<State>, server: &Server<Desk>, is_over: &AtomicBool) {
         thread::park_timeout(SECOND);
         server.connections();
         state.gate.tidy(&state.core, state.as_ref());
+        functions::chat::follow(&state.core, state.gate.is_over());
         let settings = state.core.settings.get();
         if state.gate.undos.is_due(now(), &settings.undo) {
             let own = Arc::clone(state);

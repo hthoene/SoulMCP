@@ -199,12 +199,23 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | Function | Class | What it does | none | look | moderate | build | operate | full |
 |---|---|---|---|---|---|---|---|---|
 | `backups.create` | change | Makes a backup, a safety copy of all loaded worlds, now, while the server goes on: buildings, chests and inventories. Plugins, their data and settings are not in it. |  |  |  |  | yes | yes |
+| `chat.read` | read | What players have said in the chat, the newest last: the recent messages, those of one player, or what is new since your last look. Private messages are left out unless your key may see them. |  |  | yes |  | yes | yes |
+| `chat.say` | change | Says something in the chat to all players. They see your name and that you are an AI agent. players.message writes to single players, or shows a title. |  |  | yes |  | yes | yes |
 | `jobs.cancel` | change | Cancels a job of yours: stops work that still runs after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
 | `jobs.list` | read | Your jobs: what still runs, such as a backup, and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
 | `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it, or how far it is. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
 | `log.read` | read | What the server and its plugins have written into the log today, the newest first: errors, warnings, who came and went, commands. For what is wrong ask for the level warning. The same line many times is told once with its number. Passwords are hidden, and addresses of players too unless your key may see them. |  | yes | yes | yes | yes | yes |
 | `me` | read | What your key may do here, and what a person has to agree to first. | yes | yes | yes | yes | yes | yes |
+| `players.ban` | change | Bans players, such as griefers, or addresses: they are sent away and cannot come back until players.unban. There are no bans with an end. A person has to agree if it is many players, an operator or an address. |  |  | yes |  | yes | yes |
+| `players.bans` | read | Who is banned, players and addresses: since when, by whom and why. Addresses are numbers unless your key sees private data. |  | yes | yes | yes | yes | yes |
+| `players.find` | read | Finds players who have been here by a part of their name, whether they are online or not. players.get tells more of one. |  | yes | yes | yes | yes | yes |
+| `players.get` | read | Everything about one player, also if they are offline: when they were first and last seen, how long they have played, where they are, health, statistics such as deaths, and whether they are banned, on the whitelist or an operator. |  | yes | yes | yes | yes | yes |
+| `players.kick` | change | Kicks players out of the game: they are sent away with a reason and can join again at once. players.ban keeps them out. A person has to agree if it is many. |  |  | yes |  | yes | yes |
 | `players.list` | read | Who is online: world, position, mode, health and how fast their connection is. |  | yes | yes | yes | yes | yes |
+| `players.message` | change | Sends a message to one player, several or everybody in the game: in the chat, as a title, or as a line above the hotbar (action bar). In the chat they see that it comes from you, an AI agent. |  |  | yes |  | yes | yes |
+| `players.teleport` | change | Teleports players to another player, to a position, or to the spawn of a world. undo.run brings them back. A person has to agree if it is many. |  |  | yes |  | yes | yes |
+| `players.unban` | change | Lifts the ban of players or addresses (pardon): they can join again. Says who was not banned at all. |  |  | yes |  | yes | yes |
+| `players.whitelist` | change | The whitelist, the list of players who are allowed to join: says who is on it and whether it is on, adds players and removes them, and switches it on or off. |  |  | yes |  | yes | yes |
 | `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. If players say that it lags or stutters, farms and heaps of items that slow the server down show up here. |  | yes | yes | yes | yes | yes |
 | `server.restart` | danger | Restarts the server after a countdown that players see, or calls a planned restart off with cancel. The connection breaks then; when the server is back, last-restart in server.status says that it worked. What server.set has changed is as before after it. |  |  |  |  | yes | yes |
 | `server.set` | change | Changes settings of the server: message of the day, player limit, view distance, protected spawn, when it pauses while empty. It counts at once and until the next restart. A shorter view distance takes work off a slow server. |  |  |  |  | yes | yes |
@@ -246,7 +257,7 @@ those they have themself.
 | `soulmcp.key.view` | operators | `/soulmcp key view` |
 | `soulmcp.log` | operators | `/soulmcp log` |
 | `soulmcp.reload` | operators | `/soulmcp reload` |
-| `soulmcp.see.private` | operators | Giving a key the right to see addresses of players. |
+| `soulmcp.see.private` | operators | Giving a key the right to see addresses of players, private messages, and when exactly somebody was here. |
 | `soulmcp.start` | operators | `/soulmcp start` |
 | `soulmcp.status` | operators | `/soulmcp status` |
 | `soulmcp.stop` | operators | `/soulmcp stop` |
@@ -291,6 +302,7 @@ Questions to a person before an agent does something.
 | `default` | `"danger"` | What new keys ask for: "danger", "all" (changes too), "after-foreign-text" (changes too, for half an hour after the agent has read text of strangers). Only the console can switch the questions off, for a single key: /soulmcp key confirm. |
 | `wait-minutes` | `10` | Minutes until a question without an answer means no. |
 | `always-minutes` | `60` | Minutes for which "always" agrees to the same function for the same key. |
+| `players` | `5` | Players an agent may kick, ban or move at once without a question. 0 asks for each. |
 
 ### `[limits]`
 
@@ -324,6 +336,14 @@ What agents do is written into log/\<day>.jsonl, refused calls too.
 | `days` | `90` | Days it is kept. |
 | `size-mb` | `1000` | Megabytes all of it takes at most. The oldest day goes first. |
 | `also-console` | `false` | Whether the console shows it as well, for servers that collect their log elsewhere. |
+
+### `[private]`
+
+What players say and do. You answer for what leaves the server through an agent.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `chat-lines` | `2000` | Lines of the chat that are kept for chat.read, in memory only, and only while there is a key that may read them. 0 keeps none. |
 
 ### `[undo]`
 
