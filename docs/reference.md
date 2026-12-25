@@ -355,7 +355,7 @@ What agents do is written into log/\<day>.jsonl, refused calls too. Of a day wit
 |---|---|---|
 | `days` | `90` | Days it is kept. |
 | `size-mb` | `1000` | Megabytes all of it takes at most. The oldest file goes first. |
-| `key-mb-a-day` | `20` | Megabytes one key writes in a day. After that its lines are short ones for the rest of the day: the function, what became of it, and only the hash of the input. So no agent pushes out what the others have done. 0 means no limit; /soulmcp key limit has one for a single key. |
+| `key-mb-a-day` | `20` | Megabytes one key writes in a day. After that its lines are short ones for the rest of the day: the function, what became of it, and only the hash of the input. So no agent pushes out what the others have done. Never more than a twentieth of size-mb. 0 means no limit; /soulmcp key limit has one for a single key. |
 | `also-console` | `false` | Whether the console shows it as well, for servers that collect their log elsewhere. |
 
 ### `[private]`
