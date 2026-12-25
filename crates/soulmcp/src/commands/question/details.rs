@@ -5,10 +5,11 @@ use soulkit::command::page::page;
 use soulkit::command::{Required, Setting};
 use soulkit::message::{Message, Tone};
 use soulkit_api::tools::json::from_data;
+use soulmcp_core::hide::plain;
 use soulmcp_core::journal::whole;
 
 use super::super::SOULMCP;
-use super::{CONFIRM, Question, asked, plain};
+use super::{CONFIRM, Question, asked};
 use crate::{Command, SoulMcp};
 
 /// Letters in a line of the chat.

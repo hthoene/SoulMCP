@@ -5,7 +5,7 @@ use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulkit_server::sdk::{data_dir, raw, server, server_rule};
 use soulmcp_core::gate::{Call, now};
-use soulmcp_core::hide::is_invisible;
+use soulmcp_core::hide::plain;
 use soulmcp_core::restart::{Planned, Restarts, Worked};
 use soulmcp_core::time;
 use soulmcp_core::told::{Question, Stop};
@@ -102,8 +102,7 @@ pub fn last() -> Option<Last> {
 
 fn reason(input: &Input) -> String {
     let reason = input.reason.as_deref().unwrap_or_default().trim();
-    let is_shown = |c: &char| !is_invisible(*c) && *c != '§';
-    reason.chars().filter(is_shown).collect()
+    plain(reason)
 }
 
 fn call_off() -> Result<Answer, Stop> {

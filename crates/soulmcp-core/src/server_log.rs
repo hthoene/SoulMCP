@@ -4,8 +4,12 @@
 //! what follows with another beginning belongs to it. Soulshale begins a new file with each day in
 //! UTC, so all of a file is of the day it was last written.
 
+mod about;
+
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom};
+
+use about::About;
 
 use crate::hide::Hide;
 
@@ -22,9 +26,10 @@ const MOST_NAMES: usize = 50;
 const DAY: u64 = 24 * 3600;
 
 /// How bad a line is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Level {
     /// Each step.
+    #[default]
     Trace,
     /// For whoever looks for a mistake.
     Debug,
@@ -56,15 +61,23 @@ pub struct Wanted<'a> {
     pub bytes: usize,
     /// Only what stands before this place: [`Found::next`] of the answer before.
     pub before: Option<u64>,
+    /// Whether lines of the chat are among them.
+    pub sees_chat: bool,
+    /// Whether the time stands with lines about who came and went. Otherwise only the day does, and
+    /// they stand at the end of the first page, whatever its limit: their place between the others
+    /// would tell the time, and so would `since` and `until`, with which there are none.
+    pub sees_comings: bool,
 }
 
 /// A line, or several that differ only in numbers.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Entry {
     /// When it came last, in seconds since 1970.
     pub at: u64,
     /// When it came first, as far as was read.
     pub first: u64,
+    /// Whether these are only the day.
+    pub is_day: bool,
     /// How often it came.
     pub times: u32,
     /// How bad it is.
@@ -80,6 +93,8 @@ pub struct Entry {
 pub struct Found {
     /// The newest first.
     pub entries: Vec<Entry>,
+    /// How many more lines tell who came and went.
+    pub more_comings: u32,
     /// Where to go on if there may be more.
     pub next: Option<u64>,
     /// When the file begins.
@@ -88,14 +103,61 @@ pub struct Found {
     pub plugins: Vec<String>,
 }
 
+/// What two entries have in common that say the same.
+type Same = (Level, Option<String>, String);
+
+/// Entries, as many as there is room for.
+struct Page {
+    entries: Vec<Entry>,
+    places: HashMap<Same, usize>,
+    limit: usize,
+    bytes: usize,
+}
+
+impl Page {
+    fn new(limit: usize, bytes: usize) -> Self {
+        let (entries, places) = (Vec::new(), HashMap::new());
+        Self {
+            entries,
+            places,
+            limit,
+            bytes,
+        }
+    }
+
+    /// Adds an entry, or counts it if it is there already. One has room in any case; otherwise it
+    /// comes back.
+    fn add(&mut self, mut entry: Entry) -> Option<Entry> {
+        let text = without_numbers(&entry.text);
+        let same = (entry.level, entry.plugin.clone(), text);
+        let place = self.places.get(&same);
+        if let Some(known) = place.and_then(|place| self.entries.get_mut(*place)) {
+            known.times += 1;
+            known.first = entry.at;
+            return None;
+        }
+        entry.text = shortened(entry.text);
+        let bytes = entry.text.len() + AROUND;
+        let is_full = self.entries.len() >= self.limit || bytes > self.bytes;
+        if is_full && !self.entries.is_empty() {
+            return Some(entry);
+        }
+        self.bytes = self.bytes.saturating_sub(bytes);
+        self.places.insert(same, self.entries.len());
+        self.entries.push(entry);
+        None
+    }
+}
+
 /// Reads a log of this length that was last written at this time, in seconds since 1970. `None` if
-/// it has begun anew since [`Wanted::before`] was told.
+/// it has begun anew since [`Wanted::before`] was told. `is_player` knows the names of players.
 pub fn read(
     mut file: impl Read + Seek,
     length: u64,
     written: u64,
     wanted: &Wanted<'_>,
     hide: &mut Hide,
+    is_player: &dyn Fn(&str) -> bool,
 ) -> io::Result<Option<Found>> {
     let end = wanted.before.unwrap_or(length);
     if end > length || !begins_a_line(&mut file, end)? {
@@ -107,12 +169,19 @@ pub fn read(
         ..Found::default()
     };
     let mut lines = Backwards::new(file, end);
-    let mut places: HashMap<(Level, Option<String>, String), usize> = HashMap::new();
-    let (mut behind, mut bytes) = (Vec::new(), 0);
+    let is_first = wanted.before.or(wanted.since).or(wanted.until).is_none();
+    let tells_days = is_first && !wanted.sees_comings;
+    let for_days = if tells_days { wanted.bytes / 4 } else { 0 };
+    let mut page = Page::new(wanted.limit, wanted.bytes - for_days);
+    let mut days = Page::new(wanted.limit, for_days);
+    let (mut behind, mut is_full) = (Vec::new(), false);
     // The beginning of the last entry that was looked at.
     let mut from = end;
     while let Some((start, line)) = lines.next()? {
         if end - start > MOST_BYTES {
+            if is_full {
+                break;
+            }
             found.next = Some(from).filter(|from| *from < end);
             // One entry is longer than all that is read for an answer: it is left out.
             found.next = found.next.or(Some(start));
@@ -129,6 +198,15 @@ pub fn read(
             break;
         }
         if head.level < wanted.level || wanted.until.is_some_and(|until| at > until) {
+            continue;
+        }
+        let is_shown = wanted.sees_chat && wanted.sees_comings;
+        let about = (!is_shown).then(|| About::of(head.text, is_player));
+        let is_day = about == Some(About::Coming) && !wanted.sees_comings;
+        if about == Some(About::Chat) && !wanted.sees_chat || is_day && !tells_days {
+            continue;
+        }
+        if is_full && !is_day {
             continue;
         }
         let (plugin, text) = by(head.text);
@@ -152,33 +230,28 @@ pub fn read(
         if wanted.text.is_some_and(|part| !has(part)) {
             continue;
         }
-        let plugin = plugin.map(str::to_owned);
-        let same = (head.level, plugin.clone(), without_numbers(&text));
-        if let Some(entry) = places
-            .get(&same)
-            .and_then(|place| found.entries.get_mut(*place))
-        {
-            entry.times += 1;
-            entry.first = at;
-            continue;
-        }
-        let text = shortened(text);
-        bytes += text.len() + AROUND;
-        let is_full = found.entries.len() >= wanted.limit || bytes > wanted.bytes;
-        if is_full && !found.entries.is_empty() {
-            found.next = Some(before);
-            break;
-        }
-        places.insert(same, found.entries.len());
-        found.entries.push(Entry {
+        let at = if is_day { at - at % DAY } else { at };
+        let entry = Entry {
             at,
             first: at,
+            is_day,
             times: 1,
             level: head.level,
-            plugin,
+            plugin: plugin.map(str::to_owned),
             text,
-        });
+        };
+        if is_day {
+            found.more_comings += u32::from(days.add(entry).is_some());
+        } else if page.add(entry).is_some() {
+            found.next = Some(before);
+            is_full = true;
+            if !tells_days {
+                break;
+            }
+        }
     }
+    found.entries = page.entries;
+    found.entries.append(&mut days.entries);
     if found.entries.is_empty() {
         found.plugins.sort_unstable();
     } else {
@@ -395,6 +468,8 @@ mod tests {
         limit: 100,
         bytes: 100_000,
         before: None,
+        sees_chat: true,
+        sees_comings: true,
     };
 
     /// A server two hours ahead of UTC that has written its last line at 10:00:02 UTC.
@@ -402,9 +477,17 @@ mod tests {
         let written = time::parse("2026-12-25T10:00:02Z").unwrap();
         let mut hide = Hide::new(false);
         let length = log.len() as u64;
-        read(Cursor::new(log), length, written, &wanted, &mut hide)
-            .unwrap()
-            .unwrap()
+        let is_player = |name: &str| ["Ann", "Steve"].contains(&name);
+        read(
+            Cursor::new(log),
+            length,
+            written,
+            &wanted,
+            &mut hide,
+            &is_player,
+        )
+        .unwrap()
+        .unwrap()
     }
 
     fn texts(found: &Found) -> Vec<&str> {
@@ -467,6 +550,102 @@ mod tests {
     }
 
     #[test]
+    fn the_chat_needs_its_right() {
+        let log = "\
+[11:00:00] [Server thread/INFO]: [Not Secure] <Ann> one
+[11:00:01] [Server thread/INFO]: [Ann] two
+[11:00:02] [Server thread/INFO]: [shop] three
+[11:00:03] [Server thread/INFO]: Steve lost connection: four
+";
+        let sees_chat = false;
+        assert_eq!(found(log, WANTED).entries.len(), 4);
+        let shown = found(
+            log,
+            Wanted {
+                sees_chat,
+                ..WANTED
+            },
+        );
+        assert_eq!(texts(&shown), ["Steve lost connection: four", "three"]);
+        let text = Some("one");
+        let wanted = Wanted {
+            text,
+            sees_chat,
+            ..WANTED
+        };
+        assert_eq!(found(log, wanted).entries, []);
+    }
+
+    #[test]
+    fn nothing_tells_when_somebody_came_without_the_right() {
+        let line = |second: u32, text: &str| format!("[11:00:{second:02}] [main/INFO]: {text}\n");
+        let came = |second| line(second, "Ann[127.0.0.1:5] logged in with entity id 7");
+        let left = |second| line(second, "Ann lost connection: Disconnected");
+        let around = [line(1, "a"), line(3, "b"), line(5, "c")];
+        let [a, b, c] = &around;
+        let early = [came(0), left(0), a.clone(), b.clone(), c.clone()].concat();
+        let late = [
+            a.clone(),
+            b.clone(),
+            came(4),
+            left(4),
+            c.clone(),
+            came(6),
+            left(6),
+        ]
+        .concat();
+        let sees_comings = false;
+        let day = Some("2026-12-25T00:00:00Z".to_owned());
+        for limit in 1..5 {
+            let wanted = Wanted {
+                limit,
+                sees_comings,
+                ..WANTED
+            };
+            let (early, late) = (found(&early, wanted), found(&late, wanted));
+            let known = |found: &Found| -> Vec<_> {
+                let entries = found.entries.iter();
+                entries
+                    .map(|entry| (entry.text.clone(), entry.at))
+                    .collect()
+            };
+            assert_eq!(known(&early)[..limit.min(3)], known(&late)[..limit.min(3)]);
+            for found in [&early, &late] {
+                let days: Vec<_> = found.entries.iter().filter(|entry| entry.is_day).collect();
+                assert_eq!(
+                    (days.len(), found.more_comings > 0),
+                    (limit.min(2), limit < 2)
+                );
+                assert!(days.iter().all(|entry| Some(time::text(entry.at)) == day));
+                assert!(
+                    found
+                        .entries
+                        .ends_with(&days.into_iter().cloned().collect::<Vec<_>>())
+                );
+            }
+        }
+        // Neither a time nor a page narrows it down.
+        let since = time::parse("2026-12-25T09:00:02Z");
+        let before = Some(late.len() as u64);
+        for wanted in [Wanted { since, ..WANTED }, Wanted { before, ..WANTED }] {
+            let found = found(
+                &late,
+                Wanted {
+                    sees_comings,
+                    ..wanted
+                },
+            );
+            assert!(!found.entries.iter().any(|entry| entry.text.contains("Ann")));
+        }
+        assert!(
+            found(&late, WANTED)
+                .entries
+                .iter()
+                .all(|entry| !entry.is_day)
+        );
+    }
+
+    #[test]
     fn pages_leave_nothing_out() {
         // Longer than what is read at once, with a line across each edge.
         let line = |number: usize| {
@@ -517,8 +696,8 @@ mod tests {
                 ..WANTED
             };
             let length = LOG.len() as u64;
-            let answer = read(Cursor::new(LOG), length, 0, &wanted, &mut hide).unwrap();
-            assert_eq!(answer, None);
+            let answer = read(Cursor::new(LOG), length, 0, &wanted, &mut hide, &|_| false);
+            assert_eq!(answer.unwrap(), None);
         }
         assert_eq!(found("", WANTED), Found::default());
     }

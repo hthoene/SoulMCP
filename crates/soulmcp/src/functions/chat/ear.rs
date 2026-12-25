@@ -7,7 +7,7 @@ use soulkit_server::sdk::event::{PlayerChat, PlayerCommand};
 use soulkit_server::sdk::slots::Permission;
 use soulkit_server::sdk::{Load, Mode, Player, Priority, Result, Subscription};
 use soulmcp_core::Core;
-use soulmcp_core::chat::{Chat, Said, Typed, typed};
+use soulmcp_core::chat::{Chat, Said, Typed, is_public, typed};
 use soulmcp_core::gate::now;
 
 use super::super::tick::failed;
@@ -48,8 +48,7 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
         let readers = event.receives();
         let all = readers.len();
         let reading = readers.iter().filter(|reads| **reads != 0).count();
-        // A few who ignore somebody make no secret of what they say; a channel of a group does.
-        let to = (reading * 2 < all).then(|| "some players".to_owned());
+        let to = (!is_public(reading, all)).then(|| "some players".to_owned());
         keep(
             Player::new(event.player()),
             event.name().to_owned(),

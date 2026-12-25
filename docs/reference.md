@@ -198,7 +198,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 
 | Function | Class | What it does | none | look | moderate | build | operate | full |
 |---|---|---|---|---|---|---|---|---|
-| `backups.create` | change | Makes a backup, a safety copy of all loaded worlds, now, while the server goes on: buildings, chests and inventories. Plugins, their data and settings are not in it. |  |  |  |  | yes | yes |
+| `backups.create` | change | Makes a backup, a safety copy of all loaded worlds, now, while the server goes on: buildings, chests and inventories. Plugins, their data and settings are not in it. The server keeps only the newest ones: a person has to agree if an old one goes that you have not made. |  |  |  |  | yes | yes |
 | `chat.read` | read | What players have said in the chat, the newest last: the recent messages, those of one player, or what is new since your last look. Private messages are left out unless your key may see them. |  |  | yes |  | yes | yes |
 | `chat.say` | change | Says something in the chat to all players. They see your name and that you are an AI agent. players.message writes to single players, or shows a title. |  |  | yes |  | yes | yes |
 | `entities.list` | read | Entities such as animals, monsters, dropped items and armor stands: how many of each kind, and where they are. By kind, area or name. Only in loaded chunks; players are in players.list. |  | yes | yes | yes | yes | yes |
@@ -206,7 +206,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `jobs.cancel` | change | Cancels a job of yours: stops work that still runs after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
 | `jobs.list` | read | Your jobs: what still runs, such as a backup, and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
 | `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it, or how far it is. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
-| `log.read` | read | What the server and its plugins have written into the log today, the newest first: errors, warnings, who came and went, commands. For what is wrong ask for the level warning. The same line many times is told once with its number. Passwords are hidden, and addresses of players too unless your key may see them. |  | yes | yes | yes | yes | yes |
+| `log.read` | read | What the server and its plugins have written into the log today, the newest first: errors, warnings, commands. For what is wrong ask for the level warning. The same line many times is told once with its number. Passwords are hidden, and so are addresses and what may be private unless your key sees that. Who came and went stands at the end of the first page then, without since and until. The chat is in it only if your key may read it. |  | yes | yes | yes | yes | yes |
 | `me` | read | What your key may do here, and what a person has to agree to first. | yes | yes | yes | yes | yes | yes |
 | `players.ban` | change | Bans players, such as griefers, or addresses: they are sent away and cannot come back until players.unban. There are no bans with an end. A person has to agree if it is many players, an operator or an address. |  |  | yes |  | yes | yes |
 | `players.bans` | read | Who is banned, players and addresses: since when, by whom and why. Addresses are numbers unless your key sees private data. |  | yes | yes | yes | yes | yes |
@@ -305,6 +305,7 @@ Functions for agents.
 | `new` | `"all"` | Whether functions of a plugin that is not in the list below count at once ("all"), or wait for /soulmcp allow-plugin ("ask"). A key needs the right for them in any case. |
 | `plugins` | `{}` | Plugins whose functions count or not: { shop = true, casino = false }. /soulmcp allow-plugin changes this. |
 | `class` | `{}` | Other classes than the functions give themselves: { "shop.price" = "read" }. read changes nothing, change can be undone, danger asks a person first. |
+| `short-from` | `500` | From so many functions on that a key may use, every agent gets the short list and searches for the others, also Claude Code, which otherwise gets all: it reads the descriptions only when it needs them, but the names always, and those of 500 functions are as long as the whole short list. An agent that is connected keeps what it has until there are twice as many. 0 means never. /soulmcp key view decides for one key. |
 
 ### `[confirm]`
 
@@ -333,6 +334,7 @@ Limits for each key that has none of its own (/soulmcp key limit). 0 means no li
 | `questions` | `5` | Questions to people that wait for an answer. |
 | `questions-a-minute` | `6` | New questions to people a minute, so that nobody has to read one after the other from an agent that takes each of them back. |
 | `tick-ms` | `2` | Milliseconds of a tick that all agents together may take on average for looking at worlds. |
+| `backup-minutes` | `10` | Minutes between two backups an agent makes. The server keeps only some of them (backup.keep in soulshale.toml), and a new one pushes the oldest out. |
 | `wrong-keys` | `10` | Wrong keys from an address within a minute until it is shut out for 10 minutes. A right key opens all the same. Addresses of this machine are only slowed down. |
 
 ### `[answers]`
@@ -360,6 +362,8 @@ What players say and do. You answer for what leaves the server through an agent.
 | Setting | Default | What it does |
 |---|---|---|
 | `chat-lines` | `2000` | Lines of the chat that are kept for chat.read, in memory only, and only while there is a key that may read them. 0 keeps none. |
+| `shown-commands` | `[]` | Commands of your plugins whose words log.read may show to every agent: ["home", "warp"]. The harmless commands of the game are known. Of all others only the name is shown, since what follows can be a message to somebody; soulmcp.see.private shows that, too. |
+| `login-commands` | `[]` | Commands of your plugins whose words are passwords, which log.read never shows: ["unlock"]. Those of the usual plugins are known, such as /login and /register. |
 
 ### `[undo]`
 

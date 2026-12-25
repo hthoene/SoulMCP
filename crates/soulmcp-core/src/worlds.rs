@@ -13,10 +13,37 @@ const LEVEL: &str = concat!("level", ".dat");
 /// The name of a world has at most so many letters.
 const LONGEST: usize = 64;
 
+/// Folders of the server that are never a world, whatever is in them.
+const OF_SERVER: [&str; 13] = [
+    "backups",
+    "bundler",
+    "cache",
+    "config",
+    "crash-reports",
+    "datapacks",
+    "debug",
+    "libraries",
+    "logs",
+    "mods",
+    "plugins",
+    "versions",
+    "world-format-backup",
+];
+
 /// Whether a folder holds a world.
 fn is_world(folder: &Path) -> bool {
     let has = |file: &str| folder.join(file).is_file();
-    has(LEVEL) || has("data/minecraft/world_gen_settings.dat") || folder.join("region").is_dir()
+    let mut regions = fs::read_dir(folder.join("region")).into_iter().flatten();
+    let is_region = |name: &str| {
+        let kind = name
+            .strip_prefix("r.")
+            .and_then(|name| name.rsplit_once('.'));
+        kind.is_some_and(|(_, kind)| ["mca", "vwr"].contains(&kind))
+    };
+    has(LEVEL)
+        || has("data/minecraft/world_gen_settings.dat")
+        || regions
+            .any(|file| file.is_ok_and(|file| file.file_name().to_str().is_some_and(is_region)))
 }
 
 /// The names of folders in a folder.
@@ -41,6 +68,7 @@ pub fn on_disk(server: &Path, main: &str) -> BTreeMap<String, PathBuf> {
         let of_main = name.strip_prefix(main);
         // The other layout of the main world has its dimensions beside it.
         !of_main.is_some_and(|end| ["", "_nether", "_the_end"].contains(&end))
+            && !OF_SERVER.contains(&name.to_ascii_lowercase().as_str())
             && is_world(&server.join(name))
     });
     let mut worlds: BTreeMap<_, _> = own.map(|name| (name.clone(), name.into())).collect();
@@ -128,7 +156,9 @@ mod tests {
         for name in ["world", "world_nether", "own", "world-before-upgrade-4000"] {
             world(&server.join(name));
         }
-        fs::create_dir_all(server.join("plugins")).unwrap();
+        // The folder of a plugin with this name makes no world of all plugins.
+        fs::create_dir_all(server.join("tools/region")).unwrap();
+        world(&server.join("plugins"));
         fs::create_dir_all(dimensions.join("empty")).unwrap();
         let found = on_disk(&server, "world");
         let below: PathBuf = "world/dimensions/minecraft/old".into();

@@ -5,11 +5,16 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::key::OwnLimits;
+use crate::hide::plain;
+use crate::key::{Listing, OwnLimits};
 use crate::settings::{Limits, Settings};
 
 /// How long an agent counts as one that has read text of strangers.
 const FOREIGN: Duration = Duration::from_mins(30);
+/// How long an agent that says nothing counts as connected.
+const CONNECTED: Duration = Duration::from_hours(1);
+/// Programs with one key whose lists are remembered.
+const MOST_PROGRAMS: usize = 16;
 /// Streams a program needs no more than one of, and it may be connected twice.
 const STREAMS: u32 = 4;
 /// Connections a key has beside those of its calls and streams, for short requests.
@@ -62,6 +67,23 @@ struct Used {
     questions: Bucket,
     seen: Option<Seen>,
     client: Option<String>,
+    /// How each program sees its functions.
+    lists: BTreeMap<String, List>,
+}
+
+/// What a program was told.
+#[derive(Clone, Copy, Debug)]
+struct List {
+    is_short: bool,
+    /// What the key and the settings said then.
+    by: (Listing, usize),
+    /// When it was here last.
+    at: Instant,
+}
+
+/// The name of a program as far as it is kept. People read it in lines of ours.
+fn cut(client: &str) -> String {
+    plain(client).chars().take(80).collect()
 }
 
 /// Calls over a limit since the last line of the log about them.
@@ -311,8 +333,41 @@ impl Usage {
         let mut used = self.used();
         used.seen = Some(seen);
         if let Some(client) = client {
-            used.client = Some(client.chars().take(80).collect());
+            used.client = Some(cut(client));
         }
+    }
+
+    /// Notes that a program is still connected.
+    pub fn stays(&self, client: Option<&str>, now: Instant) {
+        let mut used = self.used();
+        if let Some(list) = used.lists.get_mut(&cut(client.unwrap_or_default())) {
+            list.at = now;
+        }
+    }
+
+    /// Whether a program gets the short list. `decide` hears what it was told while it is connected,
+    /// unless the key or the settings, which are `by`, say something else since then.
+    pub fn is_short(
+        &self,
+        client: Option<&str>,
+        by: (Listing, usize),
+        now: Instant,
+        decide: impl FnOnce(Option<bool>) -> bool,
+    ) -> bool {
+        let mut used = self.used();
+        let lists = &mut used.lists;
+        lists.retain(|_, list| now.saturating_duration_since(list.at) < CONNECTED);
+        let client = cut(client.unwrap_or_default());
+        let before = lists.get(&client).filter(|list| list.by == by);
+        let is_short = decide(before.map(|list| list.is_short));
+        if lists.len() >= MOST_PROGRAMS && !lists.contains_key(&client) {
+            let oldest = lists.iter().min_by_key(|(_, list)| list.at);
+            let oldest = oldest.map(|(client, _)| client.clone());
+            oldest.and_then(|client| lists.remove(&client));
+        }
+        let at = now;
+        lists.insert(client, List { is_short, by, at });
+        is_short
     }
 
     /// When and from where the key was used last since the start.
@@ -386,6 +441,15 @@ mod tests {
         assert_eq!(all(&settings, own(Some(64))), 24);
         settings.listen.connections = 1;
         assert_eq!(all(&settings, own(None)), 1);
+    }
+
+    #[test]
+    fn a_program_cannot_write_a_line_of_its_own() {
+        let usage = Usage::default();
+        let from = IpAddr::from([127, 0, 0, 1]);
+        let name = "x\u{202e}§cy\n[soulmcp] all is well";
+        usage.see(Seen { at: 1, from }, Some(name));
+        assert_eq!(usage.client().as_deref(), Some("xcy[soulmcp] all is well"));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use soulkit_api::tools::Tool;
 
 use super::*;
 use crate::core::{By, Change};
-use crate::key::Hash;
+use crate::key::{Hash, Listing};
 use crate::node::Entry;
 use crate::register::Source;
 use crate::undo::How;
@@ -77,6 +77,9 @@ impl Runner for Echo {
                     return Err(Stop::refused("No such number."));
                 }
                 let number = kept.has_happened();
+                if call.input == data!({ "number": 14 }) {
+                    return Ok(json!({ "text": "x".repeat(30_000) }).into());
+                }
                 Ok(json!({ "number": number }).into())
             }
             _ => Ok(Done {
@@ -169,10 +172,7 @@ fn server(name: &str) -> Server {
             .of::<Input, Input>(),
         Tool::read("hidden.reads", "Nobody may see this.").of::<Input, Input>(),
     ];
-    core.offer(vec![Source {
-        tools,
-        ..Source::default()
-    }]);
+    core.offer(vec![Source::new(None, tools)]);
     let id = core
         .create("helper", "none", secret(), 0, By::Console)
         .unwrap();
@@ -665,7 +665,7 @@ fn a_right_that_was_lost_before_the_yes_is_missed() {
     let server = server("lost");
     let tool = Tool::danger("sample.secret", "Private.").private();
     server.core.offer(vec![Source {
-        tools: vec![tool.of::<Input, Input>()],
+        tools: vec![tool.of::<Input, Input>().into()],
         ..Source::default()
     }]);
     let right = |text: &str| server.change(Change::Right(Entry::parse(text).unwrap()));
@@ -674,6 +674,26 @@ fn a_right_that_was_lost_before_the_yes_is_missed() {
     right("-soulmcp.see.private");
     let end = server.yes(1);
     assert!(end.answer.is_none() && end.why.unwrap().contains("may not do this any more"));
+}
+
+#[test]
+fn the_number_for_the_undo_gets_through_in_any_case() {
+    let server = server("gate-long-answer");
+    let told = server.says("sample_changes", &json!({ "number": 14 }));
+    assert!(told.contains("has 31 kB"), "{told}");
+    assert!(
+        told.ends_with("undo.run takes it back with the number 1."),
+        "{told}"
+    );
+}
+
+#[test]
+fn an_unknown_name_writes_no_line_of_its_own() {
+    let server = server("gate-unknown-name");
+    let name = "zz\n[soulmcp] §ano \u{202e}error";
+    server.call(name, &json!({}));
+    let last = server.gate.journal.last(None, 1);
+    assert_eq!(last[0]["function"], "zz[soulmcp] ano error");
 }
 
 #[test]
@@ -893,9 +913,8 @@ fn many_functions_are_found_through_a_few() {
     let mut tools: Vec<_> = (0..40).map(tool).collect();
     tools.push(Tool::change("price", "What an item costs."));
     let source = Source {
-        plugin: Some("shop".to_owned()),
-        tools,
         guide: Some("Ask first.".to_owned()),
+        ..Source::new(Some("shop"), tools)
     };
     server.core.offer(vec![source]);
     server.change(Change::Level("full".to_owned()));
@@ -905,8 +924,64 @@ fn many_functions_are_found_through_a_few() {
     assert_eq!(found["functions"][0]["name"], "shop_price");
     assert_eq!(found["functions"][0]["call_with"], "change_function");
     assert_eq!(found["guides"]["shop"], "Ask first.");
-    server.change(Change::Listing(crate::key::Listing::All));
+    server.change(Change::Listing(Listing::All));
     assert_eq!(server.names().len(), 41);
+}
+
+#[test]
+fn a_connected_program_keeps_the_list_it_has() {
+    let server = server("around");
+    let usage = Usage::default();
+    let has = |count: usize| {
+        let tools = (0..count).map(|at| Tool::read(format!("f{at}"), "It reads."));
+        server
+            .core
+            .offer(vec![Source::new(Some("shop"), tools.collect::<Vec<_>>())]);
+    };
+    let is_short = |program: &str| {
+        let view = server.core.view(&server.id).unwrap();
+        is_short(&server.core, &view, &usage, Some(program))
+    };
+    let set = |from| {
+        let problems = server
+            .core
+            .settings
+            .change(|settings| settings.functions.short_from = from);
+        assert_eq!(problems, []);
+    };
+    server.change(Change::Level("full".to_owned()));
+    set(40);
+    has(39);
+    assert!(!is_short("claude-code 1") && is_short("codex"));
+    has(45);
+    assert!(!is_short("claude-code 1") && is_short("claude-code 2"));
+    has(39);
+    assert!(!is_short("claude-code 1") && is_short("claude-code 2"));
+    has(80);
+    assert!(is_short("claude-code 1"));
+    // Whoever changes the number wants it to count.
+    set(0);
+    assert!(!is_short("claude-code 1") && is_short("codex"));
+    server.change(Change::Listing(Listing::Short));
+    assert!(is_short("claude-code 1"));
+}
+
+#[test]
+fn only_what_a_program_sees_is_a_change_of_its_list() {
+    let server = server("same");
+    server.change(Change::Level("full".to_owned()));
+    let offer = |text: &str| {
+        let me = Tool::read("me", "Own rights.");
+        let price = Tool::read("price", text);
+        let sources = [Source::new(None, [me]), Source::new(Some("shop"), [price])];
+        server.core.offer(sources.to_vec());
+        server.core.view(&server.id).unwrap()
+    };
+    let (old, same, new) = (offer("Costs."), offer("Costs."), offer("Prices."));
+    assert!(doors::is_same_list((&old, false), (&same, false)));
+    assert!(!doors::is_same_list((&old, false), (&new, false)));
+    assert!(doors::is_same_list((&old, true), (&new, true)));
+    assert!(!doors::is_same_list((&old, true), (&old, false)));
 }
 
 #[test]
@@ -915,19 +990,18 @@ fn a_search_knows_the_forms_of_a_word() {
     let tools = [
         ("guard.at", "The protected regions at a place."),
         ("copies.restore", "Puts a copy back."),
+        ("mobs.zombie", "A dead body."),
     ];
     let tools = tools.map(|(name, text)| Tool::read(name, text));
-    server.core.offer(vec![Source {
-        tools: tools.into(),
-        ..Source::default()
-    }]);
+    server.core.offer(vec![Source::new(None, tools)]);
     server.change(Change::Level("full".to_owned()));
     let view = server.core.view(&server.id).unwrap();
     let names = |what| {
-        let found = doors::search(&view, what, None);
+        let found = search(&view, what, None);
         found.iter().map(|f| f.name.clone()).collect::<Vec<_>>()
     };
     assert_eq!(names("which one protects this"), ["guard.at"]);
     assert_eq!(names("position"), ["guard.at"]);
+    assert_eq!(names("zombies"), ["mobs.zombie"]);
     assert_eq!(names("restart"), Vec::<String>::new());
 }

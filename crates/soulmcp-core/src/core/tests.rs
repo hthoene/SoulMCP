@@ -14,18 +14,14 @@ const FUNCTIONS: [&str; 5] = [
 
 fn ours() -> Source {
     let tool = |name: &str| Tool::read(name, "It reads.");
-    Source {
-        tools: FUNCTIONS.map(tool).to_vec(),
-        ..Source::default()
-    }
+    Source::new(None, FUNCTIONS.map(tool))
 }
 
 fn shop(tools: &[&str]) -> Source {
     let tool = |name: &&str| Tool::read(*name, "It reads.");
     Source {
-        plugin: Some("shop".to_owned()),
-        tools: tools.iter().map(tool).collect(),
         guide: Some("Buy low.".to_owned()),
+        ..Source::new(Some("shop"), tools.iter().map(tool))
     }
 }
 

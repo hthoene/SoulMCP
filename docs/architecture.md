@@ -174,14 +174,14 @@ Chunks are read through `capture_queued` and `read_queued` from our own thread [
 
 ```text
 Tool { name, node, title, text, input: Schema, output: Schema, class, marks, long, run }
-Register { tools: sorted by name, by_name, groups, guides, resources, prompts, events }
-View     { key, tools: indices, list_json, search_index }
+Register { tools: sorted by name, each shared with its source, guides, index, resources, prompts, events }
+View     { key, tools: indices }
 ```
 
-- The register is rebuilt when a plugin comes, goes or is reloaded; that is rare and takes well below a millisecond for 300 functions [A]. It is made beside the ticks and swapped as an `Arc`.
-- A view is made when a key first calls after a change and dropped after an hour. `list_json` is the finished answer for the list, so a list costs one copy. The order is fixed by name, which MCP asks for [R].
+- The register is rebuilt when a plugin comes, goes or is reloaded; that is rare and takes 2 ms with 2,000 functions [T]. It is made beside the ticks and swapped as an `Arc`; of several changes at once one is enough.
+- A view is made when a key first calls after a change and dropped after an hour. The list is written when an agent asks for it, since only few get a long one. A stream that listens compares what the lists show and not their text. The order is fixed by name, which MCP asks for [R].
 - **Forbidden means: not in the view.** `call`, `find_functions` and the list have no other source. The error for "forbidden" and "unknown" is made in one place that cannot tell the two apart.
-- **Search:** the words of name, title, text and fields, their forms ("banned" → ban) and a small list of synonyms ("tps" → lag), scored by where they stand and how rare they are. No model, no index file. V6: enough for 12 of 12 tasks. `scripts/bench/sentences.txt` holds what people and models ask for, and a test looks whether the right function is among the first three, with all functions there are and those that are planned (`scripts/bench/functions.txt`). A real function takes the place of the planned one there; if it is not found any more, its text lacks the words people use.
+- **Search:** the words of name, title, text and fields, their forms ("banned" → ban) and a small list of synonyms ("tps" → lag), scored by where they stand and how rare they are among the functions of the key. The first search after a change makes an index of all words for the register, so that further ones look only at the words that fit. Ours count a little more than those of plugins, and each further function of one plugin a little less. No model, no index file. V6: enough for 12 of 12 tasks. `scripts/bench/sentences.txt` holds what people and models ask for, and a test looks whether the right function is among the first three, with all functions there are and those that are planned (`scripts/bench/functions.txt`), alone and among 2,000 invented ones (`scripts/bench/many.txt`, specification 20.6). A real function takes the place of the planned one there; if it is not found any more, its text lacks the words people use.
 - **Schemas** come from `record!`: name, type, documentation, may be missing, words, bounds. No `anyOf` at the top, no references, because some clients cannot do that [R].
 
 ## 6. Rights

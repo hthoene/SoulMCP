@@ -4,10 +4,14 @@
 //! It recognises names and forms, it does not understand texts. A password in the middle of a
 //! sentence stays.
 
+mod typed;
+
 use std::net::{IpAddr, SocketAddr};
 
+use typed::{Commands, without_message};
+
 /// Parts of names whose values are secrets, without `-` and `_`.
-const SECRETS: [&str; 11] = [
+const SECRETS: [&str; 22] = [
     "password",
     "passwd",
     "passphrase",
@@ -19,40 +23,45 @@ const SECRETS: [&str; 11] = [
     "accesskey",
     "credential",
     "authorization",
+    "cookie",
+    "jwt",
+    "sessionid",
+    "sessionkey",
+    "clientkey",
+    "encryptionkey",
+    "signingkey",
+    "masterkey",
+    "sharedkey",
+    "licensekey",
+    "licencekey",
 ];
-/// Commands of players whose words are passwords.
-const LOGINS: [&str; 15] = [
-    "login",
-    "l",
-    "log",
-    "register",
-    "reg",
-    "unregister",
-    "changepassword",
-    "changepass",
-    "cp",
-    "password",
-    "pass",
-    "email",
-    "2fa",
-    "totp",
-    "pin",
-];
-/// Commands of players whose words are for somebody else.
-const MESSAGES: [&str; 14] = [
-    "msg", "tell", "w", "whisper", "m", "t", "pm", "dm", "message", "r", "reply", "mail", "emsg",
-    "etell",
-];
+/// Last words of names whose values are secrets: `db_pass`, but not `compass`.
+const ENDS: [&str; 5] = ["pass", "pw", "pwd", "pin", "auth"];
 const HIDDEN: &str = "<hidden>";
-const COMMAND: &str = " issued server command: /";
 
 /// Whether the value of this name is a secret.
 pub fn is_secret(name: &str) -> bool {
-    let name = plain(name);
-    SECRETS.iter().any(|part| name.contains(part)) || name == "key" || name == "pwd"
+    let whole = squeezed(name);
+    let end = last_word(name).to_ascii_lowercase();
+    SECRETS.iter().any(|part| whole.contains(part)) || whole == "key" || ENDS.contains(&&*end)
 }
 
-fn plain(name: &str) -> String {
+/// The last word of a name such as `db-pass`, `db_pass` or `dbPass`.
+fn last_word(name: &str) -> &str {
+    let mut start = 0;
+    let mut before = ' ';
+    for (at, c) in name.char_indices() {
+        if matches!(c, '-' | '_' | '.' | ' ') {
+            start = at + 1;
+        } else if c.is_uppercase() && before.is_lowercase() {
+            start = at;
+        }
+        before = c;
+    }
+    name.get(start..).unwrap_or_default()
+}
+
+fn squeezed(name: &str) -> String {
     let letters = name.chars().filter(|c| !matches!(c, '-' | '_'));
     letters.map(|c| c.to_ascii_lowercase()).collect()
 }
@@ -60,14 +69,49 @@ fn plain(name: &str) -> String {
 /// Whether a character shows nothing or changes how the ones around it are read.
 pub fn is_invisible(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// What an agent has written, in one line for people: without what could dress it up as something
+/// else.
+pub fn plain(text: &str) -> String {
+    let is_shown = |c: &char| !is_invisible(*c) && *c != '§';
+    text.chars().filter(is_shown).collect()
+}
+
+/// What strangers have written, for agents: without colours and invisible characters. Its lines
+/// stay.
+pub fn clean(text: &str) -> String {
+    let mut clean = String::with_capacity(text.len());
+    let mut letters = text.chars();
+    while let Some(letter) = letters.next() {
+        match letter {
+            '§' => drop(letters.next()),
+            '\n' | '\t' => clean.push(letter),
+            letter if is_invisible(letter) => {}
+            letter => clean.push(letter),
+        }
+    }
+    clean
+}
+
+/// The same in a single line of at most so many letters.
+pub fn line(text: &str, most: usize) -> String {
+    let clean = clean(text);
+    let line = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(most) {
+        Some((end, _)) => format!("{}…", line.get(..end).unwrap_or_default()),
+        None => line,
+    }
 }
 
 /// Hides things in the texts of one answer. The same address gets the same number in all of them.
 #[derive(Clone, Debug, Default)]
 pub struct Hide {
     sees_private: bool,
+    commands: Commands,
     addresses: Vec<IpAddr>,
 }
 
@@ -76,17 +120,25 @@ impl Hide {
     pub fn new(sees_private: bool) -> Self {
         Self {
             sees_private,
-            addresses: Vec::new(),
+            ..Self::default()
         }
+    }
+
+    /// Knows more commands than the usual ones: harmless ones, whose words everybody may see, and
+    /// some for passwords, whose words nobody sees.
+    #[must_use]
+    pub fn with_commands(mut self, shown: &[String], logins: &[String]) -> Self {
+        self.commands = Commands::new(shown, logins);
+        self
     }
 
     /// A text without what is hidden and without invisible characters. Its lines stay.
     pub fn text(&mut self, text: &str) -> String {
-        let seen: String = text
-            .chars()
-            .filter(|c| *c == '\n' || *c == '\t' || !is_invisible(*c))
+        let lines: Vec<_> = clean(text)
+            .split('\n')
+            .map(|line| self.line(line))
             .collect();
-        let text = words(&values(&self.command(&seen)));
+        let text = words(&values(&lines.join("\n")));
         if self.sees_private {
             text
         } else {
@@ -94,27 +146,12 @@ impl Hide {
         }
     }
 
-    /// Without what players have typed behind a command that logs in or writes to somebody.
-    fn command(&self, text: &str) -> String {
-        if let Some((who, line)) = text.split_once(COMMAND) {
-            let (command, given) = line.split_once(' ').unwrap_or((line, ""));
-            let name = command.rsplit(':').next().unwrap_or_default();
-            let is_one = |all: &[&str]| all.contains(&name.to_ascii_lowercase().as_str());
-            let is_hidden = is_one(&LOGINS) || !self.sees_private && is_one(&MESSAGES);
-            if is_hidden && !given.is_empty() {
-                return format!("{who}{COMMAND}{command} {HIDDEN}");
-            }
-        }
-        // How plugins show private messages to the console: `[Steve -> Alex] hello`.
-        if !self.sees_private
-            && let Some((between, said)) =
-                text.strip_prefix('[').and_then(|text| text.split_once(']'))
-            && between.contains(" -> ")
-            && !said.is_empty()
-        {
-            return format!("[{between}] {HIDDEN}");
-        }
-        text.to_owned()
+    /// Without what a player has typed that is not for the reader.
+    fn line(&self, line: &str) -> String {
+        let command = self.commands.without_words(line, self.sees_private);
+        command
+            .or_else(|| without_message(line).filter(|_| !self.sees_private))
+            .unwrap_or_else(|| line.to_owned())
     }
 
     fn without_addresses(&mut self, text: &str) -> String {
@@ -123,19 +160,17 @@ impl Hide {
         while let Some(at) = rest.find(is_part) {
             let (before, run) = rest.split_at(at);
             let end = run.find(|c| !is_part(c)).unwrap_or(run.len());
-            let (run, behind) = run.split_at(end);
+            let (mut run, behind) = run.split_at(end);
             out.push_str(before);
-            let is_word = |c: char| c.is_alphanumeric() || c == '_';
-            let is_inside = out.ends_with(is_word) || behind.starts_with(is_word);
-            // The end of a sentence is no part of an address.
-            let own = run.trim_end_matches(['.', ':']);
-            match address(own).filter(|_| !is_inside) {
-                Some(address) => {
-                    out.push_str(&self.number(address));
-                    out.push_str(run.get(own.len()..).unwrap_or_default());
-                }
-                None => out.push_str(run),
+            let mut follows_word = out.ends_with(char::is_alphanumeric);
+            let ends_in_word = behind.starts_with(char::is_alphanumeric);
+            while let Some((from, to, address)) = find(run, follows_word, ends_in_word) {
+                out.push_str(run.get(..from).unwrap_or_default());
+                out.push_str(&self.number(address));
+                run = run.get(to..).unwrap_or_default();
+                follows_word = true;
             }
+            out.push_str(run);
             rest = behind;
         }
         out.push_str(rest);
@@ -150,6 +185,32 @@ impl Hide {
         });
         format!("<address {}>", place + 1)
     }
+}
+
+/// The first address in a run of its letters, and where it is. Something else may hang on it with a
+/// `:`, as in `from:198.51.100.7` and `198.51.100.7:Steve`, but no letter of a word around the run.
+fn find(run: &str, follows_word: bool, ends_in_word: bool) -> Option<(usize, usize, IpAddr)> {
+    /// Signs `:` in the longest address with a port.
+    const MOST: usize = 9;
+    let colons = || run.match_indices(':').map(|(at, _)| at);
+    std::iter::once(0)
+        .chain(colons().map(|at| at + 1))
+        .find_map(|start| {
+            let ends = colons().chain([run.len()]).filter(|end| *end > start);
+            let ends: Vec<_> = ends.take(MOST + 1).collect();
+            ends.into_iter().rev().find_map(|end| {
+                let own = run.get(start..end)?;
+                // The end of a sentence is no part of an address.
+                let from = start + own.len() - own.trim_start_matches('.').len();
+                let to = start + own.trim_end_matches('.').len();
+                // `Some::a1::b2` is a name in a program.
+                let is_name = run.get(..from)?.ends_with("::");
+                let is_inside =
+                    from == 0 && follows_word || to == run.len() && ends_in_word || is_name;
+                let address = address(run.get(from..to)?).filter(|_| !is_inside)?;
+                Some((from, to, address))
+            })
+        })
 }
 
 /// The address somebody could be found by, with a port or without.
@@ -193,7 +254,7 @@ fn values(text: &str) -> String {
             let has = |what: fn(&char) -> bool| text.chars().any(|c| what(&c));
             text.len() >= 16 && has(char::is_ascii_digit) && has(char::is_ascii_alphabetic)
         };
-        if value.trim().is_empty() || plain(name) == "key" && !is_random(value) {
+        if value.trim().is_empty() || squeezed(name) == "key" && !is_random(value) {
             continue;
         }
         if value.starts_with(' ') {
@@ -217,7 +278,13 @@ fn value(text: &str) -> (&str, &str) {
     let length = match own.chars().next() {
         Some(quote @ ('"' | '\'')) => {
             let inside = own.get(1..).unwrap_or_default();
-            let end = 1 + until(&quote.to_string(), inside);
+            let mut is_escaped = false;
+            let ends = |c: char| {
+                let is_end = c == '\n' || c == quote && !is_escaped;
+                is_escaped = c == '\\' && !is_escaped;
+                is_end
+            };
+            let end = 1 + inside.find(ends).unwrap_or(inside.len());
             end + usize::from(own.get(end..).is_some_and(|rest| rest.starts_with(quote)))
         }
         Some('[') => until("]", own),
@@ -313,6 +380,18 @@ mod tests {
                 "Steve issued server command: /give Steve stone",
             ),
             ("a\u{202e}b\u{200b}c\nd", "abc\nd"),
+            ("a\u{61c}b\u{180e}c\u{fe0f}d\u{e0100}§ce", "abcde"),
+            ("db_pass: abc", "db_pass: <hidden>"),
+            ("dbPass=abc", "dbPass=<hidden>"),
+            ("MYSQL_PW=abc", "MYSQL_PW=<hidden>"),
+            ("pin: 12, auth: abc", "pin: <hidden>, auth: <hidden>"),
+            ("jwt=abc cookie: abc", "jwt=<hidden> cookie: <hidden>"),
+            (
+                "client_key=abc encryption-key: abc sessionId=abc",
+                "client_key=<hidden> encryption-key: <hidden> sessionId=<hidden>",
+            ),
+            ("compass: north, author: Ann", "compass: north, author: Ann"),
+            ("password: \"a\\\"rest\" end", "password: <hidden> end"),
         ] {
             assert_eq!(hidden(text), expected);
         }
@@ -334,8 +413,22 @@ mod tests {
         let shown = "Steve[/<address 1>] and Alex[/[<address 2>]:5] joined";
         assert_eq!(hide.text(text), shown);
         assert_eq!(hide.text("banned 198.51.100.7."), "banned <address 1>.");
+        for (text, shown) in [
+            ("IP:198.51.100.7", "IP:<address 1>"),
+            ("from:198.51.100.7", "from:<address 1>"),
+            ("Ace:198.51.100.7:51234:tcp", "Ace:<address 1>:tcp"),
+            ("198.51.100.7:Steve", "<address 1>:Steve"),
+            ("198.51.100.7_1", "<address 1>_1"),
+            ("ip:2001:db8::7:Steve", "ip:<address 2>:Steve"),
+            ("198.51.100.7:1:2001:db8::7", "<address 1>:<address 2>"),
+            ("...198.51.100.7...", "...<address 1>..."),
+        ] {
+            assert_eq!(hide.text(text), shown);
+        }
         for kept in [
             "1.21.4 at 10:20:30",
+            "v1.2.3.4",
+            "Some::a1::b2",
             "127.0.0.1:25565",
             "a::b and std::fmt",
             "at x.Bad.dead(Bad.java:7)",
@@ -346,15 +439,10 @@ mod tests {
     }
 
     #[test]
-    fn private_messages_need_a_right() {
-        let lines = [
-            "Steve issued server command: /msg Alex I live in Berlin",
-            "[Steve -> Alex] I live in Berlin",
-        ];
-        for line in lines {
-            assert!(!hidden(line).contains("Berlin"));
-            assert_eq!(Hide::new(true).text(line), line);
-        }
+    fn a_line_stays_one() {
+        assert_eq!(plain("a\nb\u{202e}c§4d\u{200b}é"), "abc4dé");
+        assert_eq!(line("§ca\n b\u{7} \t\u{202e}c", 5), "a b c");
+        assert_eq!(line("abcdé", 4), "abcd…");
     }
 
     #[test]
@@ -367,6 +455,10 @@ mod tests {
             "://@",
             "bearer é",
             "secret={é",
+            "é:1.2.3.4:é::1:",
+            "é -> é]é",
+            "é issued server command: /execute run é é",
+            "password=\"\\\"é",
         ] {
             let ends: Vec<_> = text.char_indices().map(|(at, _)| at).collect();
             for from in &ends {

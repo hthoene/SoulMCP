@@ -7,7 +7,7 @@ a run that is broken off does not disturb the next one.
 
 usage: agents.py [trial]...
 
-Without a word all of them, side by side: connection, looks, paused, operates, deletes,
+Without a word all of them, side by side: connection, looks, paused, operates, backs_up, deletes,
 room, killed, sets, players, chat, encrypted (needs openssl), leftover.
 
 Builds the package first; SKIP_BUILD=1 uses the one in dist/. By starting the server you accept
@@ -366,6 +366,9 @@ class Worlds:
         self.server.stop()
         settings = self.server.folder / "soulshale.toml"
         settings.write_text(settings.read_text().replace("[extra-worlds.old]", "[unused]"))
+        # A folder of the server with this name in it is no world.
+        (self.server.folder / "plugins/region").mkdir()
+        (self.server.folder / "plugins/region/r.0.0.mca").touch()
         self.server.go_on()
         self.place = self.server.folder / "world/dimensions/minecraft/old"
 
@@ -570,6 +573,17 @@ def operates(name):
     told = tells("a backup", "backups_create", lambda told: "world" in told["worlds"] and "Plugins" in told["not-in-it"])
     check("its file", (server.folder / "backups" / told.get("backup", "?")).is_file(), told)
 
+    well, told = agent.call("backups_create")
+    check("not another one at once", not well and "limits.backup-minutes" in told, told)
+
+    for text in ("x" * 900_000, {"text": "x" * 900_000}, {"translate": "%1$s%1$s", "with": ["x"]}):
+        well, told = agent.call("server_set", message=text if isinstance(text, str) else json.dumps(text))
+        check("no endless message of the day", not well and "message may" in told, str(told)[:300])
+    rich = [{"text": "x", "color": "#ff0000"}] * 100
+    told = tells("a rich one", "server_set", lambda told: len(told["changed"][0]["now"]) <= 201, message=json.dumps(rich))
+    told = tells("another one", "server_set", lambda told: len(told["changed"][0]["before"]) <= 201, message="Hi")
+    tells("the rich one again", "undo_run", lambda told: "undo" in told, number=told["undo"])
+
     def agrees(what, is_right, **given):
         well, told = agent.call("server_restart", **given)
         check(f"{what}: a person is asked", well and is_right(told["what"]), told)
@@ -600,6 +614,49 @@ def operates(name):
     check("the port is open again", until(20, server.is_open), "it is not")
     tells("it says that it worked", "server_status",
           lambda told: (told["last-restart"]["by"], told["last-restart"]["reason"]) == ("chief", "Again"))  # fmt: skip
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
+def backs_up(name):
+    """Backups of an agent push out its own old ones, and others only after a yes."""
+    server = Place()
+    own = TARGET / "server" / f"{name}-world"
+    own.mkdir(parents=True, exist_ok=True)
+    settings = own / "soulshale.toml"
+    settings.write_text("[backup]\nkeep = 2\n")
+    server.begin(name, {".": [settings]}, "[limits]\nbackup-minutes = 0\n")
+    check = server.check
+    one, two = server.agent("one", "operate"), server.agent("two", "operate")
+
+    def there():
+        return sorted(file.name for file in (server.folder / "backups").glob("*.manifest"))
+
+    def makes(what, agent):
+        # Their names are times in seconds.
+        time.sleep(1.1)
+        well, told = agent.call("backups_create")
+        check(what, well and told.get("backup") in there(), told)
+
+    for what in ("the first", "the second", "the third, for its own first"):
+        makes(what, one)
+    before = there()
+    check("two are kept", len(before) == 2, before)
+    server.stop()
+    server.go_on()
+    makes("its own after a restart", one)
+    before = there()
+    well, told = two.call("backups_create")
+    asks = well and told["state"] == "waiting for a person" and f"{before[0]}, not made with this key" in told["what"]
+    check("another key has to ask", asks and there() == before, (told, there()))
+    server.expect("a no", f"soulmcp no {told['job']}", "")
+    check("then nothing goes", there() == before, there())
+    time.sleep(1.1)
+    job = two.call("backups_create")[1]["job"]
+    server.expect("a yes", f"soulmcp yes {job}", "")
+    well, told = two.call("jobs_wait", job=job)
+    check("then the oldest goes", told["state"] == "done" and there()[0] == before[1], (told, there()))
     server.stop()
     check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
     return server
@@ -775,6 +832,34 @@ def chat(name):
     expect("the right again", "soulmcp key allow ear soulmcp.see.private", "")
     check("for good", lines(agent, text="secret")[0] == [], "they are not")
 
+    for line in ("/party chat secret-four", "/auth secret-five", "/list uuids"):
+        ann.send(line)
+    reader = server.agent("reader", "look")
+
+    def logged(is_right):
+        def look():
+            well, told = reader.call("log_read", limit=200)
+            return told["lines"] if well and is_right("\n".join(line["text"] for line in told["lines"])) else None
+
+        return until(5, look) or []
+
+    lines_of_log = logged(lambda text: "/list uuids" in text)
+    text = str(lines_of_log)
+    check("the log hides words", "/party <hidden>" in text and "/auth <hidden>" in text and "secret" not in text, text)
+    check("and the chat", "hello from" not in text and "waves" not in text, text)
+    came = [line for line in lines_of_log if "logged in" in line["text"]]
+    check("and when somebody came", came and all(len(line["time"]) == 10 for line in came), came)
+    well, told = reader.call("log_read", text="logged in", since="1h")
+    check("in any case", well and told["lines"] == [], told)
+    expect("a right for the chat", "soulmcp key allow reader chat.read", "")
+    check("shows it in the log", logged(lambda text: "hello from <address" in text), "it does not")
+    expect("a right for private data", "soulmcp key allow reader soulmcp.see.private", "")
+    lines_of_log = logged(lambda text: "secret-four" in text)
+    check("never shows a password", lines_of_log and "secret-five" not in str(lines_of_log), lines_of_log)
+    came = [line for line in lines_of_log if "logged in" in line["text"]]
+    check("shows the time", came and all(len(line["time"]) == 20 for line in came), came)
+    expect("it goes", "soulmcp key remove reader", "")
+
     expect("nobody may read it", "soulmcp key deny ear chat.read", "")
     says(ann, "say between", ben)
     expect("somebody may", "soulmcp key allow ear chat.read", "")
@@ -945,7 +1030,8 @@ def encrypted(name):
     return server
 
 
-TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates, "deletes": deletes, "room": room,
+TRIALS = {"connection": test, "looks": looks, "paused": paused, "operates": operates,
+          "backs_up": backs_up, "deletes": deletes, "room": room,
           "killed": killed, "sets": sets, "players": players, "chat": chat, "encrypted": encrypted,
           "leftover": leftover}
 

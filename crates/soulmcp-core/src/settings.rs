@@ -110,6 +110,12 @@ settings! {
         /// Other classes than the functions give themselves: { "shop.price" = "read" }.
         /// read changes nothing, change can be undone, danger asks a person first.
         class: BTreeMap<String, Class> = BTreeMap::new() => Table(ClassWord, 1000),
+        /// From so many functions on that a key may use, every agent gets the short list and
+        /// searches for the others, also Claude Code, which otherwise gets all: it reads the
+        /// descriptions only when it needs them, but the names always, and those of 500 functions
+        /// are as long as the whole short list. An agent that is connected keeps what it has
+        /// until there are twice as many. 0 means never. /soulmcp key view decides for one key.
+        short_from: usize = 500 => Whole(0, 100_000),
     }
 }
 
@@ -170,6 +176,9 @@ settings! {
         questions_a_minute: u32 = 6 => Whole(0, 1000),
         /// Milliseconds of a tick that all agents together may take on average for looking at worlds.
         tick_ms: u32 = 2 => Whole(0, 50),
+        /// Minutes between two backups an agent makes. The server keeps only some of them
+        /// (backup.keep in soulshale.toml), and a new one pushes the oldest out.
+        backup_minutes: u32 = 10 => Whole(0, 1440),
         /// Wrong keys from an address within a minute until it is shut out for 10 minutes. A right
         /// key opens all the same. Addresses of this machine are only slowed down.
         wrong_keys: u32 = 10 => Whole(1, 1000),
@@ -217,6 +226,13 @@ settings! {
         /// Lines of the chat that are kept for chat.read, in memory only, and only while there is a
         /// key that may read them. 0 keeps none.
         chat_lines: usize = 2000 => Whole(0, 2000),
+        /// Commands of your plugins whose words log.read may show to every agent: ["home", "warp"].
+        /// The harmless commands of the game are known. Of all others only the name is shown, since
+        /// what follows can be a message to somebody; soulmcp.see.private shows that, too.
+        shown_commands: Vec<String> = Vec::new() => List(Text, 1000),
+        /// Commands of your plugins whose words are passwords, which log.read never shows:
+        /// ["unlock"]. Those of the usual plugins are known, such as /login and /register.
+        login_commands: Vec<String> = Vec::new() => List(Text, 1000),
     }
 }
 

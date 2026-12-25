@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::{fs, io};
@@ -9,11 +10,12 @@ use std::{fs, io};
 use soulkit::command::Sender;
 use soulkit::files::Problem;
 use soulkit::message::{Message, Text};
-use soulkit_server::sdk::{Player, info, warn};
+use soulkit_server::sdk::{Player, info, scheduler, warn};
 use soulkit_server::texts::Texts;
 use soulmcp_core::Core;
 use soulmcp_core::core::random;
 use soulmcp_core::gate::{Call, Gate, Runner, now};
+use soulmcp_core::hide::plain;
 use soulmcp_core::jobs::Job;
 use soulmcp_core::key::{Hash, hash, hex, whole};
 use soulmcp_core::keys::write_private;
@@ -43,12 +45,20 @@ pub struct State {
     texts: OnceLock<Arc<Texts>>,
     /// This state itself, for the threads of jobs.
     own: OnceLock<Weak<Self>>,
+    /// Whether the functions of other plugins have changed and are not taken yet.
+    is_offer_due: AtomicBool,
+    /// Held by whoever takes them.
+    offers: Mutex<()>,
     /// The threads of jobs.
     jobs: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Runner for State {
     fn run(&self, call: Call<'_>) -> Result<Done, Stop> {
+        #[cfg(feature = "invented")]
+        if let Some(answer) = functions::invented::run(&call) {
+            return answer;
+        }
         let Some(plugin) = &call.function.plugin else {
             return functions::run(&call);
         };
@@ -78,7 +88,7 @@ impl Runner for State {
     }
 
     fn log(&self, line: &str) {
-        info!("{line}");
+        info!("{}", plain(line));
     }
 }
 
@@ -106,6 +116,8 @@ impl State {
             foreign: OnceLock::new(),
             texts: OnceLock::new(),
             own: OnceLock::new(),
+            is_offer_due: AtomicBool::new(false),
+            offers: Mutex::default(),
             jobs: Mutex::default(),
         };
         problems.extend(state.gate.undos.problems());
@@ -194,8 +206,35 @@ impl State {
         }
     }
 
+    /// Takes the functions of all other plugins soon, for whoever is on a tick: with thousands of
+    /// them it takes some milliseconds. Of several changes at once one is enough.
+    pub fn plugins_changed(self: &Arc<Self>) {
+        if self.is_offer_due.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let own = Arc::clone(self);
+        if scheduler::run_async(move || own.take_offers()).is_err() {
+            self.take_offers();
+        }
+    }
+
+    /// Takes what the other plugins offer now.
+    pub fn take_offers(&self) {
+        // One after the other, so that the last one has looked last.
+        let _turn = self.offers.lock().unwrap_or_else(PoisonError::into_inner);
+        self.is_offer_due.store(false, Ordering::Release);
+        if let Some(foreign) = self.foreign.get() {
+            self.offer(foreign.sources());
+        }
+    }
+
     /// Takes the functions of all other plugins, and tells the console what does not count.
     pub fn offer(&self, others: Vec<Source>) {
+        #[cfg(feature = "invented")]
+        let others: Vec<_> = others
+            .into_iter()
+            .chain(functions::invented::sources())
+            .collect();
         let ours = std::iter::once(functions::source(&others));
         let left_out = self.core.offer(ours.chain(others).collect());
         let waiting = self.core.waiting_plugins();

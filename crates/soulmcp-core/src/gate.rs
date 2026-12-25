@@ -20,11 +20,13 @@ use soulkit_api::tools::{Class, json as data};
 use crate::core::Core;
 use crate::doors::{self, DOORS, FIND, PREVIEW};
 use crate::guard::Guard;
+use crate::hide::plain;
 use crate::jobs::{Asked, Job, Jobs};
 use crate::journal::{Journal, Line, Shown, What};
 use crate::key::{Confirm, Hash, Key, hash, split};
 use crate::protocol::{Ask, Era, VERSIONS, Wish, Wrong, code, legacy, modern};
 use crate::register::{Function, Register};
+use crate::search::search;
 use crate::settings::{Listen, Settings};
 use crate::told::{Done, Question, Stop, Told};
 use crate::undo::{New, NoRoom, Undos, Whose};
@@ -99,6 +101,8 @@ pub struct Call<'a> {
     agreed: Option<&'a Question>,
     /// Whether the function shall only say what it would do. Only for one that can.
     pub is_preview: bool,
+    /// Whether the input is ours, such as old values that are put back, and not from an agent.
+    pub is_ours: bool,
     /// Where all of it comes together.
     pub gate: &'a Gate,
     core: &'a Core,
@@ -229,6 +233,7 @@ impl Call<'_> {
         Call {
             function,
             input,
+            is_ours: true,
             ..*self
         }
     }
@@ -485,6 +490,7 @@ impl Gate {
         // The older versions say who they are only once, and their head says it always.
         let client = ask.client.clone().or(agent);
         usage.see(Seen { at, from }, client.as_deref());
+        usage.stays(client.as_deref(), Instant::now());
         if !matches!(ask.wish, Wish::Call { .. })
             && let Err(full) = usage.other(&core.settings.get().limits, Instant::now())
         {
@@ -495,7 +501,7 @@ impl Gate {
             Wish::Initialize(version) => initialize(&view, version, &self.ours),
             Wish::Ping => Map::new(),
             Wish::List => {
-                let is_short = doors::is_short(&view, client.as_deref());
+                let is_short = is_short(core, &view, &usage, client.as_deref());
                 let mut result = fields(json!({ "tools": doors::list(&view, is_short) }));
                 if ask.era == Era::Modern {
                     result.append(&mut fresh());
@@ -541,9 +547,11 @@ impl Gate {
         client: Option<&str>,
         way: &mut dyn Way,
     ) -> io::Result<()> {
+        let usage = self.usage(&visitor.id);
         let list = || {
-            let view = core.view(&visitor.id);
-            view.map(|view| doors::list(&view, doors::is_short(&view, client)))
+            let view = core.view(&visitor.id)?;
+            let is_short = is_short(core, &view, &usage, client);
+            Some((view, is_short))
         };
         // Always read before anything is looked at, and both before the agent knows that we listen,
         // so that no change falls in between.
@@ -560,13 +568,19 @@ impl Gate {
             }
             let changes = core.changes();
             if changes == seen {
+                usage.stays(client, Instant::now());
                 way.keep_alive()?;
                 continue;
             }
             seen = changes;
-            let now = list();
-            if functions && now.is_some() && now != known {
-                known = now;
+            let Some((view, is_short)) = list() else {
+                continue;
+            };
+            let was = known.replace((Arc::clone(&view), is_short));
+            let is_same = was.is_some_and(|(known, was_short)| {
+                doors::is_same_list((&known, was_short), (&view, is_short))
+            });
+            if functions && !is_same {
                 way.send(&modern::functions_changed(&ask.id))?;
             }
         }
@@ -601,7 +615,7 @@ impl Gate {
         let _running = match usage.begin(view.key.limits, &settings.limits, time) {
             Ok(running) => running,
             Err(full) => {
-                let name: String = name.chars().take(MOST_NAME).collect();
+                let name: String = plain(name).chars().take(MOST_NAME).collect();
                 if usage.refuse(&name, time) {
                     let why = Some("over the limit of calls");
                     let line = line(What::Refused, view, visitor, &name);
@@ -663,11 +677,12 @@ impl Gate {
         visitor: &Visitor,
         name: &str,
     ) -> String {
-        let name: String = name.chars().take(MOST_NAME).collect();
+        // People read it in lines of ours.
+        let name: String = plain(name).chars().take(MOST_NAME).collect();
         let why = Some("unknown or not allowed");
         let line = line(What::Refused, view, visitor, &name);
         let _ = self.write(core, runner, &Line { why, ..line });
-        let near = doors::search(view, &name, None);
+        let near = search(view, &name, None);
         let near: Vec<_> = near
             .iter()
             .take(3)
@@ -783,6 +798,7 @@ impl Gate {
             is_confirmed: run.person.is_some() || is_agreed,
             agreed: job.map(|job| &job.asked.question),
             is_preview,
+            is_ours: false,
             gate: self,
             core,
             runner,
@@ -983,9 +999,16 @@ impl Gate {
         if function.tool.foreign {
             run.usage.has_read_foreign(Instant::now());
         }
+        let most = settings.answers.size_kb * 1000;
+        // The answer of a job comes inside that of jobs.wait.
+        let most = most - run.job.map_or(0, |_| most / 10);
         let (what, why, told) = match ran {
             Ok(done) => {
-                let told = Told::done(done, settings.answers.size_kb * 1000);
+                let mut told = Told::done(done, most);
+                if let (true, Some(undo)) = (told.is_error, undo.get()) {
+                    let more = format!("\nundo.run takes it back with the number {undo}.");
+                    told.text.push_str(&more);
+                }
                 (What::Done, None, told)
             }
             Err(Stop::Ask(question)) => match run.job.filter(|_| run.person.is_some()) {
@@ -1023,7 +1046,12 @@ impl Gate {
             ..line(what)
         };
         let _ = self.write(core, runner, &line);
-        told
+        // An answer has said by itself that it is too long.
+        if what == What::Done {
+            told
+        } else {
+            told.within(most)
+        }
     }
 
     /// Notes that a person has said no.
@@ -1114,6 +1142,15 @@ impl Gate {
         }
         Ok(())
     }
+}
+
+/// Whether a program gets the short list, as long as it is connected.
+fn is_short(core: &Core, view: &View, usage: &Usage, client: Option<&str>) -> bool {
+    let from = core.settings.get().functions.short_from;
+    let by = (view.key.listing, from);
+    usage.is_short(client, by, Instant::now(), |before| {
+        doors::is_short(view, client, from, before)
+    })
 }
 
 /// When a question that is asked now means no.

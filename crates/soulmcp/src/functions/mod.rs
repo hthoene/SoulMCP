@@ -10,7 +10,7 @@ mod entities;
 mod finding;
 mod game;
 #[cfg(feature = "invented")]
-mod invented;
+pub mod invented;
 mod jobs;
 mod log;
 mod me;
@@ -24,6 +24,8 @@ mod undo;
 pub mod voice;
 mod world;
 mod worlds;
+
+use std::sync::{Arc, LazyLock};
 
 use soulkit_api::tools::{Tool, json};
 use soulkit_api::{Fields, Unknown, Value as _};
@@ -122,17 +124,22 @@ const ALL: &[&[Entry]] = &[
     worlds::GROUP,
 ];
 
+/// Each with what it says of itself, which never changes.
+static OURS: LazyLock<Vec<(&Entry, Arc<Tool>)>> = LazyLock::new(|| {
+    let all = ALL.iter().flat_map(|group| *group);
+    all.map(|entry| (entry, Arc::new((entry.tool)()))).collect()
+});
+
 /// All of them, for the register, without what the `others` do better.
 pub fn source(others: &[Source]) -> Source {
     let has_worlds = others
         .iter()
         .any(|other| other.plugin.as_deref() == Some("soulworlds"));
-    let tools = ALL.iter().flat_map(|group| *group);
-    let tools = tools.map(|entry| (entry.tool)());
+    let tools = OURS.iter().map(|(_, tool)| Arc::clone(tool));
     let tools =
         tools.filter(|tool| !has_worlds || !worlds::OF_SOULWORLDS.contains(&tool.name.as_str()));
     #[cfg(feature = "invented")]
-    let tools = tools.chain(invented::tools());
+    let tools = tools.chain(invented::tools().into_iter().map(Arc::new));
     Source {
         tools: tools.collect(),
         ..Source::default()
@@ -145,16 +152,14 @@ pub fn check(call: &Call<'_>) -> Result<Option<Question>, Stop> {
 }
 
 fn entry(call: &Call<'_>) -> Option<&'static Entry> {
-    let mut all = ALL.iter().flat_map(|group| *group);
-    all.find(|entry| (entry.tool)().name == call.function.tool.name)
+    let name = &call.function.tool.name;
+    let mut all = OURS.iter();
+    all.find(|(_, tool)| tool.name == *name)
+        .map(|(entry, _)| *entry)
 }
 
 /// Runs one of ours.
 pub fn run(call: &Call<'_>) -> Result<Done, Stop> {
-    #[cfg(feature = "invented")]
-    if let Some(answer) = invented::run(call) {
-        return answer;
-    }
     let entry = entry(call).ok_or_else(|| Stop::Failed("The function is gone.".to_owned()))?;
     (entry.run)(call)
 }

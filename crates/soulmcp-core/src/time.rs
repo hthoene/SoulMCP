@@ -25,6 +25,13 @@ pub fn text(seconds: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
+/// The day alone: `2026-12-25`.
+pub fn day(seconds: u64) -> String {
+    let mut text = text(seconds);
+    text.truncate(text.find('T').unwrap_or(text.len()));
+    text
+}
+
 /// Reads such a text, or a day alone, which means its beginning.
 pub fn parse(text: &str) -> Option<u64> {
     let (date, time) = match text.strip_suffix('Z') {

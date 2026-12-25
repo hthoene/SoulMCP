@@ -24,7 +24,8 @@ use super::super::players::Known;
 use super::super::tick::{Awake, between_ticks, failed, look};
 use crate::heard;
 
-const MAIN: &str = "minecraft:overworld";
+/// The main world.
+pub const MAIN: &str = "minecraft:overworld";
 /// Between two looks at the server.
 const PAUSE: Duration = Duration::from_millis(50);
 /// How long players may take to leave a world.

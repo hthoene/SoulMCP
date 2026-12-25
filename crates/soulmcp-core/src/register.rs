@@ -1,11 +1,13 @@
 //! All functions there are, ours and those of other plugins, in one form.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
 
 use soulkit_api::tools::{Class, Tool};
 
 use crate::doors::is_door;
 use crate::node::FUNCTION;
+use crate::search::Index;
 
 /// The names of our groups. A plugin that is called like one of them gets another group.
 pub const OUR_GROUPS: [&str; 24] = [
@@ -43,17 +45,28 @@ const MOST_LETTERS: usize = 48;
 pub struct Source {
     /// The id of the plugin; `None` for ours.
     pub plugin: Option<String>,
-    /// What it offers.
-    pub tools: Vec<Tool>,
+    /// What it offers. Shared, since each change of the register needs all of them again.
+    pub tools: Vec<Arc<Tool>>,
     /// How its functions work together.
     pub guide: Option<String>,
+}
+
+impl Source {
+    /// These functions, without a guide.
+    pub fn new(plugin: Option<&str>, tools: impl IntoIterator<Item = Tool>) -> Self {
+        Self {
+            plugin: plugin.map(str::to_owned),
+            tools: tools.into_iter().map(Arc::new).collect(),
+            guide: None,
+        }
+    }
 }
 
 /// A function in the register.
 #[derive(Clone, Debug)]
 pub struct Function {
     /// What it says about itself. The class may be another one by the settings.
-    pub tool: Tool,
+    pub tool: Arc<Tool>,
     /// Its full name: `players.list`, `shop.price`.
     pub name: String,
     /// Its right: `soulmcp.fn.shop.price`.
@@ -94,6 +107,8 @@ pub struct LeftOut {
 pub struct Register {
     functions: Vec<Function>,
     guides: BTreeMap<String, String>,
+    /// Made by the first search.
+    index: OnceLock<Index>,
 }
 
 /// The group a plugin's functions belong to.
@@ -135,7 +150,7 @@ impl Register {
                     continue;
                 }
                 if let Some(class) = classes.get(&name) {
-                    tool.class = class.clone();
+                    Arc::make_mut(&mut tool).class = class.clone();
                 }
                 let function = Function {
                     node: format!("{FUNCTION}{name}"),
@@ -148,7 +163,13 @@ impl Register {
             }
         }
         let functions = found.into_values().collect();
-        (Self { functions, guides }, left_out)
+        let index = OnceLock::new();
+        let register = Self {
+            functions,
+            guides,
+            index,
+        };
+        (register, left_out)
     }
 
     /// All functions in their order.
@@ -160,6 +181,11 @@ impl Register {
     pub fn find(&self, name: &str) -> Option<&Function> {
         let mut functions = self.functions.iter();
         functions.find(|function| function.name == name || function.called == name)
+    }
+
+    /// Where the words of all functions stand.
+    pub(crate) fn index(&self) -> &Index {
+        self.index.get_or_init(|| Index::of(&self.functions))
     }
 
     /// How the functions of a group work together, if its plugin says so.
@@ -181,11 +207,7 @@ mod tests {
 
     fn source(plugin: Option<&str>, names: &[&str]) -> Source {
         let tool = |name: &&str| Tool::danger(*name, "It does.");
-        Source {
-            plugin: plugin.map(str::to_owned),
-            tools: names.iter().map(tool).collect(),
-            guide: None,
-        }
+        Source::new(plugin, names.iter().map(tool))
     }
 
     #[test]

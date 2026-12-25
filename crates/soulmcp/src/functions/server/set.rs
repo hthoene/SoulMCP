@@ -6,17 +6,23 @@ use soulkit_api::tools::Tool;
 use soulkit_server::sdk::abi::worlds::distance_limits;
 use soulkit_server::sdk::{Text, World, raw, server};
 use soulmcp_core::gate::Call;
-use soulmcp_core::hide::is_invisible;
+use soulmcp_core::hide::{is_invisible, line};
 use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::New;
 
 use super::super::places::{find, seen};
+use super::super::strangers::letters;
 use super::super::tick::failed;
 use super::super::undo::again;
 use super::super::{Own, Reply};
 
 /// Letters of the message of the day; the list of servers shows two lines.
 const MOST_LETTERS: usize = 1000;
+/// Bytes of one as JSON, enough for two lines with a colour for each letter. The server sends it to
+/// everybody who asks for its state, without a login.
+const MOST_BYTES: usize = 6000;
+/// Letters of one in an answer.
+const MOST_SHOWN: usize = 200;
 /// Players a server may be opened for. More is a slip of the finger.
 const MOST_PLAYERS: u32 = 100_000;
 /// Blocks around the spawn.
@@ -28,7 +34,7 @@ record! {
     /// What to change. What is missing stays as it is.
     pub struct Input {
         /// The message of the day, which players read in their list of servers: up to two lines,
-        /// `&a` and the like for colours, or a text component as JSON.
+        /// `&a` and the like for colours, or a text component as JSON of 6,000 bytes at most.
         message: Option<String>,
         /// How many players may be in the game.
         most_players: Option<u32>,
@@ -82,20 +88,46 @@ fn words(json: &str) -> String {
     plain.unwrap_or_else(|| json.to_owned())
 }
 
+fn is_json(text: &str) -> bool {
+    text.starts_with(['{', '['])
+}
+
+/// Whether a part of a text would be put together from others: a few of them in each other become
+/// endless.
+fn has_blanks(part: &Json) -> bool {
+    match part {
+        Json::Object(fields) => fields.contains_key("with") || fields.values().any(has_blanks),
+        Json::Array(parts) => parts.iter().any(has_blanks),
+        _ => false,
+    }
+}
+
+/// The message of the day an agent has given.
 fn message(text: &str) -> Result<Text, Stop> {
-    if text.starts_with(['{', '[']) {
-        let is_json = serde_json::from_str::<Json>(text).is_ok();
-        return if is_json {
-            Ok(Text::json(text))
+    let is_shown = |c: &char| *c == '\n' || !is_invisible(*c);
+    let too_long = |text: &str| text.chars().count() > MOST_LETTERS || text.lines().count() > 2;
+    let why = format!("message may have two lines and {MOST_LETTERS} letters.");
+    if is_json(text) {
+        if text.len() > MOST_BYTES {
+            let why = format!("message may have {MOST_BYTES} bytes as JSON.");
+            return Err(Stop::Refused(why));
+        }
+        let json = serde_json::from_str::<Json>(text);
+        let json = json.map_err(|_| Stop::refused("message begins like JSON and is none."))?;
+        let letters = letters(text);
+        if has_blanks(&json) || !letters.chars().all(|c| is_shown(&c)) {
+            let why = "message may have no with in it, and no letters that nobody can see.";
+            return Err(Stop::refused(why));
+        }
+        return if too_long(&letters) {
+            Err(Stop::Refused(why))
         } else {
-            Err(Stop::refused("message begins like JSON and is none."))
+            Ok(Text::json(text))
         };
     }
-    if text.chars().count() > MOST_LETTERS || text.lines().count() > 2 {
-        let why = format!("message may have two lines and {MOST_LETTERS} letters.");
+    if too_long(text) {
         return Err(Stop::Refused(why));
     }
-    let is_shown = |c: &char| *c == '\n' || !is_invisible(*c);
     let text: String = text.chars().filter(is_shown).collect();
     Ok(Text::legacy(&text.replace('§', "&")))
 }
@@ -138,7 +170,13 @@ impl Plan {
     fn new(call: &Call<'_>, input: &Input) -> Result<Self, Stop> {
         let mut plan = Self::default();
         if let Some(text) = &input.message {
-            let (before, now) = (server::motd().map_err(failed)?, message(text)?);
+            let before = server::motd().map_err(failed)?;
+            let now = if call.is_ours && is_json(text) {
+                // As the server had it, whatever that was.
+                Text::json(text)
+            } else {
+                message(text)?
+            };
             let is_new = words(before.as_str()) != words(now.as_str());
             plan.message = is_new.then(|| Message {
                 before,
@@ -205,8 +243,12 @@ impl Plan {
         };
         let mut all = Vec::new();
         if let Some(message) = &self.message {
-            let before = words(message.before.as_str());
-            all.push(changed(MESSAGE, Some(before), message.given.clone()));
+            let before = line(&words(message.before.as_str()), MOST_SHOWN);
+            all.push(changed(
+                MESSAGE,
+                Some(before),
+                line(&message.given, MOST_SHOWN),
+            ));
         }
         if let Some((before, now)) = self.players {
             all.push(changed(
@@ -331,7 +373,7 @@ fn in_words(changes: &[Changed]) -> String {
 
 /// A message of the day as `server.properties` has it, which knows no JSON.
 fn in_file(given: &str) -> String {
-    if given.starts_with(['{', '[']) {
+    if is_json(given) {
         return "… (without JSON, with § for colours)".to_owned();
     }
     let mut out = String::with_capacity(given.len());
@@ -409,6 +451,27 @@ impl Own for Set {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_has_a_limit_in_each_form() {
+        // Text of the server's own form cannot be made without one.
+        let json = |text: &str| serde_json::json!({ "text": text }).to_string();
+        for wrong in [
+            "x".repeat(1001),
+            "a\nb\nc".to_owned(),
+            json(&"x".repeat(1001)),
+            json("a\nb\nc"),
+            json("a\u{200b}b"),
+            format!("{{\"text\":\"\",\"color\":\"{}\"}}", "x".repeat(6000)),
+            r#"["",{"translate":"%1$s%1$s","with":["x"]}]"#.to_owned(),
+            "{".to_owned(),
+        ] {
+            assert!(message(&wrong).is_err(), "{wrong}");
+        }
+        let colored = |letter| format!(r##"{{"text":"{letter}","color":"#ff0000"}}"##);
+        let rich = vec![colored('x'); 118].join(",");
+        assert!(message(&format!("[{rich}]")).is_ok());
+    }
 
     #[test]
     fn a_plain_message_reads_like_one() {

@@ -4,6 +4,7 @@ what they did there.
 
 usage: bench.py serve <folder>                      until it is stopped
        bench.py evaluate <folder> <cases> [<answers>...]
+       bench.py costs                               with about 120 functions and with 2,100
 
 serve: SoulMCP at http://127.0.0.1:25591/mcp with its own functions, those of `examples/shop` and the
 planned ones of bench/functions.txt, which only answer something: about 120. <folder>/keys.json has
@@ -11,6 +12,9 @@ the keys, each for one conversation: `few` with few functions, `short` and `all`
 the two ways of showing them. Everything agents call is a line in <folder>/<start>/calls.jsonl, and
 their pictures lie beside it. SKIP_BUILD=1 uses the packages of the last time. By starting the server
 you accept Minecraft's EULA (https://aka.ms/MinecraftEULA).
+
+costs: what an agent waits for the lists and a search, and how long ticks take meanwhile and while a
+plugin with functions goes and comes. The other 2,000 functions are those of bench/many.txt.
 
 evaluate: takes each answer file, named <key>.md, apart at its headings `## <number> <time>`, and
 shows what the agent called in each task. <cases> is JSON: for each number what is `expected`, the
@@ -32,7 +36,7 @@ import sys
 import threading
 import time
 
-from agents import Place
+from agents import Place, until
 from project import ROOT, TARGET
 from server import build
 
@@ -56,13 +60,30 @@ TYPES = {
 }
 
 
-def invented():
-    """The planned functions as SoulMCP reads them."""
+def lines(file):
+    """The parts of each line."""
+    for line in (ROOT / "scripts/bench" / file).read_text().splitlines():
+        if line and not line.startswith("#"):
+            yield [part.strip() for part in line.split("|")]
+
+
+def many():
+    """2,000 functions of plugins that are not there, in the form of the planned ones."""
+    table = list(lines("many.txt"))
+    for plugin, about, things in (line for line in table if not line[0].startswith("*")):
+        for thing in things.split(", "):
+            for verb, kind, text, fields in (line for line in table if line[0].startswith("*")):
+                text, fields = (
+                    part.replace("%a", about).replace("%t", thing).replace("%s", f"{thing}s") for part in (text, fields)
+                )
+                yield plugin, [f"{verb[1:]}-{thing}", kind, text, fields, '{"done":true}']
+
+
+def invented(is_many=False):
+    """The planned functions as SoulMCP reads them, and with `is_many` those of many plugins."""
     tools = []
-    for line in (ROOT / "scripts/bench/functions.txt").read_text().splitlines():
-        if not line or line.startswith("#"):
-            continue
-        name, kind, text, fields, answer = (part.strip() for part in line.split("|"))
+    planned = ((None, line) for line in lines("functions.txt"))
+    for plugin, (name, kind, text, fields, answer) in [*planned, *(many() if is_many else ())]:
         properties, required = {}, []
         for field in filter(None, re.split(r"(?<=\.);\s*", fields)):
             head, about = field.split("=", 1)
@@ -76,6 +97,8 @@ def invented():
             properties[field] = schema | {"description": about}
         tool = {"name": name, "class": kind, "text": text}
         tool["input"] = {"type": "object", "properties": properties, "required": required}
+        if plugin:
+            tool["plugin"] = plugin
         if answer.startswith("NO "):
             tool["refusal"] = answer[3:]
         else:
@@ -97,6 +120,55 @@ def package():
         os.environ["PROFILE"] = "trial"
         build("examples/shop", "native")
     return out / "soulmcp.soul"
+
+
+def costs(soul, is_many):
+    """One server with so many functions."""
+    server = Place()
+    file = TARGET / f"bench/costs-{is_many}.json"
+    file.write_text(json.dumps(invented(is_many)))
+    os.environ["SOULMCP_INVENTED"] = str(file)
+    limits = "[limits]\ncalls-a-minute = 0\ncalls-in-a-row = 1000\n"
+    server.begin(f"costs-{is_many}", {"plugins": [ROOT / "dist/shop.soul"]}, settings=limits, package=soul)
+    short, everything = server.agent("few", "full"), server.agent("everything", "full")
+    server.expect("all of them", "soulmcp key view everything all", "everything")
+    print(f"\n{len(everything.functions())} functions, {len(short.functions())} in the short list")
+
+    def time_of(run):
+        times = []
+        for _ in range(21):
+            begun = time.monotonic()
+            run()
+            times.append((time.monotonic() - begun) * 1000)
+        return f"{sorted(times)[10]:.1f} ms in the middle, {max(times):.1f} at most"
+
+    print("the short list:", time_of(short.functions))
+    print("all:", time_of(everything.functions))
+    print("a search:", time_of(lambda: short.call("find_functions", what="ban a player who cheats")))
+
+    def ticks(what, run):
+        """Of five seconds in which this goes on."""
+        end, rounds = time.monotonic() + 6, 0
+        while time.monotonic() < end:
+            run()
+            rounds += 1
+        said = short.call("server_status")[1]["last-5-seconds"]
+        print(f"ticks, {what}, {rounds} times: {said['average-ms']} ms on average, {said['longest-ms']} at most")
+
+    def anew():
+        for word in ("disable", "enable"):
+            start = server.say(f"soulshale plugins {word} shop")
+            server.wait_for(rf"(?i)\bshop\b.* is {word}d", 20, start)
+
+    ticks("nothing", lambda: time.sleep(0.5))
+    ticks("searches", lambda: short.call("find_functions", what="ban a player who cheats"))
+    ticks("lists", everything.functions)
+    ticks("a plugin goes and comes", anew)
+    begun = time.monotonic()
+    is_back = until(5, lambda: "shop_price" in everything.functions())
+    server.check(f"found again after {time.monotonic() - begun:.2f} s", is_back, "it is missing")
+    server.stop()
+    return server.failed
 
 
 class Bench(Place):
@@ -332,6 +404,10 @@ if __name__ == "__main__":
     match sys.argv[1:]:
         case ["serve", folder]:
             serve(pathlib.Path(folder))
+        case ["costs"]:
+            soul = package()
+            if failed := [what for is_many in (False, True) for what in costs(soul, is_many)]:
+                sys.exit(f"NOT AS IT SHOULD BE: {failed}")
         case ["evaluate", folder, cases, *answers]:
             evaluate(pathlib.Path(folder), pathlib.Path(cases), [pathlib.Path(file) for file in answers])
         case _:

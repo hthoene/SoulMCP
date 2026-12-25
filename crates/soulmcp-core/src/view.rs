@@ -40,6 +40,16 @@ impl View {
         self.functions.iter().filter_map(|at| all.get(*at))
     }
 
+    /// The places of its functions in the register.
+    pub(crate) fn places(&self) -> &[usize] {
+        &self.functions
+    }
+
+    /// All functions, also those the key may not have.
+    pub(crate) fn register(&self) -> &Register {
+        &self.register
+    }
+
     /// A function by the name agents call it. One that the key may not have is as unknown as
     /// one that does not exist: nobody can tell the two apart from here.
     pub fn find(&self, called: &str) -> Option<&Function> {

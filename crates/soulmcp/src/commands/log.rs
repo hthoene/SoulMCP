@@ -6,6 +6,7 @@ use soulkit::command::page::page;
 use soulkit::command::{Optional, Outcome, Setting};
 use soulkit::message::Message;
 use soulmcp_core::gate::now;
+use soulmcp_core::hide::plain;
 use soulmcp_core::time;
 
 use super::{KeyName, SOULMCP};
@@ -39,15 +40,14 @@ pub const COMMAND: Command = Command::new(&["log"], "soulmcp.log", |given, call|
         let again = format!("/soulmcp log {}", name.unwrap_or_default());
         let now = now();
         let lines = page(title, &calls, input.page, again.trim_end(), |call| {
-            let part = |name: &str| call.get(name).and_then(|part| part.as_str());
-            let at = part("time").and_then(time::parse).unwrap_or(now);
+            let part = |name: &str| call.get(name).and_then(|part| part.as_str()).map(plain);
+            let at = part("time").and_then(|at| time::parse(&at)).unwrap_or(now);
             let line = Message::new("calls.line").arg((now.saturating_sub(at)) / 60);
             let line = line.arg(part("key").unwrap_or_default());
             let line = line.arg(part("function").unwrap_or_default());
             let line = line.arg(part("what").unwrap_or_default());
-            let input = call.get("input").map(ToString::to_string);
-            let why = part("why").map(str::to_owned);
-            line.hover(Message::text(why.or(input).unwrap_or_default()))
+            let input = call.get("input").map(|input| plain(&input.to_string()));
+            line.hover(Message::text(part("why").or(input).unwrap_or_default()))
         })?;
         Ok(lines.into())
     }))

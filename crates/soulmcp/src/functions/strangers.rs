@@ -4,6 +4,7 @@
 use serde_json::Value;
 use soulkit_api::record;
 use soulmcp_core::gate::Call;
+use soulmcp_core::hide;
 
 /// Letters of a text that are passed on.
 const LONGEST: usize = 256;
@@ -35,24 +36,9 @@ impl Quote {
 
 /// A text without colours, line ends and letters nobody can see, in which orders could be hidden.
 pub fn clean(text: &str) -> String {
-    let mut clean = String::new();
-    let mut letters = text.chars();
-    while let Some(letter) = letters.next() {
-        match letter {
-            '§' => drop(letters.next()),
-            letter if letter.is_whitespace() || letter.is_control() => clean.push(' '),
-            '\u{ad}'
-            | '\u{61c}'
-            | '\u{180e}'
-            | '\u{200b}'..='\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}'
-            | '\u{fe00}'..='\u{fe0f}'
-            | '\u{feff}'
-            | '\u{e0000}'..='\u{e0fff}' => {}
-            letter => clean.push(letter),
-        }
-    }
+    let is_blank = |c: char| c.is_whitespace() || c.is_control();
+    let line = text.chars().map(|c| if is_blank(c) { ' ' } else { c });
+    let clean = hide::clean(&line.collect::<String>());
     let clean = clean.trim();
     if clean.chars().count() <= LONGEST {
         return clean.to_owned();

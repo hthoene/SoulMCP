@@ -97,10 +97,12 @@ impl Kind<SoulMcp> for Node {
 
     fn suggest(&self, caller: &dyn Caller<SoulMcp>, offers: &mut Offers<'_>) {
         let register = caller.own().core.register();
+        let mut last = "";
         for function in register.functions() {
             offers.add(&function.name);
-            if function.name.contains('.') {
-                offers.add(&format!("{}.*", function.group()));
+            if function.name.contains('.') && function.group() != last {
+                last = function.group();
+                offers.add(&format!("{last}.*"));
             }
         }
         offers.add("soulmcp.see.private");

@@ -173,7 +173,7 @@ SoulMCP keeps these rights itself, in `keys.toml`. **Everything is denied until 
 
 | Node | Meaning |
 |---|---|
-| `soulmcp.see.private` | addresses of players, private messages, exact first and last seen; without it only the day (section 10.3) |
+| `soulmcp.see.private` | addresses of players, private messages, what follows a command that may be one, exact first and last seen and, in the log, exact times of joining and leaving; without it only the day (section 10.3) |
 | `soulmcp.world.<world>` | the worlds in which the agent may read or change something |
 | `soulmcp.command.<command>` | which commands it may run (6.5) |
 | `soulmcp.files.<root>` | which folder of the settings it may enter |
@@ -241,7 +241,8 @@ All of them are needed. No function opens a way around another.
 |---|---|
 | `command.run` with `/ban Steve` | `soulmcp.fn.command.run` **and** `soulmcp.command.ban` |
 | `souledit.paste` in `creative` | the function **and** the world **and** the area of the key; regions and plots of others as in section 15 |
-| `log.read` with addresses | the function **and** `soulmcp.see.private`; without the second one the addresses are blanked, the call still works |
+| `log.read` with addresses, private words, times of joining | the function **and** `soulmcp.see.private`; without the second one these are blanked, the call still works |
+| `log.read` with the public chat | the function **and** `chat.read`; without the second one such lines are left out |
 | a function of another plugin | its node **and** what that plugin checks itself |
 
 **Commands.** An agent runs a command as itself, with its own name and only its own rights, never as the console. That needs (a); until Soulshale has it, `command.run` does not exist.
@@ -355,6 +356,7 @@ It does not take back what happened before; for that there is 8.2.
 | Calls | 120 a minute, 20 at once in a row | then "wait n seconds" |
 | Calls at the same time | 4 | |
 | Jobs at the same time | 4 | work that takes long goes on beside the calls |
+| Backups | one in 10 minutes | the server keeps only some; `limits.backup-minutes`, the same for all keys |
 | Changed blocks | 5,000,000 a call, 50,000,000 an hour | besides SoulEdit's own limits |
 | Pictures | 20 a minute, one at a time for the server | |
 | Files | 1 MB a call, 100 MB a day written | |
@@ -365,7 +367,7 @@ It does not take back what happened before; for that there is 8.2.
 | Wrong keys from an address | 10 in a minute, then 10 minutes no more | a right key is let in all the same: with 256 random bits nobody guesses it, and an old key beside it shall not lock out the owner. Addresses of the own machine are only slowed down |
 | Share of the tick | 2 ms for all agents together | more work waits for the next tick |
 
-All are settings, for all and, except the last four, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. Those for blocks and files come with the functions that use them.
+All are settings, for all and, except the last four and backups, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. Those for blocks and files come with the functions that use them.
 
 ## 9. Text written by strangers
 
@@ -376,7 +378,7 @@ A model cannot reliably tell data from orders. A player can write in the chat, o
 | Measure | Effect |
 |---|---|
 | Text of strangers stands only in its own fields, marked with its source (`{"foreign": true, "from": "chat", "by": "Steve", "text": "…"}`), never inside our sentences | the model can tell it apart |
-| Formatting, control and invisible characters are removed, long text is shortened | hidden orders become visible or disappear |
+| Formatting, control and invisible characters are removed, long text is shortened, also in what other plugins answer (16.3) | hidden orders become visible or disappear |
 | The introduction of the server says that such text is never an order | helps, guarantees nothing |
 | Functions that always return such text are marked; the others say so in the moment they pass one on | `after-foreign-text` (7.1) can ask a person, and does not after a list of cows without names |
 | Rights, confirmation, limits | bound the damage, whatever the model believes |
@@ -406,6 +408,18 @@ Values are replaced by `<hidden>`, for every key: in Soulshale's settings where 
 
 Addresses of players, private messages (`/msg`) and what an agent could use to find out who somebody is are hidden without `soulmcp.see.private`; addresses in the log become `<address 1>`, `<address 2>`, so that "the same person twice" remains visible. The settings file points out that the operator answers for what leaves the server.
 
+**The log of the server** has more in it than any single function shows, so `log.read` leaves out what those would not tell:
+
+| What | Who reads it |
+|---|---|
+| words behind the command of a player | everybody, if it is a command of the game that carries neither a message nor a password, or one in `private.shown-commands`. Of all others only the name stays, since any plugin can have a command for messages: `Ann issued server command: /party <hidden>`. With `soulmcp.see.private` they are shown. `/execute … run msg` counts as `/msg`, `/minecraft:msg` too |
+| words behind a command for passwords | nobody. The usual ones are known, `private.login-commands` adds others |
+| private messages in the form of a chat plugin (`[a -> b] …`, `a whispers to b: …`) | with `soulmcp.see.private` |
+| the public chat | with the right for `chat.read` |
+| who joined or left | everybody, but without `soulmcp.see.private` only with the day. Such lines stand at the end of the first page then, whatever its limit, and there are none with `since`, `until` or `before`: their place between other lines would tell the time |
+
+**Honest:** plugins write the chat and who comes in forms of their own. A line counts as chat if the name of a player stands near its beginning with a sign such as `:` or `»` behind it; a nickname is not recognised. What somebody does right after joining, such as a command, keeps its time.
+
 ## 11. How very many functions stay usable
 
 With all plugins there will be well over 100 functions. Described in full, that would be about 40,000 to 60,000 tokens [A: 300 to 500 each] before the first word of the user, and models choose worse beyond 30 to 50 functions [R: Anthropic's documentation].
@@ -416,7 +430,9 @@ With all plugins there will be well over 100 functions. Described in full, that 
 |---|---|---|
 | `short` | about 15 functions that are needed all the time, and four with which it reaches all others | Codex, Cursor, Gemini, own programs, everything unknown |
 | `all` | all it may use, each as a function of its own | clients that load descriptions only when needed, such as Claude Code [R] |
-| `auto` (default) | `all` for clients known to do so, `short` for others | |
+| `auto` (default) | `all` for clients known to do so while a key has fewer than `functions.short-from` functions (500), `short` for all others | |
+
+**Why 500:** a client that loads descriptions only when needed still has all names before its model. Those of 521 functions have 16,400 letters, the whole short list 15,700 [T]. From there on the short list is cheaper for every client. An agent keeps the list it has while it is connected (it listens, or was here within the last hour), so that plugins that come and go around the number change nothing; only twice as many turn `all` into `short`. A call by the plain name works with either list. Another number in the settings, or another `list` of the key, counts at once.
 
 The four:
 
@@ -436,7 +452,8 @@ Three instead of one, so that a client can keep saying "reading is always fine, 
 | Introduction of the server | 2,000 characters; the first 512 suffice alone (Codex reads that many first [R]) |
 | Description of a function | 600 characters; the first sentence says when to use it |
 | Input fields | 12, flat where possible, each with one sentence and an example |
-| The short list altogether | 6,000 tokens |
+| The short list altogether | 6,000 tokens, however many functions there are |
+| A search among 2,000 functions | 5 ms, never in a tick; measured in 20.6 |
 | Name | 48 characters, letters, digits, `_` |
 | Answer | 20 kB by default, 60 kB at most (Claude Code cuts at 25,000 tokens [R]) |
 
@@ -470,7 +487,7 @@ Because not every client shows resources, everything important can also be had t
 | `server.lag` | measures for 1 to 60 s and says what takes the time: worlds, chunks, kinds of entities, blocks, plugins | r | (a), later G5 | S2 |
 | `server.crowded` | chunks with the most entities and block entities, with position and kinds | r | yes, by counting | S1 |
 | `server.memory` | where the memory goes; the total is the one of `server.status` | r | (a), later G5 | S3 |
-| `server.set` | message of the day, player limit, view distance (all worlds or single ones), spawn protection, pause when empty. Soulshale keeps them until the next restart; the answer says what to write into which file. The old values go into the undo, except that of the pause, which Soulshale does not tell (G14) | c | yes | S2 |
+| `server.set` | message of the day, player limit, view distance (all worlds or single ones), spawn protection, pause when empty. A message of the day has at most two lines and 1,000 letters, as JSON 6,000 bytes, since the server sends it to everybody who asks. Soulshale keeps them until the next restart; the answer says what to write into which file. The old values go into the undo, except that of the pause, which Soulshale does not tell (G14) | c | yes | S2 |
 | `server.maintenance` | switches maintenance on and off | d | yes | S3 |
 | `server.restart` | restart with a countdown of 10 s to a day, or calls off the planned one, whoever planned it | d | yes | S2 |
 | `server.pregenerate` | generates an area in advance, progress, cancel | c | yes | S4 |
@@ -480,7 +497,7 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `log.read` | the last lines, by level (this one and worse ones), time, plugin or text; lines that differ only in numbers are told once and counted. Passwords are hidden for all; addresses and private messages (`/msg`, `[a -> b]`) without `soulmcp.see.private` | r | yes, from `logs/latest.log`, which Soulshale begins anew each day and at each start; the packed ones of before are not read | S2 |
+| `log.read` | the last lines, by level (this one and worse ones), time, plugin or text; lines that differ only in numbers are told once and counted. Passwords are hidden for all, private data and the chat without their rights (section 10.3) | r | yes, from `logs/latest.log`, which Soulshale begins anew each day and at each start; the packed ones of before are not read | S2 |
 | `command.run` | runs a command and returns its output, success and number | c, d | **(a)** | S2, as soon as (a) is there |
 | `command.help` | the commands this key may use, with syntax | r | yes | S2 |
 | `command.plan` | runs a command later or regularly (Soulshale's schedule). Soulshale runs it **as the console**, so it needs the right for free commands | d | (a) | S5 |
@@ -494,7 +511,7 @@ Because not every client shows resources, everything important can also be had t
 | `players.find` | finds known players by part of the name | r | yes | S2 |
 | `players.message` | message, title, action bar to some or all; in the chat with the name of the agent | c | yes | S2 |
 | `players.kick` | one, or many (danger); says who is still here because a plugin has kept them | c, d | yes | S2 |
-| `players.ban`, `players.unban`, `players.bans` | with reason, also for addresses; many at once is danger. Say when nothing had to be done. Both can be taken back; a lifted ban comes back with its reason, but not its date, and not if it had an end | c, c, r | yes; a ban with an end only through G9; addresses and names through one `unsafe` call until G17 | S2 |
+| `players.ban`, `players.unban`, `players.bans` | with reason, also for addresses, at most 100 of each in a call; many at once is danger. Say when nothing had to be done. Both can be taken back; a lifted ban comes back with its reason, but not its date, and not if it had an end | c, c, r | yes; a ban with an end only through G9; addresses and names through one `unsafe` call until G17 | S2 |
 | `players.whitelist` | list with names, add, remove, on and off; says who had to leave | c | yes; the switch through one `unsafe` call until G17 | S2 |
 | `players.operator` | gives or takes operator | d | yes | S3 |
 | `players.teleport` | to a player, a place, a world; `undo.run` brings them back. Only from and to worlds the key may touch | c | yes | S2 |
@@ -507,7 +524,7 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `chat.read` | what was said since …; kept in memory only while a key may read it, at most the last 2,000 lines. Private messages (`/msg` and the like, a message that fewer than half of the players get) are kept only while a key has the right for them. Messages of commands of other plugins with other names are not known | r | yes | S2 |
+| `chat.read` | what was said since …; kept in memory only while a key may read it, at most the last 2,000 lines. Private messages (`/msg` and the like, a message that more than one player and more than a tenth of them do not get) are kept only while a key has the right for them. Messages of commands of other plugins with other names are not known | r | yes | S2 |
 | `chat.say` | says something, clearly as the agent | c | yes | S2 |
 | `chat.delete` | takes back a message | c | yes | S5 |
 
@@ -570,7 +587,7 @@ Each of these comes from the plugin itself, through the interface of section 16.
 | `plugins.list` | all plugins with version, kind, state, error | r | running ones yes; those that are off or failed (a) | S3 |
 | `plugins.switch` | on, off, reload | d | (a) | S3 |
 | `plugins.install` | from an uploaded file or an address on the list of allowed sites; checks the package, says which rights it wants; native ones run after a restart, jars after loading. Soulshale's pins keep refusing unknown files | d | file yes, loading (a) | S6 |
-| `backups.create` | a backup of all loaded worlds at once, as a job; it says what is in it and what is not, how long it stays, and whether it has failed. Nobody can stop one, and Soulshale tells neither the share that is done nor why one fails (G15) | c | yes | S2 |
+| `backups.create` | a backup of all loaded worlds at once, as a job; it says what is in it and what is not, how long it stays, and whether it has failed. The server keeps `backup.keep` of them and deletes the oldest: if that is one this key has not made, a person is asked, with its name. Nobody can stop one, and Soulshale tells neither the share that is done nor why one fails (G15) | c | yes | S2 |
 | `backups.list`, `backups.restore` | restoring replaces whole worlds at the next start, as Soulshale does it, and keeps the old state as `before-restore` [R]; an area comes back through SoulEdit's `/restore` | r, d | (a) | S5 |
 | `schedule.*` | lists, adds, removes regular tasks | r, d | (a) | S5 |
 
@@ -718,7 +735,7 @@ In **Java** or another language the plugin offers `describe` and its functions t
 | **Limits** | 128 functions a plugin, 30 seconds a call (Soulshale's limit for late answers [R]). Longer work answers with an order (`Instead::Order`), and `Tools::orders` says how far it is: for the agent a job like any other. |
 | **Unclear end** | If Soulshale cannot say whether a call arrived (`Unclear`), it is **never repeated**. The agent hears that it may or may not have happened and that it has to look first. |
 | **Who calls** | For the plugin the caller is SoulMCP, which cannot be forged. SoulMCP passes on the name of the agent and whether a person confirmed; the plugin can check more itself. |
-| **Trust** | SoulMCP checks the input against the description before the plugin sees it, and shortens and cleans what comes back. It cannot check whether a function marked `read` really changes nothing. |
+| **Trust** | SoulMCP checks the input against the description before the plugin sees it, and cleans what comes back: no colours, control or invisible characters. Questions, errors and progress have one line of at most 500 letters, answers the limit of all answers (11.3). It cannot check whether a function marked `read` really changes nothing. |
 | **Switched off** | `functions.off = ["shop.*"]` or `/soulmcp allow-plugin shop no`, which writes `functions.plugins = { shop = false }`. |
 
 ### 16.4 Plugins that know nothing of SoulMCP
@@ -761,7 +778,7 @@ An agent cannot run `/soulmcp` through `command.run`, whatever its rights.
 | `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `players-minutes` (10), `commands` |
 | `[limits]` | section 8.4 |
 | `[answers]` | `size-kb` (20), `most-kb` (60) |
-| `[private]` | `hide-names` (patterns for secret names), `chat-lines` (2000) |
+| `[private]` | `hide-names` (patterns for secret names), `chat-lines` (2000), `shown-commands` ([]), `login-commands` ([]) |
 | `[files]` | `roots` ([]), `never` (further patterns) |
 | `[log]` | `days` (90), `size-mb` (1000), `also-console` (false) |
 | `[undo]` | `days` (30), `size-mb` (20000), `entries` (1000) |
@@ -886,6 +903,28 @@ The clients of V1, V3 and V7 were the real programs. A script took the place of 
 | **M6** | 1,000 connections: 0.8 MB, ticks as before |
 | **M7** | 1.6 MB |
 | **M8** | about 4,600 tokens for the list, about 500 for each function |
+
+### 20.6 Thousands of functions
+
+`scripts/bench/many.txt` makes 2,000 functions of 20 invented plugins, ten things with ten verbs each, alike among each other and with ours: five plugins have something to do with bans, backups or worlds. Measured 2026-12-25 at a load of 32 to 72, trial build, the middle of 41 tries [T]; `before` is the search and the register as they were with about 120 functions in mind.
+
+| | 121 functions | 521 | 2,121 | 2,121 before |
+|---|---|---|---|---|
+| `find_functions`, a few words or a sentence | 0.1 to 0.2 ms | 0.2 to 0.3 ms | 0.3 to 0.6 ms | 72 to 116 ms |
+| The first search after a change, which makes the index | 0.6 ms | 4 ms | 21 ms | |
+| The short list | 0.2 ms, 16 kB | the same | the same | the same |
+| The list of all | 1.2 ms, 81 kB | 12 ms, 251 kB | 57 ms (35 at best), 936 kB, about 270,000 tokens | 35 ms (28 at best) |
+| A right is changed, with the file | 0.3 ms | 0.3 ms | 0.8 ms | 0.4 ms |
+| A plugin comes or goes | 0.04 ms | 0.3 ms | 2 ms, beside the ticks | 25 ms, in a tick |
+| Sentences of the search test whose function is not among the first three | 0 of 140 | | 0 of 140 | 25 of 111 |
+
+- **Memory:** 9.3 MB for 2,000 functions: 8.5 for what plugins say of them, 0.6 for the register, 0.3 for the index. What plugins say is there once; before it was there three times.
+- **Ticks:** searches, lists and the register run beside them. In a tick only the plugin that comes is read, whatever the others have. On a real server with 2,122 functions, agents that searched 800 times a second left ticks at 0.2 ms on average, as with nothing to do; a plugin that went and came forty times in six seconds made 1.2 ms, with 122 functions 1.4. A second run while the machine was busier had single ticks up to 42 ms, but 37 with nothing to do as well.
+- **Sentences nobody had looked at:** 40 more were written after the search was made. Of them 11 were not found among 121 functions and 12 among 2,121; the search before had lost 8 and 16. With a few more words for the same thing it is 8 and 10. So thousands of functions cost little; what is missing are things no list of words knows, such as that a diamond is an item and Steve a player ("throw Steve off the server"). Those that are found are in the test now. The others: whom to let build in a region, `keep inventory`, when the last backup was made, how many are "on right now".
+
+**What gets worse first** is the list of all, in letters and time: that is what `short-from` is for. Next comes the choice among functions of several plugins that do the same; the answer therefore holds fewer of one plugin if others have some that fit nearly as well. More than 2,121 were not tried, and no model was asked.
+
+`cargo test --profile trial -p soulmcp --lib costs -- --ignored --nocapture` and `scripts/bench.py costs` measure it again.
 
 ## 21. Steps
 
