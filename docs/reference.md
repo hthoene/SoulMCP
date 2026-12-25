@@ -127,7 +127,7 @@ Gives a key another level. What it is allowed or denied besides stays.
 Gives a key a limit of its own; 0 means none.
 
 - `key` – the name of a key
-- `what` – one of: calls-a-minute, calls-at-once, pictures-a-minute
+- `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions
 - `most` – a whole number from 0 to 100000
 - Permission: `soulmcp.key.limit`
 
@@ -198,7 +198,9 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 
 | Function | Class | What it does | none | look | moderate | build | operate | full |
 |---|---|---|---|---|---|---|---|---|
-| `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
+| `jobs.cancel` | change | Cancels a job of yours: stops work that still runs, such as a backup, after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
+| `jobs.list` | read | Your jobs: what still runs and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
+| `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it, or how far it is. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
 | `me` | read | What your key may do here, and what a person has to agree to first. | yes | yes | yes | yes | yes | yes |
 | `players.list` | read | Who is online: world, position, mode, health and how fast their connection is. |  | yes | yes | yes | yes | yes |
 | `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. If players say that it lags or stutters, farms and heaps of items that slow the server down show up here. |  | yes | yes | yes | yes | yes |
@@ -292,8 +294,10 @@ Limits for each key that has none of its own (/soulmcp key limit). 0 means no li
 | `calls-a-minute` | `120` | Calls a minute. |
 | `calls-in-a-row` | `20` | Calls right after each other before that counts. |
 | `calls-at-once` | `4` | Calls at the same time. |
+| `jobs-at-once` | `4` | Jobs that run at the same time: work that takes long, such as a backup. |
 | `pictures-a-minute` | `20` | Pictures a minute. |
 | `questions` | `5` | Questions to people that wait for an answer. |
+| `tick-ms` | `2` | Milliseconds of a tick that all agents together may take on average for looking at worlds. |
 | `wrong-keys` | `10` | Wrong keys from an address within a minute until it is shut out for 10 minutes. Addresses of this machine are only slowed down. |
 
 ### `[answers]`

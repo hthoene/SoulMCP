@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::JoinHandle;
 use std::{fs, io};
 
@@ -23,7 +23,7 @@ use soulmcp_core::register::{LeftOut, Source, Why};
 use soulmcp_core::told::{Done, Stop};
 
 use crate::commands::question::{self, CONFIRM};
-use crate::connection::Connection;
+use crate::connection::{Connection, beside};
 use crate::foreign::Foreign;
 use crate::functions;
 
@@ -43,7 +43,9 @@ pub struct State {
     pub connection: Connection,
     foreign: OnceLock<Foreign>,
     texts: OnceLock<Arc<Texts>>,
-    /// The threads of jobs a person has agreed to.
+    /// This state itself, for the threads of jobs.
+    own: OnceLock<Weak<Self>>,
+    /// The threads of jobs.
     jobs: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -78,6 +80,15 @@ impl Runner for State {
         }
     }
 
+    fn beside(&self, job: &Job) -> io::Result<()> {
+        let own = self.own.get().and_then(Weak::upgrade);
+        let own = own.ok_or_else(|| io::Error::other("SoulMCP is stopping"))?;
+        let job = job.clone();
+        beside(&own, move |state| {
+            state.gate.work(&state.core, state.as_ref(), &job, None);
+        })
+    }
+
     fn asked(&self, job: &Job) {
         self.tell_people(&question::asked(job));
     }
@@ -110,6 +121,7 @@ impl State {
             connection: Connection::default(),
             foreign: OnceLock::new(),
             texts: OnceLock::new(),
+            own: OnceLock::new(),
             jobs: Mutex::default(),
         };
         problems.extend(state.gate.undos.problems());
@@ -120,7 +132,8 @@ impl State {
     }
 
     /// Takes what only a server has: the functions of other plugins, and the texts for people.
-    pub fn connect(&self, foreign: Foreign, texts: Arc<Texts>) {
+    pub fn connect(self: &Arc<Self>, foreign: Foreign, texts: Arc<Texts>) {
+        let _ = self.own.set(Arc::downgrade(self));
         let _ = self.foreign.set(foreign);
         let _ = self.texts.set(texts);
         self.use_look();

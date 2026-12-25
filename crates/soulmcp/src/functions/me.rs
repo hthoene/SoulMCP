@@ -11,6 +11,22 @@ use super::{Entry, Own, Reply};
 pub const GROUP: &[Entry] = &[Entry::of::<Me>()];
 
 record! {
+    /// What a key may use.
+    pub struct Limits {
+        /// Calls a minute.
+        calls_a_minute: u32,
+        /// Calls at the same time.
+        calls_at_once: u32,
+        /// Jobs that run at the same time.
+        jobs_at_once: u32,
+        /// Pictures a minute.
+        pictures_a_minute: u32,
+        /// Questions to people that wait at the same time.
+        questions: u32,
+    }
+}
+
+record! {
     /// Who the agent is here.
     pub struct Answer {
         /// The name of the key.
@@ -25,8 +41,8 @@ record! {
         worlds: Option<Vec<String>>,
         /// Whether it sees private data such as addresses of players.
         sees_private: bool,
-        /// Calls a minute; 0 for no limit.
-        calls_a_minute: u32,
+        /// What it may use; 0 means no limit.
+        limits: Limits,
     }
 }
 
@@ -55,6 +71,14 @@ impl Own for Me {
             }
             Confirm::Never => "nothing",
         };
+        let (own, all) = (key.limits, &call.settings().limits);
+        let limits = Limits {
+            calls_a_minute: own.calls_a_minute.unwrap_or(all.calls_a_minute),
+            calls_at_once: own.calls_at_once.unwrap_or(all.calls_at_once),
+            jobs_at_once: own.jobs_at_once.unwrap_or(all.jobs_at_once),
+            pictures_a_minute: own.pictures_a_minute.unwrap_or(all.pictures_a_minute),
+            questions: own.questions.unwrap_or(all.questions),
+        };
         let answer = Answer {
             name: key.name.clone(),
             level: key.level.clone(),
@@ -62,7 +86,7 @@ impl Own for Me {
             asks: asks.to_owned(),
             worlds: key.worlds.clone(),
             sees_private: view.rights.sees_private(),
-            calls_a_minute: call.calls_a_minute(),
+            limits,
         };
         Ok(answer.into())
     }

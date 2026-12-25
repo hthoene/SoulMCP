@@ -11,12 +11,18 @@ use crate::settings::LevelSettings;
 /// The levels there always are, each with the one it builds on and what it adds.
 const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
     // What concerns only the key itself: without it nobody could fetch what a person has agreed to.
-    ("none", None, &["me", "jobs.wait"]),
+    (
+        "none",
+        None,
+        &["me", "jobs.cancel", "jobs.list", "jobs.wait"],
+    ),
     (
         "look",
         None,
         &[
             "soulmcp.world.*",
+            "jobs.cancel",
+            "jobs.list",
             "jobs.wait",
             "me",
             "players.list",

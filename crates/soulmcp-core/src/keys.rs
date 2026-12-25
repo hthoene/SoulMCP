@@ -109,7 +109,11 @@ struct WrittenLimits {
     #[serde(skip_serializing_if = "Option::is_none")]
     calls_at_once: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    jobs_at_once: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pictures_a_minute: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    questions: Option<u32>,
 }
 
 impl WrittenLimits {
@@ -146,7 +150,9 @@ impl Written {
             limits: WrittenLimits {
                 calls_a_minute: limits.calls_a_minute,
                 calls_at_once: limits.calls_at_once,
+                jobs_at_once: limits.jobs_at_once,
                 pictures_a_minute: limits.pictures_a_minute,
+                questions: limits.questions,
             },
         }
     }
@@ -204,7 +210,9 @@ impl Written {
             limits: OwnLimits {
                 calls_a_minute: self.limits.calls_a_minute,
                 calls_at_once: self.limits.calls_at_once,
+                jobs_at_once: self.limits.jobs_at_once,
                 pictures_a_minute: self.limits.pictures_a_minute,
+                questions: self.limits.questions,
             },
             made: made.transpose()?.unwrap_or(0),
         })

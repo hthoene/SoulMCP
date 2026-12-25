@@ -1,4 +1,4 @@
-//! Questions to people, and what becomes of a call after a yes.
+//! Calls that end later: those that wait for a person, and those that take long.
 
 use std::collections::BTreeMap;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use soulkit_api::sdk::calls::Data;
 
+use crate::gate::now;
 use crate::told::Told;
 
 /// Jobs that are kept at most.
@@ -14,7 +15,7 @@ const MOST: usize = 64;
 /// How long a result waits for its agent.
 const KEPT: Duration = Duration::from_secs(3600);
 
-/// A call that a person is asked about.
+/// A call that a person is asked about, or that takes long.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Asked {
     /// The id of the key.
@@ -23,11 +24,11 @@ pub struct Asked {
     pub key: String,
     /// The full name of the function.
     pub function: String,
-    /// What the function is given after a yes: nothing is read a second time.
+    /// What the function is given: nothing is read a second time.
     pub input: Data,
     /// The same for people.
     pub shown: Value,
-    /// What would happen, in words.
+    /// What it does, or would do after a yes, in words.
     pub text: String,
 }
 
@@ -51,12 +52,71 @@ pub struct Job {
     pub asked: Asked,
     /// How far it is.
     pub state: State,
+    /// When it was asked for, in seconds since 1970.
+    pub at: u64,
+    /// The share of it that is done, if its function knows that.
+    pub share: Option<f64>,
+    /// What it is doing at the moment, if its function says that.
+    pub doing: Option<String>,
+    /// Whether it shall stop at its next step.
+    pub is_cancelled: bool,
+}
+
+impl Job {
+    const fn new(number: u64, asked: Asked, state: State, at: u64) -> Self {
+        Self {
+            number,
+            asked,
+            state,
+            at,
+            share: None,
+            doing: None,
+            is_cancelled: false,
+        }
+    }
+
+    const fn has_ended(&self) -> bool {
+        matches!(self.state, State::Ended(..))
+    }
 }
 
 #[derive(Debug, Default)]
 struct Inner {
     all: BTreeMap<u64, Job>,
     last: u64,
+}
+
+impl Inner {
+    /// The call of the same key with the same input that has not ended.
+    fn same(&self, asked: &Asked) -> Option<&Job> {
+        self.all.values().find(|job| {
+            let own = &job.asked;
+            let is_same = own.function == asked.function && own.input == asked.input;
+            own.id == asked.id && is_same && !job.has_ended()
+        })
+    }
+
+    /// How many jobs of a key are in such a state.
+    fn count(&self, id: &str, is_it: impl Fn(&State) -> bool) -> usize {
+        let own = self.all.values().filter(|job| job.asked.id == id);
+        own.filter(|job| is_it(&job.state)).count()
+    }
+
+    /// Adds a job. The oldest result goes if there are too many; `None` if none has ended.
+    fn add(&mut self, asked: Asked, state: State) -> Option<Job> {
+        if self.all.len() >= MOST {
+            let ended = |job: &Job| match &job.state {
+                State::Ended(at, _) => Some((*at, job.number)),
+                _ => None,
+            };
+            let (_, oldest) = self.all.values().filter_map(ended).min()?;
+            self.all.remove(&oldest);
+        }
+        self.last += 1;
+        let job = Job::new(self.last, asked, state, now());
+        self.all.insert(job.number, job.clone());
+        Some(job)
+    }
 }
 
 /// All jobs.
@@ -77,34 +137,124 @@ impl Jobs {
     /// open.
     pub fn ask(&self, asked: Asked, until: Instant, most: usize) -> Option<(Job, bool)> {
         let mut inner = self.inner();
-        let own = inner.all.values().filter(|job| job.asked.id == asked.id);
-        let open: Vec<_> = own
-            .filter(|job| !matches!(job.state, State::Ended(..)))
-            .collect();
-        let is_same =
-            |job: &&&Job| job.asked.function == asked.function && job.asked.input == asked.input;
-        if let Some(same) = open.iter().find(is_same) {
-            return Some((Job::clone(same), false));
+        if let Some(same) = inner.same(&asked) {
+            return Some((same.clone(), false));
         }
-        if open.len() >= most {
+        if inner.count(&asked.id, |state| matches!(state, State::Waits(_))) >= most {
             return None;
         }
-        if inner.all.len() >= MOST {
-            let ended = |job: &Job| match &job.state {
-                State::Ended(at, _) => Some((*at, job.number)),
-                _ => None,
-            };
-            let (_, oldest) = inner.all.values().filter_map(ended).min()?;
-            inner.all.remove(&oldest);
+        Some((inner.add(asked, State::Waits(until))?, true))
+    }
+
+    /// Notes a call that takes long and begins now, like [`ask`](Self::ask). `None` if `most` of the
+    /// key run already; 0 for any number.
+    pub fn start(&self, asked: Asked, most: usize) -> Option<(Job, bool)> {
+        let mut inner = self.inner();
+        if let Some(same) = inner.same(&asked) {
+            return Some((same.clone(), false));
         }
-        inner.last += 1;
-        let job = Job {
-            number: inner.last,
-            asked,
-            state: State::Waits(until),
+        if most > 0 && inner.count(&asked.id, |state| matches!(state, State::Runs)) >= most {
+            return None;
+        }
+        Some((inner.add(asked, State::Runs)?, true))
+    }
+
+    /// Lets a job that runs wait for a person, since its function wants that. `None` as in
+    /// [`ask`](Self::ask).
+    pub fn ask_first(&self, number: u64, text: String, until: Instant, most: usize) -> Option<Job> {
+        let mut inner = self.inner();
+        let id = inner.all.get(&number)?.asked.id.clone();
+        if inner.count(&id, |state| matches!(state, State::Waits(_))) >= most {
+            return None;
+        }
+        let job = inner.all.get_mut(&number)?;
+        job.state = State::Waits(until);
+        job.asked.text = text;
+        let job = job.clone();
+        drop(inner);
+        self.bell.notify_all();
+        Some(job)
+    }
+
+    /// Notes how far a job is.
+    pub fn is_at(&self, number: u64, share: Option<f64>, doing: &str) {
+        if let Some(job) = self.inner().all.get_mut(&number) {
+            job.share = share.map(|share| share.clamp(0.0, 1.0));
+            job.doing = (!doing.is_empty()).then(|| doing.to_owned());
+        }
+    }
+
+    /// Whether a job shall stop: it was cancelled, or its key does not count any more.
+    pub fn is_cancelled(&self, number: u64) -> bool {
+        self.inner()
+            .all
+            .get(&number)
+            .is_none_or(|job| job.is_cancelled)
+    }
+
+    /// Takes back a question, or tells a job that runs to stop at its next step. Answers the job, and
+    /// whether it was a question. `None` if the key has no such job.
+    pub fn cancel(&self, number: u64, id: &str, now: Instant) -> Option<(Job, bool)> {
+        let mut inner = self.inner();
+        let job = inner
+            .all
+            .get_mut(&number)
+            .filter(|job| job.asked.id == id)?;
+        let was_question = matches!(job.state, State::Waits(_));
+        if was_question {
+            let told = Told::error("You have taken it back, so nothing has happened.");
+            job.state = State::Ended(now, told);
+        } else if !job.has_ended() {
+            job.is_cancelled = true;
+        }
+        let job = job.clone();
+        drop(inner);
+        self.bell.notify_all();
+        Some((job, was_question))
+    }
+
+    /// The jobs of a key, the newest first, without what there is to see.
+    pub fn of(&self, id: &str) -> Vec<Job> {
+        let inner = self.inner();
+        let own = inner.all.values().rev().filter(|job| job.asked.id == id);
+        let plain = |job: &Job| {
+            let state = match &job.state {
+                State::Ended(at, told) => State::Ended(
+                    *at,
+                    Told {
+                        data: None,
+                        picture: None,
+                        ..told.clone()
+                    },
+                ),
+                state => state.clone(),
+            };
+            let doing = job.doing.clone();
+            let asked = job.asked.clone();
+            Job {
+                asked,
+                state,
+                doing,
+                ..*job
+            }
         };
-        inner.all.insert(job.number, job.clone());
-        Some((job, true))
+        own.map(plain).collect()
+    }
+
+    /// Forgets a job whose answer the agent has got already.
+    pub fn forget(&self, number: u64) {
+        self.inner().all.remove(&number);
+    }
+
+    /// Goes on from the time before a restart: numbers after `last`, and the calls that were cut off,
+    /// each with what its agent is told.
+    pub fn go_on_from(&self, last: u64, cut_off: Vec<(u64, u64, Asked, Told)>, now: Instant) {
+        let mut inner = self.inner();
+        inner.last = inner.last.max(last);
+        for (number, at, asked, told) in cut_off.into_iter().take(MOST) {
+            let job = Job::new(number, asked, State::Ended(now, told), at);
+            inner.all.entry(number).or_insert(job);
+        }
     }
 
     /// A job.
@@ -130,9 +280,11 @@ impl Jobs {
         Some(job.clone())
     }
 
-    /// Notes how a job has ended.
+    /// Notes how a job that runs has ended.
     pub fn end(&self, number: u64, told: Told, now: Instant) {
-        if let Some(job) = self.inner().all.get_mut(&number) {
+        if let Some(job) = self.inner().all.get_mut(&number)
+            && matches!(job.state, State::Runs)
+        {
             job.state = State::Ended(now, told);
         }
         self.bell.notify_all();
@@ -172,13 +324,15 @@ impl Jobs {
         self.inner().all.is_empty()
     }
 
-    /// Waits until a job of this key has ended, but not longer than `time` and only while
-    /// `is_wanted`, which is asked once a second. Answers how far it is then.
+    /// Waits until a job of this key has ended, or also only until it waits for a person if not
+    /// `to_the_end`. Not longer than `time`, and only while `is_wanted`, which is asked once a second.
+    /// Answers how far it is then.
     pub fn wait(
         &self,
         number: u64,
         id: &str,
         time: Duration,
+        to_the_end: bool,
         is_wanted: &dyn Fn() -> bool,
     ) -> Option<Job> {
         let end = Instant::now() + time;
@@ -186,7 +340,12 @@ impl Jobs {
         loop {
             let job = inner.all.get(&number).filter(|job| job.asked.id == id)?;
             let left = end.saturating_duration_since(Instant::now());
-            if matches!(job.state, State::Ended(..)) || left.is_zero() || !is_wanted() {
+            let has_ended = match job.state {
+                State::Ended(..) => true,
+                State::Waits(_) => !to_the_end,
+                State::Runs => false,
+            };
+            if has_ended || left.is_zero() || !is_wanted() {
                 return Some(job.clone());
             }
             let left = left.min(Duration::from_secs(1));
@@ -242,16 +401,54 @@ mod tests {
     }
 
     #[test]
+    fn work_that_runs_is_counted_and_stops_when_told() {
+        let (jobs, now) = (Jobs::default(), Instant::now());
+        jobs.go_on_from(7, Vec::new(), now);
+        assert!(
+            jobs.start(asked("k", 1), 1)
+                .is_some_and(|(job, is_new)| job.number == 8 && is_new)
+        );
+        assert!(
+            jobs.start(asked("k", 1), 1)
+                .is_some_and(|(job, is_new)| job.number == 8 && !is_new)
+        );
+        assert_eq!(jobs.start(asked("k", 2), 1), None);
+        // Questions have a limit of their own.
+        assert!(jobs.ask(asked("k", 3), now + KEPT, 1).is_some());
+        jobs.is_at(8, Some(1.5), "saving");
+        let job = jobs.get(8).unwrap();
+        assert_eq!(
+            (job.share, job.doing.as_deref()),
+            (Some(1.0), Some("saving"))
+        );
+        assert_eq!(jobs.cancel(8, "other", now), None);
+        assert!(!jobs.is_cancelled(8));
+        assert!(
+            jobs.cancel(8, "k", now)
+                .is_some_and(|(_, was_question)| !was_question)
+        );
+        assert!(jobs.is_cancelled(8) && jobs.is_cancelled(99));
+        assert!(
+            jobs.cancel(9, "k", now)
+                .is_some_and(|(_, was_question)| was_question)
+        );
+        assert_eq!(jobs.take(9, now), None);
+        jobs.end(8, Told::error("x"), now);
+        assert!(jobs.of("k").iter().all(Job::has_ended) && jobs.of("k").len() == 2);
+    }
+
+    #[test]
     fn whoever_waits_hears_the_end_at_once() {
         let (jobs, now) = (Jobs::default(), Instant::now());
         jobs.ask(asked("k", 1), now + KEPT, 1).unwrap();
         let hour = Duration::from_secs(3600);
-        assert_eq!(jobs.wait(1, "other", hour, &|| true), None);
-        let short = jobs.wait(1, "k", Duration::from_millis(1), &|| true);
+        assert_eq!(jobs.wait(1, "other", hour, true, &|| true), None);
+        let short = jobs.wait(1, "k", Duration::from_millis(1), true, &|| true);
         assert!(matches!(short.unwrap().state, State::Waits(_)));
-        assert!(jobs.wait(1, "k", hour, &|| false).is_some());
+        assert!(jobs.wait(1, "k", hour, true, &|| false).is_some());
         std::thread::scope(|scope| {
-            let waits = scope.spawn(|| jobs.wait(1, "k", hour, &|| true));
+            let waits = scope.spawn(|| jobs.wait(1, "k", hour, true, &|| true));
+            assert!(jobs.take(1, now).is_some());
             jobs.end(1, Told::error("x"), now);
             let state = waits.join().unwrap().unwrap().state;
             assert!(matches!(state, State::Ended(_, told) if told.text == "x"));

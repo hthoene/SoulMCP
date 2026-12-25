@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
-use soulkit_api::tools::{Class, json as data};
+use soulkit_api::tools::{Class, Tool, json as data};
 
 use crate::key::{Confirm, Listing};
 use crate::register::Function;
@@ -268,9 +268,22 @@ fn annotations(class: &Class) -> Value {
     })
 }
 
-/// Whether a person is asked before a function of this class runs, whatever has happened before.
-pub fn asks_always(confirm: Confirm, class: &Class) -> bool {
+/// Whether nobody is ever asked about a function: with it an agent only stops what it has begun.
+pub fn never_asks(function: &Function) -> bool {
+    function.plugin.is_none() && function.name == "jobs.cancel"
+}
+
+/// Whether a function promises agents the fields of its answer. The others may answer that a person
+/// is asked or that it takes long, which their schema does not know.
+pub const fn promises_output(tool: &Tool) -> bool {
+    matches!(tool.class, Class::Read) && !tool.long
+}
+
+/// Whether a person is asked before a function runs, whatever has happened before.
+pub fn asks_always(confirm: Confirm, function: &Function) -> bool {
+    let class = &function.tool.class;
     match confirm {
+        _ if never_asks(function) => false,
         Confirm::Never => false,
         Confirm::All => *class != Class::Read,
         Confirm::Danger | Confirm::AfterForeignText => *class == Class::Danger,
@@ -278,11 +291,13 @@ pub fn asks_always(confirm: Confirm, class: &Class) -> bool {
 }
 
 fn text(function: &Function, view: &View) -> String {
-    let text = &function.tool.text;
-    if asks_always(view.key.confirm, &function.tool.class) {
-        return format!("{text} A person has to agree first.");
+    let mut text = function.tool.text.clone();
+    if asks_always(view.key.confirm, function) {
+        text.push_str(" A person has to agree first.");
+    } else if function.tool.long {
+        text.push_str(" If it takes long, you get a job number for jobs_wait.");
     }
-    text.clone()
+    text
 }
 
 /// What a function takes, with the wish for a preview if it knows that.
@@ -308,8 +323,7 @@ fn described(function: &Function, view: &View) -> Value {
     if let Some(title) = &tool.title {
         value["title"] = title.as_str().into();
     }
-    // The others may answer that a person is asked, which their schema does not know.
-    if tool.class == Class::Read {
+    if promises_output(tool) {
         value["outputSchema"] = data::from_data(tool.output.data().clone());
     }
     value

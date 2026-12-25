@@ -9,8 +9,6 @@ use soulkit_server::sdk::{Ctx, Error, Owner, Result, World, WorldMut, raw, sched
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
-/// What all agents together may take of a tick on average.
-const SHARE: Duration = Duration::from_millis(2);
 const TICK: Duration = Duration::from_millis(50);
 /// How long an answer of the server may take. A tick that hangs must not hold agents for ever.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -72,13 +70,16 @@ pub fn look<T: Send + 'static>(
             }
             Err(RecvTimeoutError::Timeout) if !call.is_wanted() || Instant::now() > end => {
                 let _ = task.cancel();
+                call.go_on()?;
                 let why = "The server has not answered within 10 seconds: it hangs.";
                 return Err(Stop::Failed(why.to_owned()));
             }
             Err(RecvTimeoutError::Timeout) => {}
         }
     };
-    let ticks = took.as_nanos() / SHARE.as_nanos();
+    // What all agents together may take of a tick on average.
+    let share = Duration::from_millis(call.settings().limits.tick_ms.into());
+    let ticks = took.as_nanos().checked_div(share.as_nanos()).unwrap_or(0);
     let ticks = u32::try_from(ticks).unwrap_or(u32::MAX).min(100);
     *next = (ticks > 0).then(|| Instant::now() + TICK * ticks);
     found.map_err(failed)

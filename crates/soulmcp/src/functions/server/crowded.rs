@@ -135,9 +135,7 @@ fn count(call: &Call<'_>, world: World, left_out: &mut u32) -> Result<Counts, St
     found.chunks.truncate(MOST_CHUNKS);
     let mut chunk = ChunkSections::new();
     for batch in found.chunks.chunks(BATCH) {
-        if !call.is_wanted() {
-            return Err(Stop::refused("Nobody waits for the answer any more."));
-        }
+        call.go_on()?;
         let copies = world.capture_chunks(batch).map_err(failed)?;
         for (at, copy) in batch.iter().zip(copies) {
             let what = ChunkRead::new().block_entities();

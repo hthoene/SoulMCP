@@ -12,13 +12,17 @@ use crate::{Command, SoulMcp};
 enum Limit {
     CallsAMinute,
     CallsAtOnce,
+    JobsAtOnce,
     PicturesAMinute,
+    Questions,
 }
 
 const LIMITS: Choice<Limit> = Choice(&[
     (&["calls-a-minute"], Limit::CallsAMinute),
     (&["calls-at-once"], Limit::CallsAtOnce),
+    (&["jobs-at-once"], Limit::JobsAtOnce),
     (&["pictures-a-minute"], Limit::PicturesAMinute),
+    (&["questions"], Limit::Questions),
 ]);
 
 arguments! {
@@ -37,7 +41,9 @@ pub const COMMAND: Command = Command::new(&["key limit"], "soulmcp.key.limit", |
     match input.what {
         Limit::CallsAMinute => limits.calls_a_minute = most,
         Limit::CallsAtOnce => limits.calls_at_once = most,
+        Limit::JobsAtOnce => limits.jobs_at_once = most,
         Limit::PicturesAMinute => limits.pictures_a_minute = most,
+        Limit::Questions => limits.questions = most,
     }
     Ok(change(call, input.key, Change::Limits(limits), move |name| {
         Message::new("key.has-limits").arg(name)

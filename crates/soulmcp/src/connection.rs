@@ -121,6 +121,7 @@ impl Connection {
             return;
         };
         let address = place.address;
+        state.gate.catch_up(&state.core, state.as_ref());
         match Open::start(place, state) {
             Ok(new) => {
                 info!(
@@ -292,12 +293,14 @@ impl Service for Desk {
     }
 }
 
-/// A thread of our own for what a person has agreed to.
-pub fn beside(state: &Arc<State>, run: impl FnOnce(&Arc<State>) + Send + 'static) {
+/// A thread of our own for what takes long, or what a person has agreed to.
+pub fn beside(
+    state: &Arc<State>,
+    run: impl FnOnce(&Arc<State>) + Send + 'static,
+) -> io::Result<()> {
     let own = Arc::clone(state);
     let thread = thread::Builder::new().name("soulmcp-job".to_owned());
-    match thread.spawn(move || run(&own)) {
-        Ok(thread) => state.jobs_run(thread),
-        Err(error) => error!("no thread for a job: {error}"),
-    }
+    let thread = thread.spawn(move || run(&own));
+    state.jobs_run(thread.inspect_err(|error| error!("no thread for a job: {error}"))?);
+    Ok(())
 }

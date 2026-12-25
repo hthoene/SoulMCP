@@ -126,10 +126,14 @@ settings! {
         calls_in_a_row: u32 = 20 => Whole(1, 10_000),
         /// Calls at the same time.
         calls_at_once: u32 = 4 => Whole(0, 64),
+        /// Jobs that run at the same time: work that takes long, such as a backup.
+        jobs_at_once: u32 = 4 => Whole(0, 64),
         /// Pictures a minute.
         pictures_a_minute: u32 = 20 => Whole(0, 1000),
         /// Questions to people that wait for an answer.
-        questions: u32 = 5 => Whole(1, 64),
+        questions: u32 = 5 => Whole(0, 64),
+        /// Milliseconds of a tick that all agents together may take on average for looking at worlds.
+        tick_ms: u32 = 2 => Whole(0, 50),
         /// Wrong keys from an address within a minute until it is shut out for 10 minutes.
         /// Addresses of this machine are only slowed down.
         wrong_keys: u32 = 10 => Whole(1, 1000),
