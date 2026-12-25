@@ -65,6 +65,8 @@ struct Used {
     reached: BTreeMap<String, Instant>,
     refused: Option<Refused>,
     questions: Bucket,
+    /// Bytes of files that were written on a day, by its number since 1970.
+    written: (u64, u64),
     seen: Option<Seen>,
     client: Option<String>,
     /// Whether that program shows questions.
@@ -125,6 +127,47 @@ pub enum Full {
     NewQuestions(Duration),
     /// All keys together have so many jobs that have not ended.
     AllJobs(usize),
+    /// So many megabytes of files were written today.
+    Written(u32),
+}
+
+impl Full {
+    /// Why, for the agent.
+    pub fn why(self) -> String {
+        let seconds = |time: Duration| time.as_secs() + 1;
+        match self {
+            Self::Calls(time) => format!(
+                "Too many calls. Nothing has happened; try again in {} seconds.",
+                seconds(time)
+            ),
+            Self::Others(time) => {
+                format!("Too many requests. Try again in {} seconds.", seconds(time))
+            }
+            Self::Pictures(time) => {
+                format!("Too many pictures. Try again in {} seconds.", seconds(time))
+            }
+            Self::Jobs(most) => format!(
+                "{most} jobs of yours run already. Nothing has happened; wait for one with jobs_wait first."
+            ),
+            Self::Questions(most) => format!(
+                "{most} of your calls wait for a person already. Nothing has happened; wait for them \
+             with jobs_wait first."
+            ),
+            Self::NewQuestions(time) => format!(
+                "Too many questions to people. Nothing has happened; try again in {} seconds.",
+                seconds(time)
+            ),
+            Self::Written(most) => format!(
+                "You have written {most} MB of files today, and may not write more. Nothing has happened."
+            ),
+            Self::AllJobs(most) => format!(
+                "{most} jobs of all agents have not ended. Nothing has happened; try again later."
+            ),
+            Self::AtOnce(most) => format!(
+                "{most} of your calls run already. Nothing has happened; try again when one has ended."
+            ),
+        }
+    }
 }
 
 /// What one key has used.
@@ -243,6 +286,24 @@ impl Usage {
         let a_minute = own.questions_a_minute.unwrap_or(limits.questions_a_minute);
         let taken = self.used().questions.take(a_minute, a_minute, now);
         taken.map_err(Full::NewQuestions)
+    }
+
+    /// Takes so many bytes of files of the limit for a day, at a time in seconds since 1970.
+    pub fn write(&self, own: OwnLimits, limits: &Limits, bytes: u64, now: u64) -> Result<(), Full> {
+        let most = own.files_mb_a_day.unwrap_or(limits.files_mb_a_day);
+        let mut used = self.used();
+        let day = now / (24 * 3600);
+        let before = if used.written.0 == day {
+            used.written.1
+        } else {
+            0
+        };
+        let all = before.saturating_add(bytes);
+        if most > 0 && all > u64::from(most) * 1_000_000 {
+            return Err(Full::Written(most));
+        }
+        used.written = (day, all);
+        Ok(())
     }
 
     /// Counts a call over a limit. Whether it is the first one for a while, which has a line in the

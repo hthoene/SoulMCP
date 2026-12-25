@@ -10,8 +10,17 @@ pub enum Lock {
     /// Addresses, private messages and exact times of players are hidden. The right
     /// `soulmcp.see.private` opens it, too.
     Private,
-    /// Calls, jobs, pictures, backups and questions are counted.
+    /// Calls, jobs, pictures, backups, questions and written files are counted.
     Limits,
+    /// The folder of SoulMCP, with its keys and its log, does not exist for functions with files.
+    OwnFolder,
+    /// Files outside the folder of the server are out of reach, except in `files.roots`.
+    Outside,
+    /// Files of loaded worlds are only read.
+    LoadedWorlds,
+    /// Settings of the server stay that lock out plugins and commands, or open other ways to its
+    /// console.
+    ServerSettings,
 }
 
 /// A lock as people see it.
@@ -46,5 +55,25 @@ pub const LOCKS: &[About] = &[
         lock: Lock::Limits,
         name: "limits",
         text: "lock.limits",
+    },
+    About {
+        lock: Lock::OwnFolder,
+        name: "own-folder",
+        text: "lock.own-folder",
+    },
+    About {
+        lock: Lock::Outside,
+        name: "outside",
+        text: "lock.outside",
+    },
+    About {
+        lock: Lock::LoadedWorlds,
+        name: "loaded-worlds",
+        text: "lock.loaded-worlds",
+    },
+    About {
+        lock: Lock::ServerSettings,
+        name: "server-settings",
+        text: "lock.server-settings",
     },
 ];

@@ -136,7 +136,7 @@ Gives a key another level. What it is allowed or denied besides stays.
 Gives a key a limit of its own; 0 means none. If its limits were lifted, all of them count again.
 
 - `key` – the name of a key
-- `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions, questions-a-minute, log-mb-a-day
+- `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions, questions-a-minute, log-mb-a-day, files-mb-a-day
 - `most` – a whole number from 0 to 100000
 - Permission: `soulmcp.key.limit`
 
@@ -152,7 +152,7 @@ Lists all keys with their levels.
 Puts locks of a key back in force, one or all.
 
 - `key` – the name of a key
-- `lock` – a lock: questions, secrets, private, limits, or all
+- `lock` – a lock: questions, secrets, private, limits, own-folder, outside, loaded-worlds, server-settings, or all
 - Permission: `soulmcp.key.lock`
 
 ### `/soulmcp key pause <key>`
@@ -205,7 +205,7 @@ Shows what a key may do.
 Lifts locks of a key, one or all, and says what that means. Only the console can.
 
 - `key` – the name of a key
-- `lock` – a lock: questions, secrets, private, limits, or all
+- `lock` – a lock: questions, secrets, private, limits, own-folder, outside, loaded-worlds, server-settings, or all
 - Permission: `soulmcp.key.unlock`
 
 ### `/soulmcp key view <key> <list>`
@@ -226,7 +226,15 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `backups.create` | change | Makes a backup, a safety copy of all loaded worlds, now, while the server goes on: buildings, chests and inventories. Plugins, their data and settings are not in it. The server keeps only the newest ones: a person has to agree if an old one goes that you have not made. |  |  |  |  | yes | yes |
 | `chat.read` | read | What players have said in the chat, the newest last: the recent messages, those of one player, or what is new since your last look. Private messages are left out unless your key may see them. |  |  | yes |  | yes | yes |
 | `chat.say` | change | Says something in the chat to all players. They see your name and that you are an AI agent. players.message writes to single players, or shows a title. |  |  | yes |  | yes | yes |
+| `config.read` | read | What a setting of the server does and what it is set to, or all settings with a word: soulshale.toml and server.properties. What was changed since the start counts only from the next one on. |  |  |  |  | yes | yes |
+| `config.set` | danger | Changes a setting in the file of the server, which counts from its next start on. What counts at once, such as the view distance, server.set changes. The old file is kept for undo.run. A person has to agree. |  |  |  |  | yes | yes |
 | `entities.list` | read | Entities such as animals, monsters, dropped items and armor stands: how many of each kind, and where they are. By kind, area or name. Only in loaded chunks; players are in players.list. |  | yes | yes | yes | yes | yes |
+| `files.delete` | danger | Deletes a file, or a folder with everything in it. It is kept for a while, so that undo.run brings it back. The folder of a world is for worlds.delete. A person has to agree. |  |  |  |  |  | yes |
+| `files.list` | read | What is in a folder: files and folders with size and time. For the state of plugins ask plugins.list. |  |  |  |  |  | yes |
+| `files.move` | danger | Moves or renames a file or folder. Nothing is written over. undo.run moves it back. A person has to agree. |  |  |  |  |  | yes |
+| `files.read` | read | Reads a text file, a long one in parts. Passwords, tokens and addresses of players stand there as <hidden> unless your key sees them. config.read has the settings with their explanation, log.read the log. |  |  |  |  |  | yes |
+| `files.search` | read | Finds a text in all files, such as a setting whose file you do not know. Only in text files, and not in what is hidden from your key. |  |  |  |  |  | yes |
+| `files.write` | danger | Writes a text file: a new one, a whole one, or another text for one passage. The old version is kept for undo.run. <hidden> stands for a secret you do not see: leave its line as it is, and the secret stays. Most plugins read a file only after a restart. Not for programs, which plugins.install puts in, nor for loaded worlds. A person has to agree. |  |  |  |  |  | yes |
 | `game.lookup` | read | Looks something up in this version of the game: how to craft an item, which enchantments fit on it, names and properties of blocks, items, entities, biomes and enchantments. Also what data packs have added. |  | yes | yes | yes | yes | yes |
 | `jobs.cancel` | change | Cancels a job of yours: stops work that still runs after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
 | `jobs.list` | read | Your jobs: what still runs, such as a backup, and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
@@ -243,6 +251,8 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `players.teleport` | change | Teleports players to another player, to a position, or to the spawn of a world. undo.run brings them back. A person has to agree if it is many. |  |  | yes |  | yes | yes |
 | `players.unban` | change | Lifts the ban of players or addresses (pardon): they can join again. Says who was not banned at all. |  |  | yes |  | yes | yes |
 | `players.whitelist` | change | The whitelist, the list of players who are allowed to join: says who is on it and whether it is on, adds players and removes them, and switches it on or off. |  |  | yes |  | yes | yes |
+| `plugins.install` | danger | Puts in a plugin or a new version of one: from an address on a site the owner has allowed, or from a file that is on the server already. It is checked first, and counts from the next restart on: server.restart. The version before is kept for undo.run. A person has to agree. |  |  |  |  |  | yes |
+| `plugins.list` | read | All plugins with version, kind and state, and why one has failed, as far as the log tells. Of plugins in Java and WebAssembly the server does not tell whether they run; log.read may. |  | yes | yes | yes | yes | yes |
 | `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. If players say that it lags or stutters, farms and heaps of items that slow the server down show up here. |  | yes | yes | yes | yes | yes |
 | `server.restart` | danger | Restarts the server after a countdown that players see, or calls a planned restart off with cancel. The connection breaks then; when the server is back, last-restart in server.status says that it worked. What server.set has changed is as before after it. |  |  |  |  | yes | yes |
 | `server.set` | change | Changes settings of the server: message of the day, player limit, view distance, protected spawn, when it pauses while empty. It counts at once and until the next restart. A shorter view distance takes work off a slow server. A person has to agree if nobody else could join. |  |  |  |  | yes | yes |
@@ -267,6 +277,7 @@ those they have themself.
 | Permission | Default | Allows |
 |---|---|---|
 | `soulmcp.confirm` | operators | `/soulmcp details`, `/soulmcp no`, `/soulmcp yes` |
+| `soulmcp.files.<name>` | operators | Giving a key this folder of `files.roots` in the settings. |
 | `soulmcp.fn.<function>` | operators | Giving a key this function, such as `soulmcp.fn.players.list`. |
 | `soulmcp.functions` | operators | `/soulmcp functions` |
 | `soulmcp.functions.change` | operators | `/soulmcp allow-plugin` |
@@ -365,6 +376,7 @@ Limits for each key that has none of its own (/soulmcp key limit). 0 means no li
 | `questions-a-minute` | `6` | New questions to people a minute, so that nobody has to read one after the other from an agent that takes each of them back. |
 | `tick-ms` | `2` | Milliseconds of a tick that all agents together may take on average for looking at worlds. |
 | `backup-minutes` | `10` | Minutes between two backups an agent makes. The server keeps only some of them (backup.keep in soulshale.toml), and a new one pushes the oldest out. |
+| `files-mb-a-day` | `100` | Megabytes of files a key writes in a day, plugins it installs included. |
 | `wrong-keys` | `10` | Wrong keys from an address within a minute until it is shut out for 10 minutes. A right key opens all the same. Addresses of this machine are never shut out; they only get a 429. |
 
 ### `[answers]`
@@ -405,6 +417,23 @@ What agents have done is kept so that it can be taken back, with undo.run by the
 | `days` | `30` | Days it is kept. |
 | `size-mb` | `20000` | Megabytes that deleted worlds and other files take at most. The oldest go first, and the question to a person names them. What alone is larger is not deleted at all. |
 | `entries` | `1000` | Changes without files that are kept, such as the time of a world. |
+
+### `[files]`
+
+Files of the server, for keys that may use files.\*. Whoever may write files or install plugins can in the end do everything on this server, since a plugin is a program that runs in it.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `roots` | `{}` | Folders outside that of the server which such a key may enter, too, by a name of yours: { maps = "/srv/maps" }. A key needs the right soulmcp.files.\<name>; the level full has all of them. An agent writes the full path: /srv/maps/list.txt. |
+
+### `[plugins]`
+
+Installing plugins, for keys that may use plugins.install.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `sites` | `["cdn.modrinth.com", "hangarcdn.papermc.io", "github.com/hthoene"]` | Where plugins may be fetched from: the name of a site, or with the beginning of a path behind it. Always with https. Such a site may send on to another one, as GitHub does for its files. Empty: from nowhere, only files that are on the server already. |
+| `size-mb` | `100` | Megabytes a plugin has at most. |
 
 ### `[messages]`
 

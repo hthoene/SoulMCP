@@ -65,6 +65,8 @@ pub struct OwnLimits {
     pub questions_a_minute: Option<u32>,
     /// Megabytes in the log a day.
     pub log_mb_a_day: Option<u32>,
+    /// Megabytes of files a day.
+    pub files_mb_a_day: Option<u32>,
 }
 
 impl OwnLimits {
@@ -79,6 +81,7 @@ impl OwnLimits {
             pictures_a_minute: NONE,
             questions: NONE,
             questions_a_minute: NONE,
+            files_mb_a_day: NONE,
             log_mb_a_day: self.log_mb_a_day,
         }
     }
@@ -94,6 +97,7 @@ impl OwnLimits {
             pictures_a_minute: bound(self.pictures_a_minute),
             questions: bound(self.questions),
             questions_a_minute: bound(self.questions_a_minute),
+            files_mb_a_day: bound(self.files_mb_a_day),
             log_mb_a_day: self.log_mb_a_day,
         }
     }
@@ -108,6 +112,11 @@ impl OwnLimits {
             most => most,
         };
         let pairs = [
+            (
+                self.files_mb_a_day,
+                before.files_mb_a_day,
+                all.files_mb_a_day,
+            ),
             (
                 self.calls_a_minute,
                 before.calls_a_minute,

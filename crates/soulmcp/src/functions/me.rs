@@ -24,6 +24,8 @@ record! {
         pictures_a_minute: u32,
         /// Questions to people that wait at the same time.
         questions: u32,
+        /// Megabytes of files it writes in a day.
+        files_mb_a_day: u32,
     }
 }
 
@@ -81,6 +83,7 @@ impl Own for Me {
             jobs_at_once: own.jobs_at_once.unwrap_or(all.jobs_at_once),
             pictures_a_minute: own.pictures_a_minute.unwrap_or(all.pictures_a_minute),
             questions: own.questions.unwrap_or(all.questions),
+            files_mb_a_day: own.files_mb_a_day.unwrap_or(all.files_mb_a_day),
         };
         let answer = Answer {
             name: key.name.clone(),

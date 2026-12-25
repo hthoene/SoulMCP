@@ -37,7 +37,8 @@ const SECRETS: [&str; 22] = [
 ];
 /// Last words of names whose values are secrets: `db_pass`, but not `compass`.
 const ENDS: [&str; 5] = ["pass", "pw", "pwd", "pin", "auth"];
-const HIDDEN: &str = "<hidden>";
+/// What stands where something is hidden.
+pub const HIDDEN: &str = "<hidden>";
 
 /// Whether the value of this name is a secret.
 pub fn is_secret(name: &str) -> bool {
@@ -167,7 +168,8 @@ impl Hide {
             .unwrap_or_else(|| line.to_owned())
     }
 
-    fn without_addresses(&mut self, text: &str) -> String {
+    /// Without the addresses somebody could be found by, each as its number.
+    pub(crate) fn without_addresses(&mut self, text: &str) -> String {
         let is_part = |c: char| c.is_ascii_hexdigit() || c == ':' || c == '.';
         let (mut out, mut rest) = (String::with_capacity(text.len()), text);
         while let Some(at) = rest.find(is_part) {
@@ -281,7 +283,7 @@ fn values(text: &str) -> String {
 }
 
 /// The value a text begins with, with the spaces before it, and what comes behind it.
-fn value(text: &str) -> (&str, &str) {
+pub(crate) fn value(text: &str) -> (&str, &str) {
     let from = text.len() - text.trim_start_matches(' ').len();
     let own = text.get(from..).unwrap_or_default();
     let until = |ends: &str, of: &str| {
@@ -318,7 +320,7 @@ fn value(text: &str) -> (&str, &str) {
 }
 
 /// Without secrets that are known by their form.
-fn words(text: &str) -> String {
+pub(crate) fn words(text: &str) -> String {
     let (mut out, mut is_next) = (String::with_capacity(text.len()), false);
     let ends = |c: char| c.is_whitespace() || "\"'`,;()[]".contains(c);
     for word in text.split_inclusive(ends) {

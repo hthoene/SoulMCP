@@ -37,17 +37,7 @@ advancements.grant | change | Gives a player an advancement or takes it away. | 
 datapacks.list | read | The data packs of the server and whether they are on. | | {"datapacks":[{"name":"vanilla","on":true}]}
 datapacks.write | danger | Writes a file of a data pack and checks it. | pack!:s=The pack.; path!:s=The file in it.; text!:s=Its content. | {"written":"$path","problems":[]}
 datapacks.switch | danger | Switches a data pack on or off for the whole server. | pack!:s=The pack.; on!:b=Whether it shall be on. | {"pack":"$pack","on":"$on"}
-config.read | read | What a setting of the server does and what it is set to, with its default, or all settings that fit a word. | text!:s=The name or a word, such as view-distance. | {"settings":[{"name":"view-distance","value":10,"default":10,"about":"How many chunks around each player are sent to them. More costs memory and bandwidth.","restart-needed":false}]}
-config.set | danger | Changes a setting in the file of the server, which counts from the next start on. What counts at once, such as the view distance, changes server.set. | name!:s=The setting.; value!:s=The new value. | {"name":"$name","value":"$value","restart-needed":true}
-files.list | read | The files in a folder of the server this key may enter. | folder!:s=The folder. | {"folder":"$folder","files":["config.yml","messages.yml"]}
-files.read | read | The content of a text file of the server. Secrets are blanked. | path!:s=The file.; from-line:i=Where to begin.; lines:i=How many. | {"path":"$path","lines":2,"text":"enabled: true\nlocale: en"}
-files.search | read | Finds a text in the files of a folder. | folder!:s=The folder.; text!:s=What to look for. | {"found":[]}
-files.write | danger | Writes a file of the server. The old one is kept for undo.run. | path!:s=The file.; text!:s=The new content. | {"written":"$path"}
-files.move | danger | Moves or renames a file of the server. | from!:s=The file.; to!:s=Where it goes. | {"moved":"$from","to":"$to"}
-files.delete | danger | Deletes a file or folder of the server. It is kept for undo.run for a while. | path!:s=The file or folder. | {"deleted":"$path"}
-plugins.list | read | All plugins with version, kind and state, and why one has failed. | | {"plugins":[{"name":"SoulEdit","version":"0.2.0","state":"on"},{"name":"SoulGuard","version":"0.1.4","state":"on"},{"name":"Votes","version":"2.3.1","state":"failed","error":"config.yml, line 12: a number is needed"}]}
 plugins.switch | danger | Switches a plugin on or off, or loads it anew. | plugin!:s=Its name.; action!:on/off/reload=What to do. | {"plugin":"$plugin","action":"$action"}
-plugins.install | danger | Installs a plugin from an address the owner has allowed, after checking it. | address!:s=Where the package is. | NO This address is not on the list of allowed ones.
 plugins.api-list | read | What plugins offer to each other, for functions that have no description for you. | plugin:s=Only of this plugin. | {"interfaces":[]}
 backups.list | read | The backups there are, with time and size. | | {"backups":[{"name":"2026-12-24-0400","size-mb":812},{"name":"2026-12-23-0400","size-mb":809}]}
 backups.restore | danger | Puts a backup in the place of the worlds, at the next start. The state before is kept. | name!:s=The backup.; world:s=Only this world. | {"restores":"$name","at":"the next start"}

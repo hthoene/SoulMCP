@@ -17,6 +17,7 @@ enum Limit {
     Questions,
     QuestionsAMinute,
     LogMbADay,
+    FilesMbADay,
 }
 
 const LIMITS: Choice<Limit> = Choice(&[
@@ -27,6 +28,7 @@ const LIMITS: Choice<Limit> = Choice(&[
     (&["questions"], Limit::Questions),
     (&["questions-a-minute"], Limit::QuestionsAMinute),
     (&["log-mb-a-day"], Limit::LogMbADay),
+    (&["files-mb-a-day"], Limit::FilesMbADay),
 ]);
 
 arguments! {
@@ -50,6 +52,7 @@ pub const COMMAND: Command = Command::new(&["key limit"], "soulmcp.key.limit", |
         Limit::Questions => limits.questions = most,
         Limit::QuestionsAMinute => limits.questions_a_minute = most,
         Limit::LogMbADay => limits.log_mb_a_day = most,
+        Limit::FilesMbADay => limits.files_mb_a_day = most,
     }
     Ok(change(call, input.key, Change::Limits(limits), move |name| {
         Message::new("key.has-limits").arg(name)

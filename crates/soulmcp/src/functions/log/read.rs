@@ -147,6 +147,28 @@ fn open() -> Result<(File, u64, u64), Stop> {
     })
 }
 
+/// The last warning or error with this text in it, if the key may read the log.
+pub fn last(call: &Call<'_>, text: &str) -> Option<String> {
+    call.view.function("log.read")?;
+    let wanted = Wanted {
+        level: Level::Warn,
+        since: None,
+        until: None,
+        plugin: None,
+        text: Some(text),
+        limit: 1,
+        bytes: 4000,
+        before: None,
+        sees_chat: false,
+        sees_comings: false,
+    };
+    let (file, length, written) = open().ok()?;
+    let mut hide = call.view.hide();
+    let is_player = |name: &str| here(name).is_some();
+    let found = server_log::read(file, length, written, &wanted, &mut hide, &is_player);
+    Some(found.ok()??.entries.into_iter().next()?.text)
+}
+
 impl Own for Read {
     type Input = Input;
     type Output = Answer;

@@ -16,6 +16,7 @@
 //! | [`undo`] | what can be taken back |
 //! | [`chat`], [`players`] | the chat as agents may read it, bans and statistics |
 //! | [`worlds`], [`backups`] | the folders of worlds on the disk, and their backups |
+//! | [`files`] | files of the server: where a path leads, what is hidden, how they are changed |
 //! | [`settings`] | the settings of the plugin |
 
 #![forbid(unsafe_code)]
@@ -24,6 +25,7 @@ pub mod backups;
 pub mod chat;
 pub mod core;
 pub mod doors;
+pub mod files;
 pub mod gate;
 pub mod guard;
 pub mod hide;
@@ -50,5 +52,7 @@ pub mod undo;
 pub mod usage;
 pub mod view;
 pub mod worlds;
+
+pub use toml;
 
 pub use crate::core::Core;

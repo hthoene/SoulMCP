@@ -136,6 +136,9 @@ impl Kind<SoulMcp> for Node {
             }
         }
         offers.add("soulmcp.see.private");
+        for name in caller.own().core.settings.get().files.roots.keys() {
+            offers.add(&format!("soulmcp.files.{name}"));
+        }
         for world in caller.worlds() {
             offers.add(&format!("soulmcp.world.{}", world.folder));
         }

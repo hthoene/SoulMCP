@@ -176,7 +176,7 @@ SoulMCP keeps these rights itself, in `keys.toml`. **Everything is denied until 
 | `soulmcp.see.private` | addresses of players, private messages, what follows a command that may be one, exact first and last seen and, in the log, exact times of joining and leaving; without it only the day (section 10.3) |
 | `soulmcp.world.<world>` | the worlds in which the agent may read or change something |
 | `soulmcp.command.<command>` | which commands it may run (6.5) |
-| `soulmcp.files.<root>` | which folder of the settings it may enter |
+| `soulmcp.files.<name>` | which folder of `files.roots` in the settings it may enter; `full` has all of them |
 
 ### 6.2 Levels are ready-made sets of rights
 
@@ -318,11 +318,11 @@ Some things are kept from every key, also from one with the level `full`. Each o
 | `questions` | danger asks a person, so do many players at once and whatever else asks beside its class (7.1) | nobody is asked, also not about functions of other plugins, which are told that it is confirmed | now |
 | `secrets` | passwords, tokens and keys are `<hidden>` (10.2) | they are shown as they are, also what players type behind `/login` | now |
 | `private` | addresses, private messages and exact times of players are hidden (10.3) | they are shown. The right `soulmcp.see.private` does the same | now |
-| `limits` | calls, other requests, jobs, pictures, backups and questions are counted (8.4) | none of them is | now |
-| `own-folder` | the folder of SoulMCP (keys, log, settings) does not exist for file functions | it is a folder like others: the agent can change its own rights and the log | with files (S3) |
-| `outside` | files outside the server's folder are refused, except in `files.roots` | any path the server's user can reach | with files (S3) |
-| `loaded-worlds` | files of loaded worlds can be read, not written | they can be written; the answer says each time that the server may overwrite them | with files (S4) |
-| `server-settings` | `commands.blocked`, `plugins.pins` and `plugins.openbukkit.pins` in Soulshale's settings stay as they are: `config.set` refuses them, and so does writing a version of the file in which one differs | they can be changed as far as Soulshale lets a plugin do it | with settings (S3) |
+| `limits` | calls, other requests, jobs, pictures, backups, questions and megabytes of files are counted (8.4) | none of them is | now |
+| `own-folder` | the folder of SoulMCP (keys, log, settings) does not exist for file functions | it is a folder like others: the agent can change its own rights and the log | now |
+| `outside` | files outside the server's folder are refused, except in `files.roots` | any path the server's user can reach | now |
+| `loaded-worlds` | files of loaded worlds can be read, not written | they can be written; the answer says each time that the server may overwrite them. Data packs (`datapacks/` in a world) are only read by the server and need no lifting | now |
+| `server-settings` | `commands.blocked`, `plugins.pins` and `plugins.openbukkit.pins` in Soulshale's settings stay as they are: `config.set` refuses them, and so do writing a version of the file in which one differs, and moving or deleting the file. The same holds for settings that open another way to the console (RCON, the control socket, the management server, the remote place of backups) and for secrets | they can be changed in the files | now |
 
 - **Lifting:** `/soulmcp key unlock <key> <lock>`, or `all`. The console says for each in one or two sentences what that means. **Putting back:** `/soulmcp key lock <key> <lock>`, or `all`.
 - **From the start:** `/soulmcp key create <name> <level> <client> unlocked` makes a key with all of them lifted, with the same rules and the same explanation.
@@ -357,6 +357,8 @@ Some things are kept from every key, also from one with the level `full`. Each o
 
 **Honest:** a line of a scheduled task or of another plugin looks like one that was typed (G20). So somebody who may add scheduled commands, also over RCON, and a plugin that runs commands as the console, can lift locks, just as they can do everything else the console can. As soon as Soulshale tells it, SoulMCP takes only typed lines. No function of SoulMCP gives an agent such a way; those for the schedule and for free commands have to refuse `/soulmcp` (17).
 
+**Addresses to install from** are checked twice: the site has to be on the list, and no name may lead to an address that is not public, also behind a redirect. So nobody uses the function to look into the network of the server.
+
 An agent with free commands, plugin installation or written files can in the end get around a lock, because it can then run code on the server. That is the reason why these three are off or ask by default.
 
 ### 7.4 Seeing before doing
@@ -378,7 +380,7 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 | What | How | Limit |
 |---|---|---|
 | Blocks through SoulEdit | SoulEdit keeps the edit for the calling plugin [R]; for a build on behalf of a player also their `//undo` | as long as SoulEdit keeps it |
-| Files, settings | the old version is kept in `undo/` | 30 days, 20 GB together with deleted worlds; the oldest go first |
+| Files, settings, plugins | the old version is kept in `undo/`; what was new goes there when it is taken back, so that this can be taken back, too. A moved file moves back | 30 days, 20 GB together with deleted worlds; the oldest go first. Nothing is written over something else that lies there by now |
 | Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
 | Ban, whitelist, rights, scoreboard, time, weather, game rules | the old value is put back | |
 | Restored backup | Soulshale keeps the state before it [R] | needs space and another restart |
@@ -405,7 +407,7 @@ It does not take back what happened before; for that there is 8.2.
 | Backups | one in 10 minutes | the server keeps only some; `limits.backup-minutes`, the same for all keys |
 | Changed blocks | 5,000,000 a call, 50,000,000 an hour | besides SoulEdit's own limits |
 | Pictures | 20 a minute, one at a time for the server | |
-| Files | 1 MB a call, 100 MB a day written | |
+| Files | 1 MB a call, 100 MB a day written | `limits.files-mb-a-day`; plugins count, too |
 | Waiting questions to people | 5 | nobody shall click away a hundred questions |
 | New questions to people | 6 a minute | also if the agent takes each of them back |
 | Other requests | 60 a minute | the list of functions, the search in it, the start of a connection; the same for all keys |
@@ -415,7 +417,7 @@ It does not take back what happened before; for that there is 8.2.
 | Lines in the log | 20 MB a day, then short ones | `log.key-mb-a-day` |
 | Share of the tick | 2 ms for all agents together | more work waits for the next tick |
 
-All are settings, for all and, except those of other requests, connections, wrong keys, the tick and backups, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. `/soulmcp key unlock <key> limits` lifts for one key all that count what it does (7.3). Those for blocks and files come with the functions that use them.
+All are settings, for all and, except those of other requests, connections, wrong keys, the tick and backups, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. `/soulmcp key unlock <key> limits` lifts for one key all that count what it does (7.3). That for blocks comes with the functions that use it.
 
 ## 9. Text written by strangers
 
@@ -439,16 +441,24 @@ Also strangers' text: names of files and worlds, descriptions of plugins and dat
 
 ### 10.1 Files
 
-- Only below the server's folder. The path is resolved piece by piece without following links that lead out; `..`, absolute paths and device files are refused. Further folders through `files.roots`, or all with the lock `outside`.
-- **Not until the lock is lifted** (7.3): the folder of SoulMCP (keys, log, settings), and writing files of the world that is loaded, since the server would overwrite them.
-- Programs (`.jar`, `.soul`, `.so`, `.wasm`) can only be put there with `plugins.install`, not with `files.write`.
-- Reading in pieces by lines or bytes; writing whole or as replacement of an exact passage, which fails if the passage is missing or there twice. The old version is kept.
+**Whoever may write files or install plugins can in effect do everything on the server:** a plugin is a program that runs in it, and a script that starts the server is a text file. The locks and questions stop mistakes and make a detour visible. They do not hold somebody who means harm. So only the level `full` has these functions, each of them asks a person, and the guide says so in the same words.
+
+- Paths begin in the server's folder. They are followed piece by piece, each folder opened in the one before, so nobody can put another folder in between a check and its use. `..` and device files are refused. A link counts if it stays inside; one that leads out is refused. Further folders through `files.roots`, by their full paths, or all with the lock `outside`.
+- **Not until the lock is lifted** (7.3): the folder of SoulMCP (keys, log, settings), which does not even appear in a list, and writing files of a world that is loaded, since the server would overwrite them.
+- A world the key may not touch is closed, also its files. The folder of a world as a whole is for `worlds.delete`.
+- Programs (`.jar`, `.soul`, `.wasm`, `.so`, `.dll`, `.dylib`, `.exe`, `.class`) can only be put there with `plugins.install`, not with `files.write`. No file gets such a name by moving it, and a program or a folder goes into `plugins/` only with the right to that function.
+- Reading in pieces by lines, a long file never whole in memory. Writing whole or as replacement of an exact passage, which fails if the passage is missing or there twice; up to 4 MB, and only text in UTF-8. For a whole new content of a file that is there already the agent gives the version it has read, so nobody's change in between is lost.
+- A `.toml` or `.json` that could be read before is not written so that it cannot be read any more.
+- **The old version is kept, and each change is one step.** What is written lies whole on the disk first and then takes the place of the old one. If the server dies, there is the old file or the new one, never a half. What comes gets the rights of the old file, and the question to a person shows the lines that change.
+- Files in `logs/` need `soulmcp.see.private` and the right to `chat.read`; `log.read` reads the log without what is private in it. Files named by a player's id tell only the day they were changed, as elsewhere (10.3).
+- Not possible: sending a file through SoulMCP that is no text. Whoever wants to install a plugin of their own puts the file on the server, or names an address (12.9).
 
 ### 10.2 Secrets
 
 Values are replaced by `<hidden>`, for every key until its lock `secrets` is lifted (7.3): in Soulshale's settings where Soulshale marks them as secret [R: `/soulshale config` shows `<redacted>`], in other files where the name of the key looks like one (`password`, `token`, `secret`, `key`, `webhook` …), and in addresses with a login. Files that are nothing but a secret (`*.key`, `*.pem`, `.env`, `tunnel.key`) are refused as a whole.
 
-- When such a file is changed, `<hidden>` stands for the old value. So an agent can change a setting next to a password without ever seeing it, and nearly every task works without the password itself. Who needs one looks it up themself, or lifts the lock; then values are read and written as they are.
+- When such a file is changed, `<hidden>` stands for the old value, but only in the line it was in, unchanged, and only if it stays hidden there. So nobody gets it into a line that shows it, or sends it to another address by changing the rest of the line. An agent can change a setting next to a password without ever seeing it, and nearly every task works without the password itself.
+- A passage to replace is looked for in what the key sees. Otherwise it could guess a password letter by letter. Who needs one looks it up themself, or lifts the lock; then values are read and written as they are.
 - **Honest:** this recognises names, it does not understand files. A password in a comment or in a field called `x` is not recognised. And an agent that may run any command or install a plugin can get at secrets in other ways.
 - What the agent reads goes to the provider of its model. That is the real reason for this rule and for the next one.
 
@@ -628,13 +638,13 @@ Each of these comes from the plugin itself, through the interface of section 16.
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `config.read` | Soulshale's settings with explanation, default and current value | r | yes from the file, with the documentation of the settings; better with G6 | S3 |
-| `config.set` | changes one, says whether a restart is needed; what only the console may change stays refused until the lock `server-settings` is lifted, and then as far as Soulshale lets a plugin do it | d | (a) | S3 |
-| `files.list`, `files.read`, `files.search` | | r | yes | S3 |
-| `files.write`, `files.move`, `files.delete` | deleted files go to `undo/` first; three locks (7.3) | d | yes | S4 |
-| `plugins.list` | all plugins with version, kind, state, error | r | running ones yes; those that are off or failed (a) | S3 |
-| `plugins.switch` | on, off, reload | d | (a) | S3 |
-| `plugins.install` | from an uploaded file or an address on the list of allowed sites; checks the package, says which rights it wants; native ones run after a restart, jars after loading. Soulshale's pins keep refusing unknown files | d | file yes, loading (a) | S6 |
+| `config.read` | settings of Soulshale and `server.properties` by name or word, with the explanation from the file, the value, whether it is the default, and whether the key may change it. It reads the files, so what was changed since the start is shown, too | r | yes from the files; what holds at the moment with G6 | S3 |
+| `config.set` | changes one in its file, keeping everything else there, and says that it counts from the next start and that `server.set` changes a few at once; what only the console may change stays refused until the lock `server-settings` is lifted | d | yes through the file | S3 |
+| `files.list`, `files.read`, `files.search` | the search looks through all text files below a folder, as the key may see them | r | yes | S3 |
+| `files.write`, `files.move`, `files.delete` | write a whole file or change a passage; move or rename; delete a file or a folder. What was there is kept first (10.1, 8.2); three locks (7.3) | d | yes | S4 |
+| `plugins.list` | all plugins with version, kind, file and state: `running`, `off`, `failed` with the last line of the log about it, `after-restart`, and `unknown` for those in Java and WebAssembly, whose state the server does not tell a plugin | r | yes, except that state (G3) | S3 |
+| `plugins.switch` | on, off, reload | d | waits for Soulshale (G3, agreed in R129) | later |
+| `plugins.install` | from an address on a site of `plugins.sites`, or a file that is on the server already. It checks that it is a plugin, that it runs on this system and that Soulshale's pins let it pass, says what it needs and uses and its SHA-256, and puts it in place of the version before, which is kept. A yes counts for exactly this file. **It counts from the next restart on,** which the answer says; loading without one waits for Soulshale (R129) | d | yes | S6 |
 | `backups.create` | a backup of all loaded worlds at once, as a job; it says what is in it and what is not, how long it stays, and whether it has failed. The server keeps `backup.keep` of them and deletes the oldest: if that is one this key has not made, a person is asked, with its name. Nobody can stop one, and Soulshale tells neither the share that is done nor why one fails (G15) | c | yes | S2 |
 | `backups.list`, `backups.restore` | restoring replaces whole worlds at the next start, as Soulshale does it, and keeps the old state as `before-restore` [R]; an area comes back through SoulEdit's `/restore` | r, d | (a) | S5 |
 | `schedule.*` | lists, adds, removes regular tasks | r, d | (a) | S5 |
@@ -656,8 +666,8 @@ These are about 75 of our own and about 40 from our plugins.
 
 | | Without both | Needs (a) | Needs (b) |
 |---|---|---|---|
-| Looking | state, tick times, crowded chunks, players, worlds, blocks, map, log file, plugins that run, settings file | what the ticks spend their time on, backups, plugins that failed | |
-| Changing | building and our plugins, players, chat, whitelist, bans, worlds, inventories, scoreboard, files, backup, restart | any command, settings through Soulshale, plugins on and off, schedule, restore | |
+| Looking | state, tick times, crowded chunks, players, worlds, blocks, map, log file, files, plugins, settings in the files | what the ticks spend their time on, backups, whether plugins in Java and WebAssembly run | |
+| Changing | building and our plugins, players, chat, whitelist, bans, worlds, inventories, scoreboard, files, settings from the next start on, plugins from the next restart on, backup, restart | any command, settings through Soulshale, plugins on and off and without a restart, schedule, restore | |
 | Waiting | players, chat, work, backup, restart, functions of plugins | | warnings and errors in the log |
 
 So the trial and most of S2 to S4 do not wait. There is no substitute meanwhile: no agent as console, no RCON, no control socket.

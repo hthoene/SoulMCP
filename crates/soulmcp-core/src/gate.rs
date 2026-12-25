@@ -164,7 +164,14 @@ impl Call<'_> {
         let settings = self.core.settings.get();
         let own = self.view.key.limits();
         let taken = self.usage.picture(own, &settings.limits, Instant::now());
-        taken.map_err(|full| Stop::Refused(too_much(full)))
+        taken.map_err(|full| Stop::Refused(full.why()))
+    }
+
+    /// Takes so many bytes of files of the limit of the key.
+    pub fn take_bytes(&self, bytes: u64) -> Result<(), Stop> {
+        let (own, limits) = (self.view.key.limits(), &self.settings().limits);
+        let taken = self.usage.write(own, limits, bytes, now());
+        taken.map_err(|full| Stop::Refused(full.why()))
     }
 
     /// Notes that the answer has a text by a stranger in it. For a function that only sometimes has
@@ -534,7 +541,7 @@ impl Gate {
         let whose = (&*visitor.id, session.as_deref());
         let Said::Ask(ask) = said else {
             let heard = self.heard(core, runner, &view, whose, said);
-            let full = heard.map_err(|full| Wrong::new(429, code::REQUEST, too_much(full)));
+            let full = heard.map_err(|full| Wrong::new(429, code::REQUEST, full.why()));
             return full.map_or_else(failed, |()| answered(202, None));
         };
         let (at, from) = (now(), visitor.from);
@@ -546,7 +553,7 @@ impl Gate {
         if !matches!(ask.wish, Wish::Call { .. })
             && let Err(full) = other(core, &view, &usage)
         {
-            return failed(ask.wrong(429, code::REQUEST, too_much(full)));
+            return failed(ask.wrong(429, code::REQUEST, full.why()));
         }
         let mut named = None;
         let result = match &ask.wish {
@@ -672,7 +679,7 @@ impl Gate {
                 return Ok(Told::error("what has to say what you want to do."));
             };
             if let Err(full) = other(core, view, usage) {
-                return Ok(Told::error(too_much(full)));
+                return Ok(Told::error(full.why()));
             }
             return Ok(Told::fields(doors::find(view, what, text("group"))));
         }
@@ -688,7 +695,7 @@ impl Gate {
                     let line = line(What::Refused, view, visitor, &name);
                     let _ = self.write(core, runner, &Line { why, ..line });
                 }
-                return Ok(Told::error(too_much(full)));
+                return Ok(Told::error(full.why()));
             }
         };
         let door = DOORS.iter().find(|(door, _)| *door == name);
@@ -954,7 +961,7 @@ impl Gate {
         };
         let (job, is_new) = match asks {
             Ok(asked) => asked,
-            Err(full) => return Told::error(too_much(full)),
+            Err(full) => return Told::error(full.why()),
         };
         if is_new {
             self.tell_people(core, runner, run, &job);
@@ -1415,39 +1422,6 @@ fn proxied<'h>(
     Err("The proxy in front of SoulMCP has to say who asks in the header X-Forwarded-For. It sends \
          only Forwarded, which SoulMCP does not read."
         .into())
-}
-
-fn too_much(full: Full) -> String {
-    let seconds = |time: Duration| time.as_secs() + 1;
-    match full {
-        Full::Calls(time) => format!(
-            "Too many calls. Nothing has happened; try again in {} seconds.",
-            seconds(time)
-        ),
-        Full::Others(time) => {
-            format!("Too many requests. Try again in {} seconds.", seconds(time))
-        }
-        Full::Pictures(time) => {
-            format!("Too many pictures. Try again in {} seconds.", seconds(time))
-        }
-        Full::Jobs(most) => format!(
-            "{most} jobs of yours run already. Nothing has happened; wait for one with jobs_wait first."
-        ),
-        Full::Questions(most) => format!(
-            "{most} of your calls wait for a person already. Nothing has happened; wait for them \
-             with jobs_wait first."
-        ),
-        Full::NewQuestions(time) => format!(
-            "Too many questions to people. Nothing has happened; try again in {} seconds.",
-            seconds(time)
-        ),
-        Full::AllJobs(most) => format!(
-            "{most} jobs of all agents have not ended. Nothing has happened; try again later."
-        ),
-        Full::AtOnce(most) => format!(
-            "{most} of your calls run already. Nothing has happened; try again when one has ended."
-        ),
-    }
 }
 
 fn fields(value: Value) -> Map<String, Value> {

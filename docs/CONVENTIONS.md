@@ -184,7 +184,8 @@ similar_names = "allow"
 - **Crates:** `soulmcp-core`, `soulmcp-http`, `soulmcp-look`, `soulmcp`. Who may depend on what is in section 2 of the [architecture plan](architecture.md).
 - **A function is one file** in `functions/<group>/` and one line in its group. Name, schema, right, pages, log and check come from there. Functions of other plugins use the same way.
 - **Everything is denied until it is allowed.** Without a key nothing listens. A function that is not allowed looks exactly like one that does not exist.
-- **Never shown and never changed for an agent:** passwords and other secrets, its own keys and rights, the log, the lists that block plugins and commands.
+- **Never shown and never changed for an agent,** unless the owner has lifted that lock for its key on the console: passwords and other secrets, its own keys and rights, the log, the lists that block plugins and commands.
+- **Files only through `soulmcp-core::files`:** a path from an agent becomes a `Place`, and every change goes through `functions::files::change`. No `std::fs` with such a path.
 - **Text of players and other foreign text is data, never an instruction.** It is marked as such in answers.
 - **Nothing waits in a tick,** and no agent runs as the console.
 - **The specification** (`docs/specification.md`) decides on behaviour. Whoever deviates changes it in the same commit.

@@ -50,7 +50,7 @@ SoulMCP » The agent helper waits for you:
 - **Off until you want it:** without a key nothing listens, and with one only programs on the same machine reach it.
 - **Each agent has a key of its own** with a level and rights for single functions, and sees nothing else.
 - **A person agrees** before something dangerous happens, in the game or on the console. The question says what exactly would happen.
-- **Much can be taken back:** a deleted world is kept for 30 days, changed settings of a world return to what they were.
+- **Much can be taken back:** a deleted world is kept for 30 days, changed files and settings return to what they were.
 - **Everything is written down,** and `/soulmcp stop` cuts off all agents at once.
 - **Other plugins add functions** without knowing SoulMCP: [the agreement](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md).
 
@@ -95,7 +95,7 @@ You can change your mind at any time, without connecting again: [the guide](docs
 | `soulmcp key unlock helper questions`, on the console | this agent never asks again |
 | `/soulmcp key lock helper questions` | it asks again |
 
-**To be honest:** without questions nobody stops a mistake. The agent deletes a world or bans everybody if it thinks that you want it, or if it falls for something a player has written. A deleted world can be brought back for 30 days; a sent message or a kick cannot.
+**To be honest:** without questions nobody stops a mistake. The agent deletes a world or bans everybody if it thinks that you want it, or if it falls for something a player has written. A deleted world can be brought back for 30 days; a sent message or a kick cannot. **And whoever may write files or install plugins can in effect do everything on your server,** which the level `full` includes: [more](docs/guide.md#files-and-plugins).
 
 **Claude Code and Codex ask, too,** in their own window: may the agent use this tool at all? That comes from the program, whatever SoulMCP allows. To allow all functions of SoulMCP there for good:
 
@@ -125,10 +125,12 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 | read the chat and answer in it | there |
 | make a backup, restart the server, change its settings until the next restart | there |
 | look up recipes, enchantments, blocks and items | there |
+| find and correct mistakes in files and settings | there, with the level `full` |
+| install a plugin or a new version | there, with the level `full`. It counts from the next restart on |
 | use functions of other plugins | there, for plugins that [offer some](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md) |
 | take back what it has done | there, for most of what it changes |
-| run any command | waits for Soulshale |
-| build, change files, install plugins, plan tasks | planned |
+| run any command, switch plugins on and off, load them without a restart | waits for Soulshale |
+| build, plan tasks | planned |
 
 [All functions](docs/reference.md#functions-for-agents), with the level that has them. Keys, rights, limits, the log and the emergency stop are there, too, and agents [on other machines](docs/remote.md).
 

@@ -104,7 +104,7 @@ Only what MCP needs: `POST /mcp`, and `GET`/`DELETE` answered with 405. HTTP/1.1
 
 | Rule | Reason |
 |---|---|
-| Head up to 16 kB, body up to 1 MB (8 MB for `files.write` and `plugins.install`), 10 s for the head and the handshake before it, 30 s for the body | slow and huge requests |
+| Head up to 16 kB, body up to 1 MB, 10 s for the head and the handshake before it, 30 s for the body | slow and huge requests |
 | The key is checked **after the head and before the body** | strangers make us read 16 kB at most |
 | `Content-Length` or `chunked`, never both; a repeated length, folded lines and spaces before the colon are refused | smuggling behind a proxy |
 | One request per connection, then closed (`Connection: close`) | simple and safe; costs one round trip, on TLS two. Keep-alive can follow if S1 measures that it matters |
@@ -294,7 +294,9 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
 - **Lists of the server** (`functions/players/access.rs`): bans, whitelist and its switch. One `unsafe` call is there, for what the SDK cannot do otherwise (G17).
 - **A deleted world** (`functions/worlds/extra.rs`): players out, unload and save, wait until the server has let go of it, write the entry, then move the folder. Beta 39 still finds an unloaded world by its name, so what counts is `LOADED` of its handle. The look at that, the look for a backup and the rename are one task on the global owner, where no backup or world can begin. So the world is whole in exactly one place, whenever the server dies. `scripts/agents.py killed` tries it. If anything fails before the rename, the world is loaded again.
 - **Stop:** one atomic value, read before each request and each step of a job, set without any lock; the state is kept in a file. Connections are shut down from outside.
-- **Files:** opened piece by piece relative to an open folder, links not followed (`openat2` with `RESOLVE_BENEATH` on Linux; step by step elsewhere). No check of a path followed by an opening by name.
+- **Files** (`soulmcp-core/src/files/`, without a server): a path is followed step by step, each folder opened in the one before and held open (`openat` with `O_NOFOLLOW` through `rustix`; on Windows by handles that keep others from renaming the folder). Links are read and followed by our own steps, so each stays below its root. `Place` is where this ends: every later step works in the folder that was looked at, never by a path. Whether something belongs to a world or to SoulMCP is decided by the number of the folder on its disk, so other names for it change nothing.
+- **One way to change files** (`files/put.rs`, `functions/files/change.rs`): something goes into the folder of an undo entry, something comes, or both, and nothing else is there. What comes is first whole in `plugins/soulmcp/incoming/`, then beside its place, then renamed. Writing, deleting, installing and taking back all go through it, one at a time. `scripts/agents.py files` kills the server meanwhile.
+- **Hidden values** (`files/mask.rs`): the text is hidden line by line from the beginning of the file, since a section or a name above decides. Written back, a line with a mark has to be one of the old lines as it was shown, and is checked again in its new place.
 - **Crash:** at the start jobs that began and did not end are found in the log and reported to the key as interrupted (section 7).
 
 ## 11. What comes from SoulKit
@@ -305,7 +307,8 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
 | **Module `tools`**: `Tool`, `Tools`, the description | there, in `soulkit-api` (section 2) |
 | **JSON Schema and JSON ↔ data from `record!`** | there, in `soulkit-api`; also useful for the generated reference |
 | `record!` with an example, bounds and a title for a field | small addition |
-| Reading a folder safely (section 10) | SoulEdit has something like it for its schematics; moves to SoulKit if both fit, otherwise it stays here |
+| Files opened step by step (section 10) | stays here until a second plugin needs it |
+| Fetching from the web safely | there: `soulkit-web`, also for SoulEdit |
 | HTTP server | stays in SoulMCP until a second plugin needs it |
 
 ## 12. Native and WASM
@@ -423,7 +426,7 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 |---|---|---|---|---|
 | **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest** | agreed (R98) |
 | **(b)** | live console lines in batches | waiting for warnings and errors | middle | agreed (R99) |
-| **G3** | list of all plugins with state and error; on, off, load as calls | typed answers instead of text | low once (a) is there | yes, large, not scheduled: on, off, on at the next start, each with a reason; loading only for Java plugins |
+| **G3** | list of all plugins with state and error (`plugins()` names only running native ones, without their kind); on, off, load as calls | `plugins.list` with the state of plugins in Java and WebAssembly and the reason of a failure, which it takes from the log until then; `plugins.switch`; `plugins.install` without a restart | middle | yes, large, not scheduled: on, off, on at the next start, each with a reason; loading only for Java plugins |
 | **G4** | named backup, list, restore as calls | the same | low once (a) is there | yes, as a part of a larger plan for backups (R95); named ones are never rotated away |
 | **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle | yes, large, not scheduled; `lag` first, one measurement at a time |
 | **G6** | settings: catalogue, set, secret or not, needs a restart; the same for the schedule | the same | middle | yes, large, not scheduled; a secret is named without its value, several settings change in one call |
