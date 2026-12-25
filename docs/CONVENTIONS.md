@@ -182,6 +182,7 @@ similar_names = "allow"
 # Part 2: SoulMCP
 
 - **Crates:** `soulmcp-core`, `soulmcp-http`, `soulmcp-look`, `soulmcp`. Who may depend on what is in section 2 of the [architecture plan](architecture.md).
+- **A kind of event** is a line in `functions/happening.rs`, **a resource or a prompt** one in `functions/more.rs`. Each names the functions it needs; there are no other rights.
 - **A function is one file** in `functions/<group>/` and one line in its group. Name, schema, right, pages, log and check come from there. Functions of other plugins use the same way.
 - **Everything is denied until it is allowed.** Without a key nothing listens. A function that is not allowed looks exactly like one that does not exist.
 - **Never shown and never changed for an agent,** unless the owner has lifted that lock for its key on the console: passwords and other secrets, its own keys and rights, the log, the lists that block plugins and commands.

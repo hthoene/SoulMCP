@@ -26,7 +26,8 @@ pub const PREVIEW: &str = "preview";
 /// With fewer functions there is nothing to search for.
 const FEW: usize = 31;
 /// Those of the short list, which are needed all the time.
-const ALWAYS: [&str; 8] = [
+const ALWAYS: [&str; 9] = [
+    "events.wait",
     "jobs.wait",
     "me",
     "players.list",

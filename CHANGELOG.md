@@ -4,6 +4,11 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- `events.wait`: an agent waits until something happens and is told at once: a player joins, dies, writes or types a command, ticks get slow, a restart is planned, a backup or a job of its own ends. It hears only what its key could look up, and nothing more as soon as a right is gone. What nobody waits for costs nothing. `events.slow-ms` says from when on ticks are slow.
+- Resources: in Claude Code `@soulmcp:soulmcp://server/status`, `players`, `worlds`, `log/latest`, `log/warnings` and `map`.
+- Prompts: in Claude Code `/mcp__soulmcp__lag`, `check`, `build` and `player` are ready-made tasks.
+- Plugins can add resources, prompts and events of their own.
+- MCP's extension for events (`events/list`, `events/poll`), a draft that Claude Code tries out.
 - `worlds.find` finds the nearest village, stronghold or other structure, or a biome, also where nobody has been, without generating anything.
 - `world.view` is a picture at an angle from one of eight sides, or as somebody sees it who stands there. `below` takes the roof off a house.
 - `world.search` finds blocks, chests and other blocks that hold something, and texts on signs, in names and books, up to 256 blocks around a place. `world.block` tells everything about one block. What players have written is marked as theirs.

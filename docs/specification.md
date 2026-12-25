@@ -415,7 +415,7 @@ It does not take back what happened before; for that there is 8.2.
 | Files | 1 MB a call, 100 MB a day written | `limits.files-mb-a-day`; plugins count, too |
 | Waiting questions to people | 5 | nobody shall click away a hundred questions |
 | New questions to people | 6 a minute | also if the agent takes each of them back |
-| Other requests | 60 a minute | the list of functions, the search in it, the start of a connection; the same for all keys |
+| Other requests | 60 a minute | the list of functions, the search in it, the start of a connection; the same for all keys. As many once more for `events/poll` |
 | Connections | as many as calls at the same time, and 6 more | the calls that hang count here, too; never more than three quarters of all |
 | Wrong keys from an address | 10 in a minute, then 10 minutes no more | a right key is let in all the same: with 256 random bits nobody guesses it, and an old key beside it shall not lock out the owner. The own machine is never shut out: more wrong keys get a 429 at once, without a wait that would hold a connection |
 | Connections that have not shown a key | 8 from an address (IPv6: a /64; 16 from a /56) | `listen.strangers`; one more cuts the oldest instead of being refused, see 3.2 of the architecture |
@@ -534,10 +534,23 @@ Three instead of one, so that a client can keep saying "reading is always fine, 
 
 | MCP has | We use it for | Step |
 |---|---|---|
-| **Resources** (things to read by address) | `soulmcp://guide/<topic>` (building, patterns of SoulEdit, finding lag), `soulmcp://log/latest`, map pictures | S3 |
-| **Prompts** (ready-made tasks a person picks) | *Why does it lag?*, *Check the server*, *Build …*, *What did player X do?* | S3 |
+| **Resources** (things to read by address) | `soulmcp://server/status`, `players`, `worlds`, `log/latest`, `log/warnings`, `map` (a picture around the spawn), those of plugins (`soulmcp://shop/prices`), and `soulmcp://guide/<plugin>` for each plugin that says how its functions work together | S3 |
+| **Prompts** (ready-made tasks a person picks) | `lag` (*Why does it lag?*), `check` (*Check the server*), `build` (*Build …*), `player` (*What did player X do?*), and those of plugins (`shop_sale`) | S3 |
+
+**None has a right of its own.** Each names the functions it needs, and whoever does not have them does not see it. Reading a resource is a call of its function: the same limits, the same line in the log, the same mark for text of strangers. All are listed in the [reference](reference.md#resources-prompts-and-events).
 
 Because not every client shows resources, everything important can also be had through a function.
+
+**What the clients do with it** (the real programs on 2026-12-25; a script took the place of the model):
+
+| | Claude Code 2.1.358 | Codex 0.166.0 |
+|---|---|---|
+| Resources | people write `@soulmcp:soulmcp://server/status`; the model lists and reads them with functions of the program; a picture is saved as a file | the model lists and reads them with functions of the program |
+| Prompts | `/mcp__soulmcp__lag north`, also with `-p` | never asks for them |
+| Told that a list has changed | fetches it again | no |
+| `events.wait` | yes | yes |
+
+**Left out, because neither shows it:** following a single resource (`resourceSubscriptions`) and addresses with blanks (`resources/templates`; the list is empty). For a map of another place there is `world.map`. Guides of our own on building and finding lag are not there either: the prompts say the same, and at the moment somebody needs it.
 
 ## 12. The functions
 
@@ -664,7 +677,7 @@ Each of these comes from the plugin itself, through the interface of section 16.
 |---|---|---|---|
 | `me` | name of the key, what it may do by group, limits left, what needs a yes | r | S1 |
 | `jobs.list`, `jobs.wait`, `jobs.cancel` | long work, section 13 | r, r, c | S2 |
-| `events.wait` | waits for something to happen | r | S3 |
+| `events.wait` | waits for something to happen; without kinds it lists them | r | S3 |
 | `undo.list`, `undo.run` | the agent's own work | r, c | S2 |
 | `audit.read` | the log | r | S3 |
 | `plugins.api_list`, `plugins.api_call` | functions plugins offer to each other, without a description for agents | r, d | S6 |
@@ -687,14 +700,22 @@ So the trial and most of S2 to S4 do not wait. There is no substitute meanwhile:
 
 **Events.** `events.wait(kinds, after, seconds)` answers as soon as something of these kinds happens, or after at most 50 seconds, with a mark to go on from without missing anything.
 
-| Kinds | |
-|---|---|
-| Players | joins, leaves, first join, death, chat, advancement, command |
-| Server | tick longer than …, players above or below …, backup finished or failed, restart announced; warning or error in the log with (b) |
-| Work | job finished, a person said yes or no |
-| Plugins | what they add (section 16) |
+| Kinds | | Needs |
+|---|---|---|
+| `players.joined` (says whether it is the first time), `players.left`, `players.died` | with how many are in the game | `players.list` |
+| `players.advanced`, `players.commanded`, `chat.said` | an advancement, a command, a message | `advancements.list`, `log.read`, `chat.read` |
+| `server.slow`, `server.restart`, `server.backup` | ticks above `events.slow-ms`, and all right again; a restart planned or called off; a backup done or failed | `server.status` |
+| `jobs.changed` | a job of the key goes on after a yes, waits for a person or has ended | `jobs.wait` |
+| those of plugins, such as `shop.repriced` | what they add (section 16) | the function the plugin names |
 
-The last 1,000 events are kept, at most 1 MB. **A kind that nobody waits for costs nothing**: its handler rests. Later (S7) also as MCP's extension "Events", which is a beta today [R].
+- **An event needs the right of the function that would tell the same.** It is looked at again before each answer, so whoever loses it hears nothing more, though they wait already; the same for a paused key and an old secret. What is private stays so: private messages only with `soulmcp.see.private`, the words of a command hidden as in `log.read`, and of who comes and goes only the day. Whoever waits all the time notices anyway when that is, as with `players.list`; what is hidden is what was before.
+- Text of players is marked (`foreign`) and counts for `after-foreign-text`.
+- The last 1,000 events are kept, at most 1 MB. If some are gone that an agent has not seen, the next answer says `missed`. The server never waits for an agent.
+- **A kind that nobody waits for costs nothing**: its handler rests, from ten minutes after the last question on. Then its events are forgotten.
+- "Players above or below …" is not a kind of its own: joins and leaves carry the number.
+- Warnings and errors of the log come with (b). Reading the file again and again instead would cost all the time.
+
+**The same as MCP's extension "Events"** (`io.modelcontextprotocol/events`, a draft): `events/list` and `events/poll`, for the newer protocol. Claude Code has it as an experiment (`CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1`, with a login at claude.ai): there events come to the agent by themselves, without a call that waits. **Not tried with it:** we had no such login; our own client tries it. Its ways `events/stream` and webhooks are left out: the first would hold a connection for each kind, the second would let SoulMCP call addresses an agent names. Asking every 10 seconds needs neither.
 
 An agent does not run by itself: somebody has to start it. SoulMCP does not call models and stores no key of a provider.
 
@@ -741,9 +762,9 @@ A build is one job with one undo. Before: `world.heights` finds the place, `prev
 | | Contents |
 |---|---|
 | **Functions** | name, title, description, input, output, class, whether it takes long, whether it returns text of strangers or private data, rights it needs beyond its own node, whether it can be undone |
-| **Resources** | address, title, type, and a function that returns the content |
-| **Prompts** | name, title, fields, and the text |
-| **Events** | name, description, fields; the plugin publishes them as usual |
+| **Resources** | name, title, description, and the function that returns the content, with what it is given |
+| **Prompts** | name, title, fields, the text, and the functions it needs |
+| **Events** | name, description, fields, and the function that would tell the same. The plugin keeps the last ones in a `Feed`, and only while SoulMCP asks for them |
 | **A guide** | up to 4,000 characters on how its functions work together, returned by `find_functions` for the group |
 
 ### 16.2 What it looks like
@@ -848,7 +869,8 @@ An agent cannot run `/soulmcp` through `command.run` or the schedule, whatever i
 | `[confirm]` | `default` ("danger"), `wait-minutes` (10), `always-minutes` (60), `blocks`, `players`, `players-minutes` (10), `commands` |
 | `[limits]` | section 8.4 |
 | `[answers]` | `size-kb` (20), `most-kb` (60) |
-| `[private]` | `hide-names` (patterns for secret names), `chat-lines` (2000), `shown-commands` ([]), `login-commands` ([]) |
+| `[events]` | `slow-ms` (50): from what time a tick takes on `server.slow` is told |
+| `[private]` | `hide-names` (patterns for secret names), `chat-lines` (2000; with 0 there is no `chat.said` either), `shown-commands` ([]), `login-commands` ([]) |
 | `[files]` | `roots` ([]), `never` (further patterns) |
 | `[log]` | `days` (90), `size-mb` (1000), `key-mb-a-day` (20), `also-console` (false) |
 | `[undo]` | `days` (30), `size-mb` (20000), `entries` (1000) |
@@ -1028,7 +1050,7 @@ A run took 25 to 42 calls, 40,000 to 50,000 tokens and about a minute; five call
 | **S4 Seeing and searching** | `world.view`, search, entities, write files, pre-generation | building well |
 | **S5 Our other plugins** | SoulGuard, SoulPlots, scoreboard, schedule, restore backups, rights of players | big servers |
 | **S6 Deep access** | install plugins, data packs, SoulWorlds, functions of plugins without a description | developers |
-| **S7 Further clients** | OAuth for ChatGPT in the browser, Tasks and Events in MCP's own form | |
+| **S7 Further clients** | OAuth for ChatGPT in the browser, Tasks in MCP's own form (Events are there since S3) | |
 
 Rights, log, stop and the extension interface are complete in S1, because every later function hangs on them. Nothing of S1 is thrown away.
 

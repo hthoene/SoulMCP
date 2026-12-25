@@ -112,7 +112,6 @@ mod tests {
     use soulkit_api::{Unknown, Value as _, record};
     use soulkit_server::sdk::data;
     use soulmcp_core::events::Wanted;
-    use soulmcp_core::hide::line;
     use soulmcp_core::register::More;
 
     use super::*;
