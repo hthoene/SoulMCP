@@ -747,16 +747,8 @@ impl Gate {
             );
             return Ok(Told::error(text));
         }
-        let mut fields = input
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(field, _)| field);
-        if let Some(field) = fields.find(|field| !matches!(field.as_str(), "name" | "input")) {
-            let field: String = plain(field).chars().take(MOST_NAME).collect();
-            return Ok(Told::error(format!(
-                "{door} takes name and input, not {field}. What the function takes stands in input."
-            )));
+        if let Some(wrong) = doors::misplaced(input) {
+            return Ok(Told::error(format!("{door} takes {wrong}")));
         }
         let nothing = json!({});
         let input = input.get("input").unwrap_or(&nothing);
