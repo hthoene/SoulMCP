@@ -1,4 +1,7 @@
 {
+  "soulmcp.agent.says": "%s, an AI agent: %s",
+  "soulmcp.agent.sent-away": "An AI agent has sent you away from the game.",
+  "soulmcp.agent.tells": "%s, an AI agent, to you: %s",
   "soulmcp.back.begins": "It is taken back.",
   "soulmcp.back.done": "Taken back: %s",
   "soulmcp.back.empty": "There is nothing that can be taken back.",

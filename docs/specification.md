@@ -166,7 +166,7 @@ SoulMCP keeps these rights itself, in `keys.toml`. **Everything is denied until 
 
 | Node | Meaning |
 |---|---|
-| `soulmcp.see.private` | addresses of players, private messages, exact last seen (section 10.3) |
+| `soulmcp.see.private` | addresses of players, private messages, exact first and last seen; without it only the day (section 10.3) |
 | `soulmcp.world.<world>` | the worlds in which the agent may read or change something |
 | `soulmcp.command.<command>` | which commands it may run (6.5) |
 | `soulmcp.files.<root>` | which folder of the settings it may enter |
@@ -263,7 +263,7 @@ Every function belongs to one class:
 | **change** | can be undone, or does little harm | `souledit.set`, `worlds.set`, `chat.say`, `players.ban` for one player |
 | **danger** | destroys, stops, or gives power | free commands, operator, `files.write`, `plugins.install` and loading, `backups.restore`, `server.restart`, deleting worlds, bans of many |
 
-A **change** becomes a **danger** when it is big: an edit above `confirm.blocks` (default 1,000,000), more than `confirm.players` people at once (default 5).
+A **change** becomes a **danger** when it is big: an edit above `confirm.blocks` (default 1,000,000), more than `confirm.players` people at once (default 5) in `players.kick`, `players.ban`, `players.unban`, `players.teleport` and `players.whitelist`, where those count who would have to leave. Banning an address or an operator and switching the whitelist off always ask. Messages never do, however many read them, and nobody is asked when there is nothing to do.
 
 | `confirm` of the key | Asks for |
 |---|---|
@@ -479,14 +479,14 @@ Because not every client shows resources, everything important can also be had t
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
 | `players.list` | who is online: world, position, mode, ping, health; addresses as soon as G11 is there | r | yes | S1 |
-| `players.get` | everything about one player, also offline: play time, statistics, first and last seen | r | yes | S2 |
+| `players.get` | everything about one player, also offline: play time, statistics, first and last seen, ban, whitelist, operator. The world and place only if the key may touch that world. The statistics of a player who is away come from the file of the game | r | yes; a call for that file is G16 | S2 |
 | `players.find` | finds known players by part of the name | r | yes | S2 |
-| `players.message` | message, title, action bar to some or all | c | yes | S2 |
-| `players.kick` | one, or many (danger) | c, d | yes | S2 |
-| `players.ban`, `players.unban`, `players.bans` | with reason, also for addresses; many at once is danger | c, c, r | yes; a ban with an end only through G9 | S2 |
-| `players.whitelist` | list, add, remove, on and off | c | yes | S2 |
+| `players.message` | message, title, action bar to some or all; in the chat with the name of the agent | c | yes | S2 |
+| `players.kick` | one, or many (danger); says who is still here because a plugin has kept them | c, d | yes | S2 |
+| `players.ban`, `players.unban`, `players.bans` | with reason, also for addresses; many at once is danger. Say when nothing had to be done. Both can be taken back; a lifted ban comes back with its reason, but not its date, and not if it had an end | c, c, r | yes; a ban with an end only through G9; addresses and names through one `unsafe` call until G17 | S2 |
+| `players.whitelist` | list with names, add, remove, on and off; says who had to leave | c | yes; the switch through one `unsafe` call until G17 | S2 |
 | `players.operator` | gives or takes operator | d | yes | S3 |
-| `players.teleport` | to a player, a place, a world | c | yes | S2 |
+| `players.teleport` | to a player, a place, a world; `undo.run` brings them back. Only from and to worlds the key may touch | c | yes | S2 |
 | `players.set` | game mode, health, hunger, experience, effects | c | yes | S3 |
 | `players.inventory` | shows inventory, armour, ender chest, also offline | r | yes | S3 |
 | `players.items` | gives, takes, moves items; old state kept | c | yes | S3 |
@@ -496,7 +496,7 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `chat.read` | what was said since …; only while switched on, at most the last 2,000 lines, never private messages without the right | r | yes | S2 |
+| `chat.read` | what was said since …; kept in memory only while a key may read it, at most the last 2,000 lines. Private messages (`/msg` and the like, a message that fewer than half of the players get) are kept only while a key has the right for them. Messages of commands of other plugins with other names are not known | r | yes | S2 |
 | `chat.say` | says something, clearly as the agent | c | yes | S2 |
 | `chat.delete` | takes back a message | c | yes | S5 |
 

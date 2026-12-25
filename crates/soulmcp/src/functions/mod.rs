@@ -4,6 +4,7 @@
 //! A new function is a file with an [`Own`], and its name in the group.
 
 mod backups;
+pub mod chat;
 mod entities;
 #[cfg(test)]
 mod finding;
@@ -20,6 +21,7 @@ pub mod server;
 mod strangers;
 mod tick;
 mod undo;
+pub mod voice;
 mod world;
 mod worlds;
 
@@ -102,6 +104,7 @@ const ALL: &[&[Entry]] = &[
     backups::GROUP,
     entities::GROUP,
     game::GROUP,
+    chat::GROUP,
     jobs::GROUP,
     log::GROUP,
     players::GROUP,

@@ -183,9 +183,9 @@ const EMPTY: [&str; 80] = [
 ];
 
 /// Words that say little beside others: players say, make a copy, look whether.
-const WEAK: [&str; 16] = [
-    "back", "be", "call", "give", "know", "look", "make", "new", "place", "put", "say", "see",
-    "tell", "think", "time", "use",
+const WEAK: [&str; 17] = [
+    "back", "be", "call", "give", "know", "look", "make", "new", "place", "player", "put", "say",
+    "see", "tell", "think", "time", "use",
 ];
 
 /// Whether this name is one of the ways to other functions, so that no plugin can have it.

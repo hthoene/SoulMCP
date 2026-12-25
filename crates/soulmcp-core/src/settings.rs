@@ -114,6 +114,8 @@ settings! {
         wait_minutes: u32 = 10 => Whole(1, 1440),
         /// Minutes for which "always" agrees to the same function for the same key.
         always_minutes: u32 = 60 => Whole(1, 1440),
+        /// Players an agent may kick, ban or move at once without a question. 0 asks for each.
+        players: u32 = 5 => Whole(0, 1000),
     }
 }
 
@@ -174,6 +176,15 @@ settings! {
     }
 }
 
+settings! {
+    /// What players say and do. You answer for what leaves the server through an agent.
+    pub struct Private {
+        /// Lines of the chat that are kept for chat.read, in memory only, and only while there is a
+        /// key that may read them. 0 keeps none.
+        chat_lines: usize = 2000 => Whole(0, 2000),
+    }
+}
+
 message_settings! {
     pub struct Messages for "SoulMCP" {}
 }
@@ -198,6 +209,7 @@ settings! {
         limits: Limits,
         answers: Answers,
         log: Log,
+        private: Private,
         undo: Undoing,
         messages: Messages,
         colors: Colors,
