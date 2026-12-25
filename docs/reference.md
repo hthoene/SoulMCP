@@ -190,7 +190,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 
 | Function | Class | What it does | none | look | moderate | build | operate | full |
 |---|---|---|---|---|---|---|---|---|
-| `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it. Call it again while the job still waits or runs. | yes | yes | yes | yes | yes | yes |
+| `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
 | `me` | read | What your key may do here, and what a person has to agree to first. | yes | yes | yes | yes | yes | yes |
 | `players.list` | read | Who is in the game: world, position, mode, health and how fast their connection is. |  | yes | yes | yes | yes | yes |
 | `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. Farms and heaps of items that slow a server down show up here. |  | yes | yes | yes | yes | yes |

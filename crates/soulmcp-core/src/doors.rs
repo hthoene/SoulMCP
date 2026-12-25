@@ -41,7 +41,7 @@ const ALWAYS: [&str; 8] = [
 const LOADS_LATER: [&str; 1] = ["claude-code"];
 
 /// Words people and models use for the same thing.
-const SAME: [&[&str]; 12] = [
+const SAME: [&[&str]; 14] = [
     &["lag", "tps", "mspt", "tick", "slow", "performance"],
     &["player", "players", "user", "online", "who"],
     &["kick", "remove", "throw"],
@@ -50,12 +50,20 @@ const SAME: [&[&str]; 12] = [
     &["picture", "image", "map", "look", "see", "view"],
     &["region", "claim", "protection", "protect"],
     &["price", "cost", "worth"],
+    &["place", "position", "spot", "location", "where"],
+    &["owner", "owners", "owns", "whose", "belongs"],
     &["set", "change", "edit", "modify"],
     &["delete", "remove", "clear"],
     &["message", "chat", "say", "tell"],
     &[
         "entity", "entities", "mob", "mobs", "animal", "animals", "crowded",
     ],
+];
+
+/// Words that say nothing about what somebody wants.
+const EMPTY: [&str; 16] = [
+    "a", "an", "and", "at", "by", "for", "from", "in", "is", "of", "or", "the", "this", "to",
+    "which", "with",
 ];
 
 /// Whether this name is one of the ways to other functions, so that no plugin can have it.
@@ -185,6 +193,14 @@ fn described(function: &Function, view: &View) -> Value {
     value
 }
 
+/// Whether two words are forms of one: region and regions, protects and protected.
+fn is_akin(a: &str, b: &str) -> bool {
+    let same = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count();
+    let rest = |word: &str| word.chars().count() - same;
+    let is_start = same > 2 && (rest(a) == 0 || rest(b) == 0);
+    is_start || same > 4 && rest(a) <= 2 && rest(b) <= 2
+}
+
 fn words(text: &str) -> impl Iterator<Item = String> {
     let words = text.split(|c: char| !c.is_alphanumeric());
     words.filter(|word| !word.is_empty()).map(str::to_lowercase)
@@ -196,9 +212,7 @@ fn weight(word: &str, function: &Function) -> f64 {
     let fits = |known: String| {
         if known == word {
             1.0
-        } else if word.len() > 2
-            && (known.starts_with(word) || word.starts_with(&known) && known.len() > 2)
-        {
+        } else if is_akin(&known, word) {
             0.6
         } else {
             0.0
@@ -219,7 +233,7 @@ pub fn search<'a>(view: &'a View, what: &str, group: Option<&str>) -> Vec<&'a Fu
     let is_in = |function: &&Function| group.is_none_or(|group| function.group() == group);
     let functions: Vec<_> = view.functions().filter(is_in).collect();
     let mut points: BTreeMap<usize, f64> = BTreeMap::new();
-    for typed in words(what) {
+    for typed in words(what).filter(|word| !EMPTY.contains(&word.as_str())) {
         let same = SAME.iter().filter(|same| same.contains(&typed.as_str()));
         let others = same
             .flat_map(|same| same.iter())

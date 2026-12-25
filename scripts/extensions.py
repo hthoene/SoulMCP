@@ -118,19 +118,22 @@ def calls(server, agent):
     well, told = agent.call("shop_price", thing=DIAMOND)
     check("a wrong field", not well and "thing" in str(told), told)
     well, told = agent.call("shop_set_price", item=DIAMOND, coins=20, preview=True)
-    check("only looked at", well and price()[1] == {"coins": 12.5}, told)
+    check("only looked at", well and told == {"before": 12.5, "coins": 20} and price()[1] == {"coins": 12.5}, told)
     well, told = agent.call("shop_set_price", item=DIAMOND, coins=20)
-    check("a new price", well and price()[1] == {"coins": 20}, told)
+    check("a new price", well and told == {"before": 12.5, "coins": 20} and price()[1] == {"coins": 20}, told)
+    well, told = agent.call("shop_set_price", item=DIAMOND, coins=-1)
+    check("refused by the shop", not well and "0 or more" in str(told) and price()[1] == {"coins": 20}, told)
 
     start = len(server.lines)
     asked = agent.call("shop_set_price", item=DIAMOND, coins=5000)
-    check("waits for a person", "waiting" in str(asked[1]) and price()[1] == {"coins": 20}, asked)
+    waits = asked[1]["state"] == "waiting for a person" and 500 < asked[1]["seconds-left"] <= 600
+    check("waits for a person", waits and price()[1] == {"coins": 20}, asked)
     line = server.wait_for(r"helper waits for you", 5, start)
     server.expect(f"asks: {line}", "soulmcp status", "1 ")
     server.expect("a yes", "soulmcp yes 1", "may go on")
     check("runs after it", until(5, lambda: price()[1] == {"coins": 5000}), price())
     well, told = agent.call("jobs_wait", job=1)
-    check("the agent hears of it", well and told["state"] == "done", told)
+    check("the agent hears of it", well and told["state"] == "done" and told["result"]["before"] == 20, told)
 
 
 def test(server):

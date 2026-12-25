@@ -27,6 +27,16 @@ record! {
 }
 
 record! {
+    /// What it cost and what it costs then.
+    pub struct Changed {
+        /// Coins before; missing if it was not for sale.
+        before: Option<f64>,
+        /// Coins from now on.
+        coins: f64,
+    }
+}
+
+record! {
     /// A new price.
     pub struct NewPrice {
         /// The item, for example `minecraft:diamond`.
@@ -58,16 +68,17 @@ impl Plugin for Shop {
                     if new.coins < 0.0 {
                         return Err(Refused::new("negative".into(), "A price is 0 or more.").into());
                     }
-                    let old = shop.prices.get(&new.item).copied();
+                    let before = shop.prices.get(&new.item).copied();
+                    let coins = new.coins;
                     if caller.preview {
-                        return Ok(Price { coins: old });
+                        return Ok(Changed { before, coins });
                     }
                     if new.coins > 1000.0 && !caller.confirmed {
                         let NewPrice { item, coins } = new;
                         return Err(Instead::Ask(format!("{item} for {coins} coins")));
                     }
-                    shop.prices.insert(new.item, new.coins);
-                    Ok(Price { coins: old })
+                    shop.prices.insert(new.item, coins);
+                    Ok(Changed { before, coins })
                 },
             )
             .register()?;
