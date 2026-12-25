@@ -15,7 +15,7 @@ use crate::state::{Client, State, whole_key};
 use crate::{Command, SoulMcp};
 
 soulkit::area! {
-    Command: allow, confirm, create, deny, level, limit, list, lock, pause, remove, renew, reset, resume,
+    Command: allow, ask_program, confirm, create, deny, level, limit, list, lock, pause, remove, renew, reset, resume,
     rights, unlock, view
 }
 

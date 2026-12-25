@@ -69,6 +69,9 @@ pub enum Change {
     Level(String),
     /// What it asks a person for.
     Confirm(Confirm),
+    /// Whether whoever sits at the program of the agent is asked, too. Only the console switches it
+    /// on.
+    AskProgram(bool),
     /// How the agent sees its functions.
     Listing(Listing),
     /// Other limits.
@@ -329,6 +332,7 @@ impl Core {
             ends: None,
             addresses: Vec::new(),
             confirm: Confirm::Never,
+            asks_program: false,
             listing: Listing::All,
             limits: OwnLimits::default(),
             made: 0,
@@ -401,6 +405,7 @@ impl Core {
             ends: None,
             addresses: Vec::new(),
             confirm: self.settings.get().confirm.default,
+            asks_program: false,
             listing: Listing::Auto,
             limits: OwnLimits::default(),
             made: now,
@@ -471,12 +476,13 @@ impl Core {
         let is_held = |held: &Held| key.held.contains(held);
         let sees_private = |key: &Key| Rights::of(key, &self.decided().levels).sees_private();
         if let (By::Player { .. }, Some(looser)) = (by, looser)
-            && (key.ceiling.is_none() || is_held(&looser) || !key.lifted.is_empty())
+            && (key.ceiling.is_none() || is_held(&looser) || key.has_more())
         {
             return Err(text("key.of-console", key.name.clone()));
         }
         let is_more = looser.is_some() || matches!(change, Change::Secret(..));
-        if matches!(by, By::Remote) && is_more && (key.level == FULL || self.has_lifted(key)) {
+        let has_more = |key: &Key| key.level == FULL || key.asks_program || self.has_lifted(key);
+        if matches!(by, By::Remote) && is_more && has_more(key) {
             return Err(text("key.of-console", key.name.clone()));
         }
         if !matches!(by, By::Player { .. }) && key.ceiling.is_some() {
@@ -501,6 +507,7 @@ impl Core {
                 }
                 Change::Reset(_)
                 | Change::Listing(_)
+                | Change::AskProgram(_)
                 | Change::Secret(..)
                 | Change::Lift(_)
                 | Change::PutBack(_) => (None, false),
@@ -514,6 +521,12 @@ impl Core {
             Change::Pause => key.is_paused = true,
             Change::Resume => key.is_paused = false,
             Change::Listing(listing) => key.listing = listing,
+            Change::AskProgram(is_on) => {
+                if is_on && !matches!(by, By::Console) {
+                    return Err(text("key.only-console-asks-program", key.name.clone()));
+                }
+                key.asks_program = is_on;
+            }
             // A narrower choice puts back what was lifted there, or it would do nothing.
             Change::Limits(limits) => {
                 key.limits = limits;
@@ -630,8 +643,8 @@ impl Core {
         let By::Player { may, .. } = by else {
             return Ok(());
         };
-        // What the console has lifted is in the hands of whoever has the secret.
-        if key.ceiling.is_none() || !key.lifted.is_empty() {
+        // What the console has given is in the hands of whoever has the secret.
+        if key.ceiling.is_none() || key.has_more() {
             return Err(text("key.of-console", key.name.clone()));
         }
         let view = self.view_of(Arc::new(key.clone()));

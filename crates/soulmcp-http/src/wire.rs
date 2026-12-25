@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream};
+use std::sync::Arc;
 
 use rustls::ServerConnection;
 
@@ -14,8 +15,8 @@ const MOST_SILENT: usize = 64 * 1024;
 
 /// A connection. Only one thread uses it.
 #[derive(Debug)]
-pub(crate) struct Wire<'a> {
-    tcp: &'a TcpStream,
+pub(crate) struct Wire {
+    tcp: Arc<TcpStream>,
     tls: RefCell<Option<Box<ServerConnection>>>,
     /// Whether nothing has come yet.
     is_new: Cell<bool>,
@@ -23,8 +24,8 @@ pub(crate) struct Wire<'a> {
     silent: Cell<usize>,
 }
 
-impl<'a> Wire<'a> {
-    pub(crate) const fn plain(tcp: &'a TcpStream) -> Self {
+impl Wire {
+    pub(crate) const fn plain(tcp: Arc<TcpStream>) -> Self {
         Self {
             tcp,
             tls: RefCell::new(None),
@@ -34,7 +35,7 @@ impl<'a> Wire<'a> {
     }
 
     /// The handshake is part of reading, so its time is that of the head.
-    pub(crate) fn encrypted(tcp: &'a TcpStream, tls: &Tls) -> Result<Self, rustls::Error> {
+    pub(crate) fn encrypted(tcp: Arc<TcpStream>, tls: &Tls) -> Result<Self, rustls::Error> {
         let connection = Box::new(tls.connection()?);
         Ok(Self {
             tls: RefCell::new(Some(connection)),
@@ -42,8 +43,8 @@ impl<'a> Wire<'a> {
         })
     }
 
-    pub(crate) const fn tcp(&self) -> &'a TcpStream {
-        self.tcp
+    pub(crate) const fn tcp(&self) -> &Arc<TcpStream> {
+        &self.tcp
     }
 
     /// Reads what comes next: 0 bytes at the end, `None` if it was nothing for us.
@@ -72,10 +73,10 @@ impl<'a> Wire<'a> {
         }
         if let Err(error) = own.process_new_packets() {
             // Tells the other side why, if it still listens.
-            let _ = flush(own, self.tcp);
+            let _ = flush(own, &self.tcp);
             return Err(io::Error::new(ErrorKind::InvalidData, error));
         }
-        flush(own, self.tcp)?;
+        flush(own, &self.tcp)?;
         let read = decrypted(own, piece)?;
         let silent = self.silent.get() + count;
         self.silent.set(if read.is_some() { 0 } else { silent });
@@ -98,7 +99,7 @@ impl<'a> Wire<'a> {
         while !bytes.is_empty() {
             let count = tls.writer().write(bytes)?;
             bytes = bytes.get(count..).unwrap_or_default();
-            flush(tls, self.tcp)?;
+            flush(tls, &self.tcp)?;
         }
         Ok(())
     }
@@ -142,7 +143,7 @@ impl<'a> Wire<'a> {
         if let Some(tls) = self.tls.borrow_mut().as_mut() {
             tls.send_close_notify();
             // Whoever is gone does not need it.
-            let _ = flush(tls, self.tcp);
+            let _ = flush(tls, &self.tcp);
         }
         let _ = self.tcp.shutdown(Shutdown::Write);
     }

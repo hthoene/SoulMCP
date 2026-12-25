@@ -5,10 +5,13 @@
 //! [`legacy`] ones agree on it first. Neither leaves anything behind that a later request needs,
 //! so an agent can come back after a restart as if nothing had been.
 
+pub mod form;
 pub mod legacy;
 pub mod modern;
 
 use serde_json::{Map, Value, json};
+
+use form::Given;
 
 /// Codes of errors, by JSON-RPC and MCP.
 pub mod code {
@@ -74,8 +77,33 @@ pub struct Ask {
     pub era: Era,
     /// What the program calls itself, if this request says so.
     pub client: Option<String>,
+    /// Whether that program shows questions to whoever sits at it.
+    pub shows_questions: bool,
+    /// What somebody there has answered, if this is the call they were asked about once more.
+    pub given: Option<Given>,
     /// What it wants.
     pub wish: Wish,
+}
+
+/// What a message is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Said {
+    /// A request.
+    Ask(Ask),
+    /// The answer to a question of ours.
+    Reply(Given),
+    /// The program does not wait any more for the answer to the request with this id.
+    Cancelled(Value),
+    /// Something that nobody waits for.
+    Notice,
+}
+
+/// What a request says beside its id.
+struct Read {
+    client: Option<String>,
+    shows_questions: bool,
+    given: Option<Given>,
+    wish: Wish,
 }
 
 /// Something that is wrong with a request.
@@ -123,12 +151,8 @@ impl Wrong {
 }
 
 impl Ask {
-    /// Reads a request. `head` answers the headers by their names in lower case. `None`: it is a
-    /// notice, which nobody waits for.
-    pub fn read<'h>(
-        head: impl Fn(&str) -> Option<&'h str>,
-        body: &[u8],
-    ) -> Result<Option<Self>, Wrong> {
+    /// Reads a message. `head` answers the headers by their names in lower case.
+    pub fn read<'h>(head: impl Fn(&str) -> Option<&'h str>, body: &[u8]) -> Result<Said, Wrong> {
         let request = |text: &str| Wrong::new(400, code::REQUEST, text);
         let message: Value = serde_json::from_slice(body)
             .map_err(|_| Wrong::new(400, code::PARSE, "The body is no JSON."))?;
@@ -139,16 +163,19 @@ impl Ask {
             return Err(request("jsonrpc has to be \"2.0\"."));
         }
         let Some(method) = message.get("method") else {
-            // An answer to something we have not asked. The older versions allow it.
+            // Only the older versions answer this way.
             let is_answer = message.contains_key("result") || message.contains_key("error");
-            let none = is_answer.then_some(None);
-            return none.ok_or_else(|| request("There is no method."));
+            let answer = is_answer.then(|| legacy::answer(&message));
+            return answer.ok_or_else(|| request("There is no method."));
         };
         let method = method
             .as_str()
             .ok_or_else(|| request("method has to be a text."))?;
         let Some(id) = message.get("id") else {
-            return Ok(None);
+            let params = message.get("params");
+            let cancelled = params.filter(|_| method == "notifications/cancelled");
+            let id = cancelled.and_then(|params| params.get("requestId"));
+            return Ok(id.map_or(Said::Notice, |id| Said::Cancelled(id.clone())));
         };
         let is_id = id.is_string() || id.is_i64() || id.is_u64();
         if !is_id {
@@ -168,16 +195,17 @@ impl Ask {
         let read = if is_modern {
             modern::read(&head, method, &params)
         } else {
-            legacy::read(method, &params)
+            legacy::read(&head, method, &params)
         };
-        let (client, wish) = read.map_err(|wrong| wrong.of(id))?;
+        let read = read.map_err(|wrong| wrong.of(id))?;
         let era = if is_modern { Era::Modern } else { Era::Legacy };
-        let id = id.clone();
-        Ok(Some(Self {
-            id,
+        Ok(Said::Ask(Self {
+            id: id.clone(),
             era,
-            client,
-            wish,
+            client: read.client,
+            shows_questions: read.shows_questions,
+            given: read.given,
+            wish: read.wish,
         }))
     }
 

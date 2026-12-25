@@ -105,7 +105,7 @@ SoulMCP » The agent helper waits for you:
 
 ### What you see in your program meanwhile
 
-SoulMCP does not ask in the window of Claude Code or Codex. **You answer in the game or on the console.** In the window you see that the agent waits:
+**You answer in the game or on the console,** unless you [switch on](#answering-in-your-program) that the window asks, too. In the window of Claude Code or Codex you see that the agent waits:
 
 | | Claude Code 2.1 | Codex 0.166 |
 |---|---|---|
@@ -115,6 +115,29 @@ SoulMCP does not ask in the window of Claude Code or Codex. **You answer in the 
 
 If you interrupt the program, the question stays open in the game. Refuse it there, or let it run out.
 
+### Answering in your program
+
+If you are alone with your agent, SoulMCP can put its question into the window you sit at. Type this on the console of the server; it is refused everywhere else:
+
+```text
+soulmcp key ask-program helper on
+```
+
+**Whoever sits at the program decides then, and a program can be set to say yes by itself.** The same is true for everybody and everything that can read the key. Leave it off for an agent that works alone, or one that others use.
+
+The question still appears in the game and on the console, and the first answer counts. A yes in the window counts once, for exactly what stands there; there is no "always". `off` ends it, `/soulmcp key rights helper` shows it, and the log says `the program, claude-code …` where otherwise the name of a person stands.
+
+Tried with these versions:
+
+| | Claude Code 2.1.358 | Codex 0.166.0 |
+|---|---|---|
+| Shows the question | yes, but only its first lines. The rest is in the game: `/soulmcp details 12` | yes |
+| You choose | `no` or `yes`, then accept | `no` or `yes` |
+| Esc | leaves the question open in the game | the same |
+| Somebody in the game was faster | the question stays in the window until you close it. Your answer does nothing any more, and the agent reads what has happened | the question closes by itself |
+
+Other programs are asked if they say that they can show questions (*elicitation* in MCP). If yours cannot, nothing changes, and the console says so if it has been connected before. A question of more than 4,000 letters is asked only in the game and on the console.
+
 ### The question of the program itself
 
 Claude Code and Codex have a question of their own: may the agent use this tool at all? It appears in their window, before anything reaches the server.
@@ -122,7 +145,7 @@ Claude Code and Codex have a question of their own: may the agent use this tool 
 - **Claude Code** asks `Do you want to proceed?` when it runs in manual mode. In auto mode, which is the usual one, a check of its own decides instead, and may refuse. `Yes, and don't ask again for this tool in this project` counts for this one function.
 - **Codex** did not ask about looking and loading a world in our trial, but about dangerous functions: `Allow the soulmcp MCP server to run tool "danger_function"?` `Always allow` writes that into its settings. All dangerous functions go through this one tool there, so it counts for all of them.
 
-**It does not replace the question of SoulMCP.** A yes there only sends the call off. The program stands on the side of the agent and can be told to agree to everything; the question of SoulMCP stands on your server.
+**It does not replace the question of SoulMCP,** wherever you answer that one. A yes here only sends the call off. The program stands on the side of the agent and can be told to agree to everything; the question of SoulMCP stands on your server.
 
 To allow all functions of SoulMCP in the program for good:
 

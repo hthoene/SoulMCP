@@ -6,7 +6,7 @@ use soulkit::command::{Optional, Outcome, Required};
 use soulkit::message::Message;
 
 use super::super::{LevelName, SOULMCP, From, as_sender, refused};
-use super::unlock::note_locks;
+use super::unlock::{names, note};
 use super::{hand_over, name};
 use soulmcp_core::gate::now;
 use soulmcp_core::lock::{About, LOCKS};
@@ -44,7 +44,7 @@ pub const COMMAND: Command = Command::new(&["key create"], "soulmcp.key.create",
         });
         let id = id.map_err(refused)?;
         if !lifted.is_empty() {
-            note_locks(&state, caller, from, &id, ("key.create", lifted));
+            note(&state, caller, from, &id, ("key.create", &names(lifted.iter())));
         }
         state.connection.update(&state);
         let functions = state.core.view(&id).map_or(0, |view| view.functions().count());

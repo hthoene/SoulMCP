@@ -55,22 +55,21 @@ pub(super) fn lifted(about: &About, key: Message) -> Message {
     line.arg(Message::new(about.text))
 }
 
-/// Writes down that somebody has lifted locks of a key or put them back.
-pub(super) fn note_locks<'a>(
+/// Writes down that somebody has changed what only the console gives a key.
+pub(super) fn note(
     state: &State,
     caller: &dyn Caller<SoulMcp>,
     from: From,
     id: &str,
-    (command, locks): (&str, impl IntoIterator<Item = &'a About>),
+    what: (&str, &str),
 ) {
     let person = match caller.sender() {
         Sender::Player(player) => caller.player_name(player),
         _ => None,
     };
     let person = person.unwrap_or_else(|| from.console());
-    let names = names(locks.into_iter());
     let gate = &state.gate;
-    gate.locks_changed(&state.core, state, id, (command, &names), &person);
+    gate.key_changed(&state.core, state, id, what, &person);
 }
 
 /// Lifts locks of a key or puts them back, beside the tick, writes that down, and answers.
@@ -85,7 +84,7 @@ pub(super) fn turn(
     Outcome::later(move |caller| {
         let change = change(locks.iter().map(|about| about.lock).collect());
         as_sender(caller, from, |by| state.core.change(&id, change, by)).map_err(refused)?;
-        note_locks(&state, caller, from, &id, (command, locks.iter().copied()));
+        note(&state, caller, from, &id, (command, &names(locks.iter().copied())));
         state.connection.update(&state);
         Ok(said(&locks, &name(&state, &id)).into())
     })

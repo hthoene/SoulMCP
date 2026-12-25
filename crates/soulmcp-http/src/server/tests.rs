@@ -12,6 +12,8 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Echo {
     there: Arc<()>,
+    /// The lines of those who ask for `/later`.
+    kept: Mutex<Vec<Line>>,
 }
 
 impl Service for Echo {
@@ -33,7 +35,7 @@ impl Service for Echo {
         (from, _): &Self::Pass,
         head: &Head,
         body: &[u8],
-        line: &mut Line<'_>,
+        line: &mut Line,
     ) -> Option<Answer> {
         if head.path == "/stream" {
             while !line.is_gone() {
@@ -41,6 +43,11 @@ impl Service for Echo {
                 thread::sleep(Duration::from_millis(5));
             }
             return None;
+        }
+        if head.path == "/later" {
+            locked(&self.kept).push(line.keep());
+            // Nobody hears that any more.
+            return Some(Answer::empty(500));
         }
         let from = from.to_string().into_bytes();
         Some(Answer::json(200, [&from, &b" "[..], body].concat()))
@@ -391,4 +398,45 @@ fn damaged_requests_do_no_harm() {
     });
     let request = format!("{HEAD}\r\n");
     assert_eq!(status(&ask(&server, request.as_bytes())), "200");
+}
+
+#[test]
+fn a_kept_line_needs_no_thread_and_ends_with_the_server() {
+    let mut server = server(|_| ());
+    let service = Arc::clone(&server.shared.service);
+    let head = "POST /later HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n\r\n";
+    let mut streams = [connect(&server), connect(&server), connect(&server)];
+    let until = |is_so: &dyn Fn() -> bool| {
+        let start = Instant::now();
+        while !is_so() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(2));
+        }
+    };
+    for (count, stream) in streams.iter_mut().enumerate() {
+        stream.write_all(head.as_bytes()).unwrap();
+        until(&|| locked(&service.kept).len() == count + 1);
+    }
+    let has_threads = || {
+        let connections = locked(&server.shared.connections);
+        let mut threads = connections.values().filter_map(|one| one.thread.as_ref());
+        threads.any(|thread| !thread.is_finished())
+    };
+    until(&|| !has_threads());
+    assert_eq!(server.connections(), 3);
+    let [first, second, third] = &mut streams;
+    let mut line = locked(&service.kept).remove(0);
+    assert!(!line.is_gone());
+    line.event(b"{}").unwrap();
+    line.end();
+    drop(line);
+    until(&|| server.connections() == 2);
+    let mut answer = String::new();
+    first.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("data: {}\n\n"));
+    second.shutdown(Shutdown::Both).unwrap();
+    until(&|| locked(&service.kept)[0].is_gone());
+    server.stop();
+    assert!(matches!(third.read(&mut [0]), Ok(0) | Err(_)));
+    assert!(locked(&service.kept)[1].is_gone());
 }

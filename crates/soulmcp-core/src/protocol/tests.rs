@@ -11,7 +11,7 @@ fn modern(method: &str, params: &Value) -> Value {
 }
 
 /// Reads a request with these headers and answers it, or the status and the code of the error.
-fn read(headers: &[(&str, &str)], body: &Value) -> Result<Option<Ask>, (u16, i32)> {
+fn read(headers: &[(&str, &str)], body: &Value) -> Result<Said, (u16, i32)> {
     let head = |name: &str| {
         let mut headers = headers.iter();
         headers
@@ -20,6 +20,14 @@ fn read(headers: &[(&str, &str)], body: &Value) -> Result<Option<Ask>, (u16, i32
     };
     let read = Ask::read(head, body.to_string().as_bytes());
     read.map_err(|wrong| (wrong.status, wrong.code))
+}
+
+/// The same for a message that is a request.
+fn request(headers: &[(&str, &str)], body: &Value) -> Ask {
+    match read(headers, body) {
+        Ok(Said::Ask(ask)) => ask,
+        other => panic!("{other:?}"),
+    }
 }
 
 const VERSION: (&str, &str) = ("mcp-protocol-version", modern::VERSION);
@@ -31,9 +39,7 @@ fn a_modern_request_has_to_say_the_same_in_head_and_body() {
         &json!({ "name": "me", "arguments": { "a": 1 } }),
     );
     let method = ("mcp-method", "tools/call");
-    let ask = read(&[VERSION, method, ("mcp-name", "me")], &call)
-        .unwrap()
-        .unwrap();
+    let ask = request(&[VERSION, method, ("mcp-name", "me")], &call);
     assert_eq!(
         (ask.era, ask.client.as_deref()),
         (Era::Modern, Some("test 1"))
@@ -92,7 +98,7 @@ fn an_unknown_version_or_method_is_named() {
 fn older_agents_begin_with_initialize() {
     let params = json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": "old" } });
     let body = json!({ "jsonrpc": "2.0", "id": "a", "method": "initialize", "params": params });
-    let ask = read(&[], &body).unwrap().unwrap();
+    let ask = request(&[], &body);
     assert_eq!((ask.era, ask.client.as_deref()), (Era::Legacy, Some("old")));
     assert_eq!(ask.wish, Wish::Initialize("2025-06-18".to_owned()));
     assert_eq!(legacy::agreed("2025-06-18"), "2025-06-18");
@@ -100,7 +106,7 @@ fn older_agents_begin_with_initialize() {
     let odd = json!({ "jsonrpc": "2.0", "id": 1, "method": "odd" });
     assert_eq!(read(&[], &odd), Err((200, code::METHOD)));
     let notice = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-    assert_eq!(read(&[], &notice), Ok(None));
+    assert_eq!(read(&[], &notice), Ok(Said::Notice));
 }
 
 #[test]
@@ -137,4 +143,59 @@ fn what_is_no_request_is_refused() {
             "jsonrpc": "2.0", "error": { "code": code::PARSE, "message": "The body is no JSON." },
         })
     );
+}
+
+#[test]
+fn a_program_says_whether_it_shows_questions_and_only_a_chosen_yes_is_one() {
+    for (shown, said) in [
+        (true, json!({ "elicitation": {} })),
+        (true, json!({ "elicitation": { "form": {}, "url": {} } })),
+        (false, json!({ "elicitation": { "url": {} } })),
+        (false, json!({ "elicitation": true })),
+        (false, json!({})),
+    ] {
+        let params = json!({ "protocolVersion": "2025-06-18", "capabilities": said });
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params });
+        assert_eq!(request(&[], &body).shows_questions, shown, "{said}");
+        let mut list = modern("tools/list", &json!({}));
+        list["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"] = said;
+        let headers = [VERSION, ("mcp-method", "tools/list")];
+        assert_eq!(request(&headers, &list).shows_questions, shown);
+    }
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    let name = form::session("0f");
+    assert!(request(&[("mcp-session-id", &name)], &ping).shows_questions);
+    assert!(!request(&[("mcp-session-id", "other")], &ping).shows_questions);
+
+    for (reply, result) in [
+        (
+            form::Reply::Yes,
+            json!({ "action": "accept", "content": { "agree": "yes" } }),
+        ),
+        (
+            form::Reply::No,
+            json!({ "action": "accept", "content": { "agree": "no" } }),
+        ),
+        (form::Reply::No, json!({ "action": "decline" })),
+        // One that agrees to everything without looking has chosen nothing.
+        (
+            form::Reply::Nothing,
+            json!({ "action": "accept", "content": {} }),
+        ),
+        (form::Reply::Nothing, json!({ "action": "accept" })),
+        (
+            form::Reply::Nothing,
+            json!({ "action": "accept", "content": { "agree": true } }),
+        ),
+        (
+            form::Reply::Nothing,
+            json!({ "action": "cancel", "content": { "agree": "yes" } }),
+        ),
+        (form::Reply::Nothing, json!("yes")),
+    ] {
+        assert_eq!(form::reply(Some(&result)), reply, "{result}");
+        let answer = json!({ "jsonrpc": "2.0", "id": "1.a", "result": result });
+        let (token, reply) = ("1.a".to_owned(), Some(reply));
+        assert_eq!(read(&[], &answer), Ok(Said::Reply(Given { token, reply })));
+    }
 }

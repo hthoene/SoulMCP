@@ -185,6 +185,9 @@ pub struct Key {
     pub lifted: BTreeSet<Lock>,
     /// What it was told to ask a person for; [`asks`](Self::asks) is what counts.
     pub confirm: Confirm,
+    /// Whether whoever sits at the program of the agent is asked, too, beside the game and the
+    /// console. Only the console switches it on.
+    pub asks_program: bool,
     /// How the agent sees its functions.
     pub listing: Listing,
     /// Limits it was given; [`limits`](Self::limits) are those that count.
@@ -209,6 +212,12 @@ impl Key {
             return Confirm::Never;
         }
         self.confirm
+    }
+
+    /// Whether the console has given it something that no player can: a lifted lock, or a yes in the
+    /// program of the agent.
+    pub fn has_more(&self) -> bool {
+        self.asks_program || !self.lifted.is_empty()
     }
 
     /// Its limits.

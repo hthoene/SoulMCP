@@ -151,7 +151,7 @@ impl Gate {
         if is_new {
             self.journal.numbered(job.number);
         }
-        if is_new && let Err(error) = runner.beside(&job) {
+        if is_new && let Err(error) = runner.beside(&job, None) {
             self.jobs.forget(job.number);
             return Err(format!("Nothing has happened: it cannot begin. {error}"));
         }
@@ -223,6 +223,7 @@ impl Gate {
         };
         // Nothing if its function wants a person to agree first: then it waits.
         self.jobs.end(job.number, told, Instant::now());
+        self.settle(core);
     }
 
     /// Goes on after a restart, once, before the first agent comes: tells the keys what was cut off,
@@ -289,6 +290,7 @@ impl Gate {
 pub(super) fn waits(function: &Function, job: &Job) -> Told {
     Told {
         is_error: doors::promises_output(&function.tool),
+        asks: matches!(job.state, State::Waits(_)).then_some(job.number),
         ..Told::fields(Far::of(job).fields())
     }
 }

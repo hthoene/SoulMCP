@@ -379,3 +379,31 @@ fn only_the_console_lifts_locks_and_all_can_be_put_back() {
         assert_eq!(lifted(&strong).len(), left);
     }
 }
+
+#[test]
+fn only_the_console_lets_the_program_be_asked() {
+    let core = open("core-program");
+    let ann = By::Player {
+        id: "ann",
+        may: &|_| true,
+    };
+    let mine = core.create("a", "look", hash("x"), 0, ann).unwrap();
+    for by in [ann, By::Remote] {
+        let refused = core.change(&mine, Change::AskProgram(true), by);
+        assert_eq!(refused.unwrap_err().key, "key.only-console-asks-program");
+    }
+    assert!(!core.key(&mine).unwrap().asks_program);
+    core.change(&mine, Change::AskProgram(true), By::Console)
+        .unwrap();
+    assert_eq!(core.reload(), []);
+    assert!(core.key(&mine).unwrap().asks_program);
+    // Whoever got its secret, or more for it, could agree to that themself.
+    for by in [ann, By::Remote] {
+        for change in [Change::Secret(hash("y"), None), right("shop.*")] {
+            let refused = core.change(&mine, change, by).unwrap_err();
+            assert_eq!(refused.key, "key.of-console");
+        }
+    }
+    core.change(&mine, Change::AskProgram(false), ann).unwrap();
+    core.change(&mine, right("shop.*"), ann).unwrap();
+}
