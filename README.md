@@ -33,6 +33,8 @@
 > [!WARNING]
 > **SoulMCP is being built, and there is no release yet.** What is on `main` works, but has been tried only on test servers, and an agent can change and delete worlds with it. Do not use it on a server that matters to you.
 
+> **Built with AI.** SoulMCP is developed with AI. A person decides what is built and what is released, and every change has to pass the automatic checks first.
+
 ## What it does
 
 You ask your agent why the server is slow, or have it delete a world nobody needs. SoulMCP gives it the functions for that and makes sure that it does no more than you allow.
