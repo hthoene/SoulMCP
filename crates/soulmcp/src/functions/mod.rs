@@ -3,6 +3,7 @@
 //!
 //! A new function is a file with an [`Own`], and its name in the group.
 
+mod backups;
 #[cfg(test)]
 mod finding;
 #[cfg(feature = "invented")]
@@ -95,6 +96,7 @@ impl Entry {
 
 const ALL: &[&[Entry]] = &[
     me::GROUP,
+    backups::GROUP,
     jobs::GROUP,
     log::GROUP,
     players::GROUP,

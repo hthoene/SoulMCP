@@ -15,6 +15,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `worlds.load` loads and unloads worlds. `worlds.delete` deletes one after a person has agreed, and keeps it for `undo.run`.
 - `worlds.set` changes time, weather, border, spawn, difficulty and game rules of a world, and `undo.run` puts the old values back.
 - Functions that look at the server: `server.status`, `server.crowded`, `players.list`, `worlds.list`, `worlds.get`, and `world.map`, a picture of the world from above. They take at most 2 ms of a tick on average, and answer while an empty server pauses, too.
+- `backups.create` makes a backup of the worlds, as a job if it takes long, and says what is not in it: plugins and settings.
 - `log.read` reads the log of the server from its end, by level, time, plugin or text. Passwords, addresses and private messages are hidden, repeated lines are counted.
 - `server.restart` restarts the server after a countdown, once a person has agreed, or calls that off; afterwards `server.status` says that it worked. `server.set` changes message of the day, player limit, view distance, spawn protection and the pause of an empty server until the next restart, and can be taken back.
 - `server.status` says which memory it means, and takes the figures from one place.

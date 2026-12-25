@@ -45,8 +45,8 @@ impl Own for List {
     type Output = Answer;
 
     fn tool() -> Tool {
-        let text = "Your jobs: what still runs and how far it is, what waits for a person, and what \
-            has ended within the last hour. jobs.wait has the results.";
+        let text = "Your jobs: what still runs, such as a backup, and how far it is, what waits for \
+            a person, and what has ended within the last hour. jobs.wait has the results.";
         Tool::read("jobs.list", text).title("Own jobs")
     }
 

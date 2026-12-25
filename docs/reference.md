@@ -198,8 +198,9 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 
 | Function | Class | What it does | none | look | moderate | build | operate | full |
 |---|---|---|---|---|---|---|---|---|
-| `jobs.cancel` | change | Cancels a job of yours: stops work that still runs, such as a backup, after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
-| `jobs.list` | read | Your jobs: what still runs and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
+| `backups.create` | change | Makes a backup, a safety copy of all loaded worlds, now, while the server goes on: buildings, chests and inventories. Plugins, their data and settings are not in it. |  |  |  |  | yes | yes |
+| `jobs.cancel` | change | Cancels a job of yours: stops work that still runs after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
+| `jobs.list` | read | Your jobs: what still runs, such as a backup, and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
 | `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it, or how far it is. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
 | `log.read` | read | What the server and its plugins have written into the log today, the newest first: errors, warnings, who came and went, commands. For what is wrong ask for the level warning. The same line many times is told once with its number. Passwords are hidden, and addresses of players too unless your key may see them. |  | yes | yes | yes | yes | yes |
 | `me` | read | What your key may do here, and what a person has to agree to first. | yes | yes | yes | yes | yes | yes |

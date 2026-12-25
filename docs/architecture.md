@@ -410,7 +410,8 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered a
 | **G12** | since when the server runs | `server.status` | low | on `dev`: `server::uptime()`, comes with the next release |
 | **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low | no: `describe` of the agreement (section 8) is enough and stays |
 | **G13** | subscribing to an event of another plugin after `load` in the SDK; the server itself allows it | hearing from plugins that are only found later | low, orders do without | reported |
-| **G14** | the current `pause-when-empty-seconds` | undo of `server.set`, and saying how it was | low | reported |
+| **G14** | the current `pause-when-empty-seconds` | undo of `server.set`, and saying how it was | low | not asked yet |
+| **G15** | how far a backup is and why it has failed, and an answer when none begins | `backups.create` as a job | low | not asked yet |
 
 Events to agents (MC12) need nothing new: an answer written bit by bit works on today's port, with a line at least every 30 seconds.
 

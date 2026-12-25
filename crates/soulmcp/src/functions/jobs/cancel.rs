@@ -26,9 +26,8 @@ impl Own for Cancel {
     type Output = Answer;
 
     fn tool() -> Tool {
-        let text = "Cancels a job of yours: stops work that still runs, such as a backup, after the \
-            step it is in, or takes back a call that waits for a person. What has happened by then \
-            stays.";
+        let text = "Cancels a job of yours: stops work that still runs after the step it is in, or takes \
+            back a call that waits for a person. What has happened by then stays.";
         Tool::change("jobs.cancel", text).title("Cancel a job")
     }
 

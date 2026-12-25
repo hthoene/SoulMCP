@@ -44,6 +44,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
         "operate",
         Some("moderate"),
         &[
+            "backups.create",
             "server.restart",
             "server.set",
             "worlds.delete",

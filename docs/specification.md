@@ -559,7 +559,7 @@ Each of these comes from the plugin itself, through the interface of section 16.
 | `plugins.list` | all plugins with version, kind, state, error | r | running ones yes; those that are off or failed (a) | S3 |
 | `plugins.switch` | on, off, reload | d | (a) | S3 |
 | `plugins.install` | from an uploaded file or an address on the list of allowed sites; checks the package, says which rights it wants; native ones run after a restart, jars after loading. Soulshale's pins keep refusing unknown files | d | file yes, loading (a) | S6 |
-| `backups.create` | | c | yes | S2 |
+| `backups.create` | a backup of all loaded worlds at once, as a job; it says what is in it and what is not, how long it stays, and whether it has failed. Nobody can stop one, and Soulshale tells neither the share that is done nor why one fails (G15) | c | yes | S2 |
 | `backups.list`, `backups.restore` | restoring replaces whole worlds at the next start, as Soulshale does it, and keeps the old state as `before-restore` [R]; an area comes back through SoulEdit's `/restore` | r, d | (a) | S5 |
 | `schedule.*` | lists, adds, removes regular tasks | r, d | (a) | S5 |
 

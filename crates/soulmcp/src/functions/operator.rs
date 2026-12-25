@@ -1,15 +1,39 @@
-//! What the server tells of its restarts, whoever has asked for them. The call that plans one
-//! answers nothing, so this is how it is known what became of it.
+//! What the server tells of its backups and restarts, whoever has asked for them. The calls that
+//! begin one answer nothing, so this is how it is known what became of them.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use soulkit_server::sdk::event::{ServerRestartCancel, ServerRestartSchedule};
+use soulkit_server::sdk::event::{
+    ServerBackupFinish, ServerBackupStart, ServerRestartCancel, ServerRestartSchedule,
+};
 use soulkit_server::sdk::{Load, Mode, Priority, Result, scheduler};
 use soulmcp_core::gate::now;
 
 use super::server::restart;
+
+/// A backup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Backup {
+    /// How many there were before, since the plugin was loaded.
+    pub number: u64,
+    /// When it began.
+    pub begun: Instant,
+    /// How far it is.
+    pub state: State,
+}
+
+/// How far a backup is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// The worlds are saved and copied.
+    Runs,
+    /// It is in this file.
+    Done(String),
+    /// There is none.
+    Failed,
+}
 
 /// A restart that is to come.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,11 +46,15 @@ pub struct Plan {
 
 #[derive(Debug)]
 struct Known {
+    backups: u64,
+    backup: Option<Backup>,
     plans: u64,
     plan: Option<Plan>,
 }
 
 static KNOWN: Mutex<Known> = Mutex::new(Known {
+    backups: 0,
+    backup: None,
     plans: 0,
     plan: None,
 });
@@ -42,6 +70,30 @@ fn known() -> MutexGuard<'static, Known> {
 /// Hears of them from now on. In `load`.
 pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()> {
     // Another plugin may still say no before the last one hears of it.
+    let start = load.on::<ServerBackupStart>().priority(Priority::MONITOR);
+    start.ignore_cancelled().handle(|_, _, _| {
+        let mut known = known();
+        known.backup = Some(Backup {
+            number: known.backups,
+            begun: Instant::now(),
+            state: State::Runs,
+        });
+        known.backups += 1;
+        BELL.notify_all();
+        Ok(())
+    })?;
+    load.on::<ServerBackupFinish>().handle(|_, _, event| {
+        let state = if event.ok() {
+            State::Done(event.path().to_owned())
+        } else {
+            State::Failed
+        };
+        if let Some(backup) = &mut known().backup {
+            backup.state = state;
+        }
+        BELL.notify_all();
+        Ok(())
+    })?;
     let schedule = load
         .on::<ServerRestartSchedule>()
         .priority(Priority::MONITOR);
@@ -68,6 +120,16 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
         Ok(())
     })?;
     Ok(())
+}
+
+/// The last backup.
+pub fn backup() -> Option<Backup> {
+    known().backup.clone()
+}
+
+/// How many backups have begun.
+pub fn backups() -> u64 {
+    known().backups
 }
 
 /// The restart that is to come.

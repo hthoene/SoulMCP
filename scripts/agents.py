@@ -102,6 +102,11 @@ class Place(Server):
         text = (self.folder / "plugins/soulmcp/new-key.txt").read_text()
         return Agent(self.port, re.search(r"Bearer (\S+)", text)[1], version)
 
+    def go_on(self):
+        """Starts again. The port opens a moment after the server is there."""
+        self.run()
+        self.check("the port opens", until(20, self.is_open), "it stays closed")
+
     def is_open(self):
         with socket.socket() as line:
             return line.connect_ex(("127.0.0.1", self.port)) == 0
@@ -170,6 +175,8 @@ def paused(name):
     for function in ("worlds_get", "server_crowded", "world_map"):
         well, told = agent.call(function)
         server.check(f"{function} while it is paused", well, told)
+    well, told = agent.call("backups_create")
+    server.check("a backup while it is paused", well and "backup" in told, told)
     start = len(server.lines)
     well, told = agent.call("server_restart", seconds=10)
     server.check("a restart is planned while it is paused", well, told)
@@ -253,7 +260,7 @@ class Worlds:
         self.server.stop()
         settings = self.server.folder / "soulshale.toml"
         settings.write_text(settings.read_text().replace("[extra-worlds.old]", "[unused]"))
-        self.server.run()
+        self.server.go_on()
         self.place = self.server.folder / "world/dimensions/minecraft/old"
 
     MARK = "setblock 5 100 5 diamond_block"
@@ -288,11 +295,11 @@ def deletes(name):
     call("loads again", "worlds_load", lambda told: told["loaded"], world="old")
     call("says what would happen", "worlds_delete", lambda told: told["size-mb"] >= 1 and "undo" not in told,
          world="old", preview=True)  # fmt: skip
-    call("asks", "worlds_delete", lambda told: "nobody is in it" in told["what"], world="old")
+    asked = call("asks", "worlds_delete", lambda told: "nobody is in it" in told["what"], world="old")
     server.check("nothing has happened", worlds.place.is_dir() and not worlds.kept(), "it is gone")
-    server.expect("the yes", "soulmcp yes 1", "")
+    server.expect("the yes", f"soulmcp yes {asked['job']}", "")
     server.check("it is deleted", until(20, lambda: worlds.kept() and not worlds.place.exists()), worlds.kept())
-    call("its end", "jobs_wait", lambda told: told["result"]["undo"] == 1, job=1)
+    call("its end", "jobs_wait", lambda told: told["result"]["undo"] == 1, job=asked["job"])
     call("it is gone", "worlds_list", lambda told: len(told["worlds"]) == 3 and told["not-loaded"] == [])
     well, told = agent.call("worlds_load", world="old")
     server.check("cannot be loaded", not well, told)
@@ -401,6 +408,9 @@ def operates(name):
     well, told = agent.call("server_set", **{"view-distance": 99})
     check("too far", not well and "32" in told, told)
 
+    told = tells("a backup", "backups_create", lambda told: "world" in told["worlds"] and "Plugins" in told["not-in-it"])
+    check("its file", (server.folder / "backups" / told.get("backup", "?")).is_file(), told)
+
     def agrees(what, is_right, **given):
         well, told = agent.call("server_restart", **given)
         check(f"{what}: a person is asked", well and is_right(told["what"]), told)
@@ -460,7 +470,7 @@ def killed(name):
             places = [worlds.place.is_dir(), len(worlds.kept())]
             seen.add((function, *places))
             server.check(f"{function}, killed at {part}: in one place", places in ([True, 0], [False, 1]), places)
-            server.run()
+            server.go_on()
             undos = agent.call("undo_list")[1]["undos"]
             if not worlds.place.is_dir():
                 call("takes it back", "undo_run", number=undos[0]["number"])

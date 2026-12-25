@@ -67,7 +67,6 @@ plugins.list | read | All plugins with version, kind and state, and why one has 
 plugins.switch | danger | Switches a plugin on or off, or loads it anew. | plugin!:s=Its name.; action!:on/off/reload=What to do. | {"plugin":"$plugin","action":"$action"}
 plugins.install | danger | Installs a plugin from an address the owner has allowed, after checking it. | address!:s=Where the package is. | NO This address is not on the list of allowed ones.
 plugins.api-list | read | What plugins offer to each other, for functions that have no description for you. | plugin:s=Only of this plugin. | {"interfaces":[]}
-backups.create | change | Makes a backup, a safety copy of all worlds, now, while the server goes on. | name:s=A name for it. | {"job":13,"state":"running","name":"2026-12-25-1300"}
 backups.list | read | The backups there are, with time and size. | | {"backups":[{"name":"2026-12-24-0400","size-mb":812},{"name":"2026-12-23-0400","size-mb":809}]}
 backups.restore | danger | Puts a backup in the place of the worlds, at the next start. The state before is kept. | name!:s=The backup.; world:s=Only this world. | {"restores":"$name","at":"the next start"}
 schedule.list | read | What the server does by itself at certain times. | | {"tasks":[]}
