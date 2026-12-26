@@ -15,10 +15,10 @@ soulmcp-core = { path = "crates/soulmcp-core" }
 soulmcp-http = { path = "crates/soulmcp-http" }
 soulmcp-look = { path = "crates/soulmcp-look" }
 # What all plugins share. It brings the SDK of Soulshale along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "ce81aa3119607b7eb36909f0ab9716a905e94820", default-features = false }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "ce81aa3119607b7eb36909f0ab9716a905e94820" }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "ce81aa3119607b7eb36909f0ab9716a905e94820" }
-soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "ce81aa3119607b7eb36909f0ab9716a905e94820" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955", default-features = false }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955" }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955" }
+soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # The file with the keys. SoulKit reads settings with it as well.
@@ -70,6 +70,11 @@ similar_names = "allow"
 [profile.dev]
 debug = "line-tables-only"
 
+# The tests spend part of their time in dependencies. Those are compiled once and come from the
+# compiler cache then. Overflow checks and debug assertions stay on.
+[profile.dev.package."*"]
+opt-level = 1
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
@@ -77,9 +82,11 @@ codegen-units = 1
 panic = "unwind"
 strip = "debuginfo"
 
-# The packages of scripts/check.sh, never for a release: a fat LTO takes several times as long.
+# The packages of scripts/check.sh, never for a release: nobody runs them, they show that the code of a
+# release compiles, links and packs. Optimizing it takes three times as long and shows nothing more.
 [profile.checks]
 inherits = "release"
+opt-level = 0
 lto = "thin"
 
 # The package waits for these one after the other.
