@@ -11,7 +11,10 @@ import time
 from project import ROOT
 from server import CACHE
 
-REV = "23c85d1bf3b60abdb9506567e78c9f14a204d7b7"
+REV = "bad07ada242113c5d5e42d3a2e1369dbcd478224"
+
+# Trials side by side ask for the program at the same time.
+BUILDS = threading.Lock()
 
 
 def source():
@@ -31,11 +34,12 @@ def source():
 
 def build():
     """The program of a player, built once."""
-    folder = source()
-    target = folder / "tester"
-    manifest = folder / "scripts/tester/Cargo.toml"
-    command = f"cargo build --quiet --locked --bin player --manifest-path {manifest} --target-dir {target}"
-    subprocess.run(["bash", "-c", f". {ROOT}/scripts/env.sh && {command}"], check=True)
+    with BUILDS:
+        folder = source()
+        target = folder / "tester"
+        manifest = folder / "scripts/tester/Cargo.toml"
+        command = f"cargo build --quiet --locked --bin player --manifest-path {manifest} --target-dir {target}"
+        subprocess.run(["bash", "-c", f". {ROOT}/scripts/env.sh && {command}"], check=True)
     return target / "debug/player"
 
 

@@ -4,6 +4,9 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- **Needs a Soulshale newer than 0.1.0-beta.39.** On beta.39 this version does not start.
+- `chat.read` and `log.read` understand lengths of time with several units, such as `1d12h`, and weeks and years, `2w` and `1y`.
+- The new setting `messages.default-language` says what players read whose own language has no texts.
 - **Fixed: `pages.change` could overwrite what an admin had written into a settings file and not loaded yet.** The value from which the agent begins is now compared with the one in the file, and the refusal names it.
 - `events.wait`: an agent waits until something happens and is told at once: a player joins, dies, writes or types a command, ticks get slow, a restart is planned, a backup or a job of its own ends. It hears only what its key could look up, and nothing more as soon as a right is gone. What nobody waits for costs nothing. `events.slow-ms` says from when on ticks are slow.
 - Resources: in Claude Code `@soulmcp:soulmcp://server/status`, `players`, `worlds`, `log/latest`, `log/warnings` and `map`.
