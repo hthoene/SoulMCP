@@ -125,10 +125,10 @@ def waiting(server):
 
 
 def builds_now(server, key):
-    """Whether SoulEdit works on a build of this key."""
-    start = server.say("souledit status")
-    time.sleep(0.3)
-    return any(f"soulmcp/{key}" in line for line in server.lines[start:])
+    """Whether a build of this key runs as a job."""
+    log = "".join(file.read_text() for file in (server.folder / "plugins/soulmcp/log").glob("*.jsonl"))
+    lines = [line for line in log.splitlines() if '"souledit.build"' in line and '"what":"begins"' in line]
+    return any(f'"key":"{key}"' in line and '"preview":true' not in line for line in lines)
 
 
 def ask(folder, name, what, *rest):

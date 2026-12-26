@@ -24,10 +24,6 @@ def places(name):
     op, eye = server.agent("op", "full"), server.agent("eye", "look")
     for one in LOOKS:
         server.expect(one, f"soulmcp key allow eye {one}", "eye")
-    seen = eye.functions()
-    check("who looks has what looks", {one.replace(".", "_") for one in LOOKS} <= set(seen), seen)
-    check("and no changes", not {"soulplots_change", "soulplots_clear"} & set(seen), seen)
-
     def finish(what, well, told):
         """The end of a call, with the yes of a person if it asks."""
         if well and isinstance(told, dict) and told.get("state") == "waiting for a person":
@@ -56,6 +52,10 @@ def places(name):
     call("a plot", "soulplots_plot", lambda told: told["plot"]["parts"] == ["1;1", "2;1"], eye, at=[10, 0, 10], **world)
     call("a road", "soulplots_plot", lambda told: told["here"] == "road", eye, at=[0, 0, 10], **world)
     call("flags of plots", "soulplots_flags", lambda told: any(one["name"] == "pvp" for one in told["flags"]), eye, search="pvp")
+
+    # Each of these has just answered; what changes something does not exist for that key.
+    refused("who looks changes nothing", "soulplots_change", "(?i)no function|does not exist|unknown|not found", eye, area="world", plot="1;1", alias="x")
+    refused("and clears nothing", "soulplots_clear", "(?i)no function|does not exist|unknown|not found", eye, area="world", plot="1;1")
 
     area, inn = {"area": "world"}, {"area": "world", "plot": "3;3"}
     call("a claim", "soulplots_claim", lambda told: told["plot"] == "3;3", player=NOBODY, free=True, **inn)

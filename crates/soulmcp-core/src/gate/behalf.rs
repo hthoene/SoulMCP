@@ -68,8 +68,8 @@ impl Gate {
             let name = crate::hide::line(&name, 40);
             format!(
                 "Nothing has happened: no player {name} in the game lets you build on their behalf. \
-                 They allow it themself with /soulmcp trust and the name of your key, and it ends \
-                 when they leave. Only they can."
+                 They allow it themself with /soulmcp trust and the name of your key, and they can \
+                 end it, as leaving does. Only they can. Do not do it without `for` instead: ask them."
             )
         })
     }
