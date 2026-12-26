@@ -1013,7 +1013,7 @@ def operates(name):
     planned = status_of(agent, "restarts")
     server.say("soulshale restart cancel")
     server.say("soulshale restart 900")
-    check("somebody plans another one", until(5, lambda: not near(status_of(agent, "restarts"), planned, 60)), planned)
+    check("somebody plans another one", until(5, lambda: (now := status_of(agent, "restarts")) and not near(now, planned, 60)), planned)
     planned = status_of(agent, "restarts")
     expect("a yes for the first one", f"soulmcp yes {job}", "")
     told = agent.call("jobs_wait", job=job)[1]
@@ -1337,6 +1337,7 @@ def chat(name):
     says(ann, "say between", ben)
     expect("somebody may", "soulmcp key allow ear chat.read", "")
     says(ann, "say afterwards", ben)
+    until(5, lambda: lines(agent)[0])
     check("only what came after", lines(agent)[0] == [("Ann", None, "afterwards")], lines(agent)[0])
     server.stop()
     check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")

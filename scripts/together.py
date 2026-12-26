@@ -140,7 +140,7 @@ class Family:
         self.server.stop()
         said = (self.server.folder / "console.log").read_text().splitlines()
         # The server says so after a kill, and before it has saved all for the first time.
-        known = r"The previous run|level.dat_old are missing|a new generator soulplots takes effect after|OFFLINE/INSECURE|offline mode|taken already: /; \(souledit"
+        known = r"The previous run|level.dat_old are missing|a new (?:generator soulplots|chunk populator) takes effect after|OFFLINE/INSECURE|offline mode|taken already: /; \(souledit"
         bad = [l for l in said if re.search("panicked|leaked|ERROR|WARN", l) and not re.search(known, l)]
         self.check("a clean log", not bad, "\n".join(bad[:20]))
         return self.server
