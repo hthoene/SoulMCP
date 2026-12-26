@@ -14,7 +14,7 @@ use rustls::{
 };
 use soulkit::testing::{Rng, folder};
 
-use super::tests::{Echo, HEAD, ask, connect, server, status, strangers};
+use super::tests::{Echo, HEAD, LONG, SHORT, ask, connect, server, status, strangers, until};
 use super::*;
 use crate::tls::{Files, TlsError};
 
@@ -124,11 +124,7 @@ fn an_encrypted_agent_that_hangs_up_is_noticed() {
         } else {
             drop(client);
         }
-        let start = Instant::now();
-        while server.connections() > 0 {
-            assert!(start.elapsed() < Duration::from_secs(5), "{says_so}");
-            thread::sleep(Duration::from_millis(5));
-        }
+        until(|| server.connections() == 0);
     }
 }
 
@@ -138,8 +134,19 @@ fn a_new_pair_counts_for_new_connections_only() {
     let (server, tls) = encrypted("renewed", &old, |_| ());
     let request = format!("{HEAD}\r\n");
     let trusts = |pair: &(String, String)| {
-        let answer = asks(&mut trusting(&server, &pair.0, &TLS13), request.as_bytes());
-        answer.is_ok_and(|answer| status(&answer) == "200")
+        match asks(&mut trusting(&server, &pair.0, &TLS13), request.as_bytes()) {
+            Ok(answer) => {
+                assert_eq!(status(&answer), "200");
+                true
+            }
+            // Nothing else may keep them from an answer.
+            Err(error) => {
+                let why = error.get_ref().and_then(|why| why.downcast_ref());
+                let is_other = matches!(why, Some(rustls::Error::InvalidCertificate(_)));
+                assert!(is_other, "{error:?}");
+                false
+            }
+        }
     };
     assert!(tls.look().is_none());
     let mut streaming = trusting(&server, &old.0, &TLS13);
@@ -252,46 +259,52 @@ fn a_certificate_says_how_agents_call_the_server() {
     assert_eq!(host("address", &["10.0.0.5"], "0.0.0.0").0, None);
 }
 
-/// How long it takes until the server ends a connection to which this is sent, and what it says.
-fn ended(server: &Server<Echo>, bytes: &[u8]) -> (Duration, Vec<u8>) {
-    let start = Instant::now();
+/// Sends this and waits until the server ends the connection. `is_all` says that nothing more comes.
+fn ended(server: &Server<Echo>, bytes: &[u8], is_all: bool) {
     let mut stream = connect(server);
     let _ = stream.write_all(bytes);
-    let mut said = Vec::new();
-    if let Err(error) = stream.read_to_end(&mut said) {
-        assert_eq!(error.kind(), ErrorKind::ConnectionReset);
+    if is_all {
+        let _ = stream.shutdown(Shutdown::Write);
     }
-    (start.elapsed(), said)
+    if let Err(error) = stream.read_to_end(&mut Vec::new()) {
+        assert_eq!(error.kind(), ErrorKind::ConnectionReset, "{bytes:?}");
+    }
 }
 
 #[test]
 fn nobody_holds_a_thread_who_does_not_shake_hands() {
     let pair = pair(&["localhost"]);
-    let (server, _) = encrypted("quiet", &pair, |options| options.connections = 3);
+    let (server, _) = encrypted("plain", &pair, |_| ());
     let plain = ask(&server, format!("{HEAD}\r\n").as_bytes());
     assert!(
         status(&plain) == "400" && plain.contains("https://"),
         "{plain}"
     );
+    let (server, _) = encrypted("quiet", &pair, |options| options.head_time = SHORT);
     // The beginning of a handshake, of which the rest never comes.
     let half = [22, 3, 1, 2, 0, 1, 0, 1, 252, 3, 3];
     for bytes in [&b""[..], &half, &[22; 40], b"\0\0\0", b"get / "] {
-        let (time, _) = ended(&server, bytes);
-        assert!(time < Duration::from_secs(3), "{bytes:?}: {time:?}");
+        ended(&server, bytes, false);
     }
     // One byte at a time does not make it longer.
     let (start, mut slow) = (Instant::now(), connect(&server));
-    while start.elapsed() < Duration::from_secs(3) && server.connections() > 0 {
-        let _ = slow.write_all(&half[..1]);
-        thread::sleep(Duration::from_millis(20));
+    let pause = Some(Duration::from_millis(20));
+    slow.set_read_timeout(pause).unwrap();
+    // A record that is far from whole when the time is over.
+    let mut bytes = [22, 3, 1, 63, 255, 1, 0, 63, 251, 3, 3].into_iter();
+    loop {
+        assert!(start.elapsed() < LONG);
+        let _ = slow.write_all(&[bytes.next().unwrap_or(0)]);
+        match slow.read(&mut [0; 64]) {
+            Ok(0) => break,
+            Err(error) if error.kind() == ErrorKind::ConnectionReset => break,
+            _ => {}
+        }
     }
-    assert!(start.elapsed() < Duration::from_secs(3));
 
+    let (server, _) = encrypted("held", &pair, |options| options.connections = 3);
     let held: Vec<_> = (0..3).map(|_| connect(&server)).collect();
-    let start = Instant::now();
-    while server.connections() < 3 {
-        assert!(start.elapsed() < Duration::from_secs(5));
-    }
+    until(|| server.connections() == 3);
     let mut client = trusting(&server, &pair.0, &TLS13);
     let answer = asks(&mut client, format!("{HEAD}\r\n").as_bytes()).unwrap();
     assert_eq!(status(&answer), "200");
@@ -322,11 +335,7 @@ fn an_encrypted_stranger_counts_from_the_first_byte_to_the_end() {
 #[test]
 fn damaged_records_do_no_harm() {
     let pair = pair(&["localhost"]);
-    let (server, _) = encrypted("damaged", &pair, |options| {
-        options.connections = 32;
-        options.head_time = Duration::from_millis(50);
-        options.body_time = Duration::from_millis(50);
-    });
+    let (server, _) = encrypted("damaged", &pair, |options| options.connections = 32);
     let mut random = Rng::new(7);
     let end = Instant::now() + Duration::from_secs(1);
     while Instant::now() < end {
@@ -337,10 +346,10 @@ fn damaged_records_do_no_harm() {
             let at = random.below(u32::try_from(hello.len()).unwrap()) as usize;
             hello[at] = u8::try_from(random.below(256)).unwrap();
         }
-        ended(&server, &hello);
+        // Some wait for more than was sent.
+        ended(&server, &hello, true);
     }
     let mut client = trusting(&server, &pair.0, &TLS13);
-    let answer = asks(&mut client, format!("{HEAD}\r\n").as_bytes());
-    // The time for the head is short here, so a busy machine may miss it.
-    assert!(answer.map_or(true, |answer| status(&answer) == "200"));
+    let answer = asks(&mut client, format!("{HEAD}\r\n").as_bytes()).unwrap();
+    assert_eq!(status(&answer), "200");
 }

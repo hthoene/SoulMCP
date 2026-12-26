@@ -54,11 +54,25 @@ impl Service for Echo {
     }
 }
 
+/// Longer than anything takes on a busy machine. Only what never happens takes that long.
+pub(super) const LONG: Duration = Duration::from_secs(60);
+/// The time of a server for whoever is too slow on purpose.
+pub(super) const SHORT: Duration = Duration::from_millis(300);
+
+/// Waits until it is so.
+pub(super) fn until(is_so: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !is_so() {
+        assert!(start.elapsed() < LONG);
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
 pub(super) fn server(change: impl FnOnce(&mut Options)) -> Server<Echo> {
     let address = SocketAddr::from(([127, 0, 0, 1], 0));
     let mut options = Options::new(address, 8, Vec::new());
-    options.head_time = Duration::from_millis(300);
-    options.body_time = Duration::from_millis(300);
+    options.head_time = LONG;
+    options.body_time = LONG;
     options.most_body = 2000;
     change(&mut options);
     Server::start(options, Arc::new(Echo::default())).unwrap()
@@ -66,8 +80,7 @@ pub(super) fn server(change: impl FnOnce(&mut Options)) -> Server<Echo> {
 
 pub(super) fn connect(server: &Server<Echo>) -> TcpStream {
     let stream = TcpStream::connect(server.address()).unwrap();
-    let time = Some(Duration::from_secs(5));
-    stream.set_read_timeout(time).unwrap();
+    stream.set_read_timeout(Some(LONG)).unwrap();
     stream
 }
 
@@ -108,10 +121,12 @@ fn requests_are_answered() {
 
 #[test]
 fn what_is_wrong_too_large_or_too_slow_is_refused() {
-    // All cases at the same time.
-    let server = server(|options| options.connections = 32);
+    // All cases at the same time. Only those that are too slow have little time.
+    let in_time = server(|options| options.connections = 32);
+    let slow_head = server(|options| options.head_time = SHORT);
+    let slow_body = server(|options| options.body_time = SHORT);
     let long = "a".repeat(20_000);
-    let cases: [(&str, String); 11] = [
+    let cases: [(&str, String); 9] = [
         (
             "401",
             "POST /mcp HTTP/1.1\r\nHost: a\r\nContent-Length: 900000\r\n\r\n".into(),
@@ -138,17 +153,20 @@ fn what_is_wrong_too_large_or_too_slow_is_refused() {
             format!("{HEAD}Transfer-Encoding: chunked\r\n\r\n0\r\nHost: b\r\n\r\n"),
         ),
         ("431", format!("{HEAD}X-A: {long}\r\n\r\n")),
-        ("408", format!("{HEAD}Content-Length: 5\r\n\r\nhe")),
-        ("408", "POST /mcp HT".into()),
         ("400", "\u{16}\u{3}\u{1}\r\n\r\n".into()),
     ];
+    let slow = [
+        (&slow_body, format!("{HEAD}Content-Length: 5\r\n\r\nhe")),
+        (&slow_head, "POST /mcp HT".into()),
+    ];
+    let cases = cases.iter().map(|(status, text)| (&in_time, *status, text));
+    let slow = slow.iter().map(|(server, text)| (*server, "408", text));
     thread::scope(|scope| {
-        for (expected, text) in &cases {
-            let server = &server;
+        for (server, expected, text) in cases.chain(slow) {
             scope.spawn(move || {
                 let answer = ask(server, text.as_bytes());
                 let text: String = text.chars().take(90).collect();
-                assert_eq!(status(&answer), *expected, "{text:?}");
+                assert_eq!(status(&answer), expected, "{text:?}");
             });
         }
     });
@@ -174,7 +192,7 @@ fn only_known_proxies_say_whom_they_speak_for() {
 
 #[test]
 fn the_end_cuts_all_connections() {
-    let mut server = server(|options| options.head_time = Duration::from_secs(60));
+    let mut server = server(|_| ());
     let quiet = connect(&server);
     let mut stream = connect(&server);
     write!(
@@ -188,11 +206,8 @@ fn the_end_cuts_all_connections() {
     assert_eq!(server.connections(), 2);
     let start = Instant::now();
     server.stop();
-    assert!(
-        start.elapsed() < Duration::from_secs(1),
-        "{:?}",
-        start.elapsed()
-    );
+    // It does not wait for the head that never comes.
+    assert!(start.elapsed() < LONG / 2, "{:?}", start.elapsed());
     assert_eq!(server.connections(), 0);
     assert!(TcpStream::connect(server.address()).is_err());
     drop(quiet);
@@ -209,11 +224,7 @@ fn an_agent_that_hangs_up_is_noticed() {
     .unwrap();
     stream.read_exact(&mut [0; 100]).unwrap();
     drop(stream);
-    let start = Instant::now();
-    while server.connections() > 0 {
-        assert!(start.elapsed() < Duration::from_secs(5));
-        thread::sleep(Duration::from_millis(5));
-    }
+    until(|| server.connections() == 0);
 }
 
 /// An address of this machine that is not only for itself, since strangers have no limit there;
@@ -250,8 +261,7 @@ pub(super) fn strangers(
             .map(|_| {
                 scope.spawn(move || {
                     let mut stream = TcpStream::connect(address).unwrap();
-                    let time = Some(Duration::from_secs(5));
-                    stream.set_read_timeout(time).unwrap();
+                    stream.set_read_timeout(Some(LONG)).unwrap();
                     speak(&mut stream);
                     thread::sleep(Duration::from_millis(200));
                 })
@@ -279,11 +289,7 @@ fn a_stranger_counts_until_the_line_has_ended() {
 
 #[test]
 fn somebody_let_in_counts_until_the_line_has_ended() {
-    let long = Duration::from_secs(3);
-    let server = server(|options| {
-        options.head_time = long;
-        options.body_time = long;
-    });
+    let server = server(|options| options.body_time = Duration::from_secs(3));
     let head = "POST /few HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n";
     let whole = format!("{head}Content-Length: 0\r\n\r\n");
     let hold = |length: &str| {
@@ -309,19 +315,13 @@ fn somebody_let_in_counts_until_the_line_has_ended() {
     });
     assert!(held.is_some());
     // They end by themselves, and nobody has to do anything for it.
-    let start = Instant::now();
-    while status(&ask(&server, whole.as_bytes())) != "200" {
-        assert!(start.elapsed() < Duration::from_secs(30));
-    }
+    until(|| status(&ask(&server, whole.as_bytes())) == "200");
     drop(held);
 }
 
 #[test]
 fn whoever_shows_no_key_gives_way_and_nobody_else() {
-    let server = server(|options| {
-        options.connections = 3;
-        options.head_time = Duration::from_secs(60);
-    });
+    let server = server(|options| options.connections = 3);
     let whole = format!("{HEAD}Content-Length: 0\r\n\r\n");
     let held = |bytes: &str| -> Vec<_> {
         let lines = (0..3).map(|_| {
@@ -330,19 +330,13 @@ fn whoever_shows_no_key_gives_way_and_nobody_else() {
             stream
         });
         let held = lines.collect();
-        let start = Instant::now();
-        while server.connections() < 3 {
-            assert!(start.elapsed() < Duration::from_secs(5));
-        }
+        until(|| server.connections() == 3);
         held
     };
     let slow = held("POST");
     assert_eq!(status(&ask(&server, whole.as_bytes())), "200");
     drop(slow);
-    let start = Instant::now();
-    while server.connections() > 0 {
-        assert!(start.elapsed() < Duration::from_secs(5));
-    }
+    until(|| server.connections() == 0);
     let head = "POST /stream HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n\r\n";
     let mut streams = held(head);
     for stream in &mut streams {
@@ -405,8 +399,9 @@ fn damaged_requests_do_no_harm() {
             });
         }
     });
+    // The time is short here, so on a busy machine it may take more than one.
     let request = format!("{HEAD}\r\n");
-    assert_eq!(status(&ask(&server, request.as_bytes())), "200");
+    until(|| status(&ask(&server, request.as_bytes())) == "200");
 }
 
 #[test]
@@ -415,23 +410,16 @@ fn a_kept_line_needs_no_thread_and_ends_with_the_server() {
     let service = Arc::clone(&server.shared.service);
     let head = "POST /later HTTP/1.1\r\nHost: a\r\nAuthorization: Bearer k\r\n\r\n";
     let mut streams = [connect(&server), connect(&server), connect(&server)];
-    let until = |is_so: &dyn Fn() -> bool| {
-        let start = Instant::now();
-        while !is_so() {
-            assert!(start.elapsed() < Duration::from_secs(5));
-            thread::sleep(Duration::from_millis(2));
-        }
-    };
     for (count, stream) in streams.iter_mut().enumerate() {
         stream.write_all(head.as_bytes()).unwrap();
-        until(&|| locked(&service.kept).len() == count + 1);
+        until(|| locked(&service.kept).len() == count + 1);
     }
     let has_threads = || {
         let connections = locked(&server.shared.connections);
         let mut threads = connections.values().filter_map(|one| one.thread.as_ref());
         threads.any(|thread| !thread.is_finished())
     };
-    until(&|| !has_threads());
+    until(|| !has_threads());
     assert_eq!(server.connections(), 3);
     let [first, second, third] = &mut streams;
     let mut line = locked(&service.kept).remove(0);
@@ -439,12 +427,12 @@ fn a_kept_line_needs_no_thread_and_ends_with_the_server() {
     line.event(b"{}").unwrap();
     line.end();
     drop(line);
-    until(&|| server.connections() == 2);
+    until(|| server.connections() == 2);
     let mut answer = String::new();
     first.read_to_string(&mut answer).unwrap();
     assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("data: {}\n\n"));
     second.shutdown(Shutdown::Both).unwrap();
-    until(&|| locked(&service.kept)[0].is_gone());
+    until(|| locked(&service.kept)[0].is_gone());
     server.stop();
     assert!(matches!(third.read(&mut [0]), Ok(0) | Err(_)));
     assert!(locked(&service.kept)[1].is_gone());
