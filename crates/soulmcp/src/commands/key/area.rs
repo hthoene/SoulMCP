@@ -51,6 +51,13 @@ arguments! {
     }
 }
 
+/// Where it is, for people.
+pub fn place(area: &Area) -> Message {
+    let corner = |[x, y, z]: [i32; 3]| Message::text(format!("{x} {y} {z}"));
+    let place = Message::new("key.place").arg(corner(area.from));
+    place.arg(corner(area.to)).arg(area.world.as_str())
+}
+
 pub const COMMAND: Command = Command::new(&["key area"], "soulmcp.key.area", |given, call| {
     let input = Input::read(given)?;
     let Some(world) = input.world else {
@@ -64,7 +71,7 @@ pub const COMMAND: Command = Command::new(&["key area"], "soulmcp.key.area", |gi
     };
     let area = Area::new(&world, [from.x, from.y, from.z], [to.x, to.y, to.z]);
     let area = area.ok_or_else(|| Message::new("key.area-too-far"))?;
-    let place = area.to_string();
+    let place = place(&area);
     Ok(change(call, input.key, Change::Area(Some(area)), move |name| {
         Message::new("key.has-area").arg(name).arg(place)
     }))
