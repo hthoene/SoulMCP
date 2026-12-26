@@ -230,6 +230,65 @@ fn people_answer_the_questions_of_agents() {
     state.close();
 }
 
+/// What a key without private data reads of the lines the console has shown, written as the server
+/// writes them.
+fn read_by_others(shown: &[String], text: Option<&str>, sees_private: bool) -> Vec<String> {
+    use soulmcp_core::hide::Hide;
+    use soulmcp_core::server_log::{Level, Wanted, read};
+
+    let lines = shown.iter().flat_map(|answer| {
+        let lines = answer.lines().enumerate();
+        lines.map(|(at, line)| {
+            let indent = if at == 0 { "" } else { "  " };
+            format!("[11:00:00] [Server thread/INFO]: [soulmcp] {indent}{line}\n")
+        })
+    });
+    let log: String = lines.collect();
+    let wanted = Wanted {
+        level: Level::Trace,
+        since: None,
+        until: None,
+        plugin: None,
+        text,
+        limit: 200,
+        bytes: 100_000,
+        before: None,
+        sees_chat: true,
+        sees_comings: sees_private,
+    };
+    let (length, mut hide) = (log.len() as u64, Hide::new(sees_private));
+    let file = std::io::Cursor::new(log);
+    let found = read(file, length, 0, &wanted, &mut hide, &|_| false);
+    let entries = found.unwrap().unwrap().entries.into_iter();
+    entries.map(|entry| entry.text).collect()
+}
+
+#[test]
+fn whoever_reads_the_log_finds_no_arguments_in_it() {
+    let state = state("log-arguments");
+    let console = Somebody::console(Arc::clone(&state));
+    says(&console, "/soulmcp key create helper full");
+    asks(&state, "739215 coins");
+    let shown = [
+        "/soulmcp details 1",
+        "/soulmcp no 1 not 739215",
+        "/soulmcp log helper",
+        "/soulmcp key list",
+    ];
+    let mut shown = shown.map(|line| says(&console, line)).to_vec();
+    assert!(shown[0].contains("why: \"739215 coins\""), "{shown:?}");
+    // As `log.also-console` shows it.
+    let calls = state.gate.journal.last(None, 9).into_iter();
+    shown.extend(calls.map(|call| call.to_string()));
+    let read = read_by_others(&shown, None, false);
+    assert!(!read.iter().any(|line| line.contains("739")), "{read:?}");
+    let asked = "The agent helper waits for you: <hidden> (players.kick)";
+    assert!(read.iter().any(|line| line == asked), "{read:?}");
+    assert_eq!(read_by_others(&shown, Some("739215"), false), [""; 0]);
+    assert_ne!(read_by_others(&shown, Some("739215"), true), [""; 0]);
+    state.close();
+}
+
 #[test]
 fn people_see_what_can_be_taken_back() {
     use soulmcp_core::undo::{How, New, Whose};

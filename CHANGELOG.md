@@ -2,6 +2,13 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## 0.1.1
+
+One correction, and nothing else. Updating is recommended to everybody who has more than one key.
+
+- **Fixed: `log.read` showed what other agents had given to a function.** A question to a person stands on the console with all of it, and so in the log of the server, where every key from the level `look` on could read it, such as the new balance of a player. Without `soulmcp.see.private` a key now reads only who asked and for which function. The same holds for `/soulmcp details`, answers to commands and `log.also-console`. People see all of it as before.
+- **To update,** put the new file in place of the old one and start the server again. Keys and settings stay as they are, and lines 0.1.0 has already written are hidden, too.
+
 ## 0.1.0
 
 The first version, for Soulshale 0.1.0-beta.39 or newer: AI agents such as Claude Code and Codex look after a server, within the limits its owner sets. [Installation and first steps](README.md), [guide](docs/guide.md), [reference](docs/reference.md).
