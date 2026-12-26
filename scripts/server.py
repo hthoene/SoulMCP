@@ -26,6 +26,7 @@ import urllib.request
 
 from project import ID, ROOT, TARGET
 
+# No release has the plugin interface of this branch yet: until then SOULSHALE names a server that has it.
 RELEASE = "0.1.0-beta.39"
 GAME = "26.4.1"
 BUILDS = {
@@ -101,6 +102,8 @@ class Server:
     """A running server; its console output is kept in console.log and, since the last start, in
     `lines`, and what did not go as it should in `failed`."""
 
+    reader = None
+
     def start(self, name, files, console=False, wait=START_SECONDS):
         """In a folder with this name; `files` says what is copied into which folder below it."""
         self.folder = TARGET / "server" / name
@@ -138,6 +141,9 @@ class Server:
 
     def run(self, console=False, wait=START_SECONDS):
         """Starts the program, again after a stop, with everything as it was left."""
+        if self.reader:
+            # It still says of a killed server that it has ended, which must not count for this one.
+            self.reader.join()
         self.lines, self.has_ended = [], False
         self.news = threading.Condition()
         lock = self.claim()
@@ -157,7 +163,8 @@ class Server:
         if not console:
             if self not in STARTED:
                 STARTED.append(self)
-            threading.Thread(target=self.read, daemon=True).start()
+            self.reader = threading.Thread(target=self.read, daemon=True)
+            self.reader.start()
             self.wait_for(r"Done \(", wait)
 
     def read(self):
