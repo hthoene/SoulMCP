@@ -3,6 +3,7 @@
 mod crowded;
 mod figures;
 mod lag;
+mod memory;
 pub mod restart;
 mod set;
 mod status;

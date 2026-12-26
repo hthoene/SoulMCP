@@ -8,18 +8,20 @@ mod get;
 mod kick;
 mod list;
 mod message;
+mod spawn_point;
 mod teleport;
 mod unban;
 mod whitelist;
 mod who;
 
-use soulmcp_core::gate::Kept;
-use soulmcp_core::players::Ban;
+use soulmcp_core::gate::{Kept, now};
+use soulmcp_core::players::{Ban, Banned};
 use soulmcp_core::told::Stop;
 
 use super::Entry;
 
 pub use get::world_of;
+pub use spawn_point::put as put_spawn_point;
 pub use teleport::go;
 pub use who::{Known, here, ids, in_game, listed, names, online, question};
 
@@ -31,6 +33,7 @@ pub const GROUP: &[Entry] = &[
     Entry::of::<kick::Kick>(),
     Entry::of::<list::List>(),
     Entry::of::<message::Message>(),
+    Entry::of::<spawn_point::SpawnPoint>(),
     Entry::of::<teleport::Teleport>(),
     Entry::of::<unban::Unban>(),
     Entry::of::<whitelist::Whitelist>(),
@@ -58,28 +61,24 @@ fn part(
     }
 }
 
-/// Bans again whoever was let in, for the reason from before. Nobody is banned twice.
+/// Bans again whoever was let in, as before. Nobody is banned twice, and nobody whose ban would be
+/// over by now.
 pub fn ban_again(bans: &[Ban]) -> Result<(), Stop> {
-    use soulkit_server::sdk::Uuid;
-    use soulmcp_core::players::Banned;
-
-    let now = access::bans()?;
+    let there = access::bans()?;
     for ban in bans {
-        let is_there = now.iter().any(|one| match (&one.who, &ban.who) {
+        let is_there = there.iter().any(|one| match (&one.who, &ban.who) {
             (Banned::Player { id, .. }, Banned::Player { id: other, .. }) => id == other,
             (one, other) => one == other,
         });
-        if is_there {
+        if is_there || ban.until.is_some_and(|until| until <= now()) {
             continue;
         }
-        let reason = ban.reason.as_deref().unwrap_or_default();
-        match &ban.who {
-            Banned::Player { id, name } => {
-                let (id, name) = (Uuid::from_u128(*id), name.clone());
-                access::ban(&Known { id, name }, reason)?;
-            }
-            Banned::Address(address) => access::ban_address(address, reason)?,
-        }
+        let terms = access::Terms {
+            reason: ban.reason.as_deref().unwrap_or_default(),
+            by: &ban.by,
+            until: ban.until,
+        };
+        access::ban(&ban.who, terms)?;
     }
     Ok(())
 }

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use soulkit_server::sdk::abi::Str;
 use soulkit_server::sdk::abi::advancements::AdvancementInfo;
-use soulkit_server::sdk::{ItemStack, Player, Result as SdkResult, Uuid, raw};
+use soulkit_server::sdk::{ItemStack, Player, Result as SdkResult, Uuid, raw, translations};
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
@@ -25,8 +25,9 @@ struct Advancement {
     id: String,
     /// Whether players see it. The others only give recipes or do something for a data pack.
     is_shown: bool,
-    /// What they read, if a data pack has written it. Of Minecraft's own there is only the key of
-    /// the text, which the server does not hand out.
+    /// What they read in English, if it is one of the game.
+    title: Option<String>,
+    /// What they read, if a data pack has written it.
     text: Option<String>,
     criteria: Vec<String>,
     /// Of each of these lists one is needed.
@@ -67,10 +68,23 @@ fn copy(raw: &AdvancementInfo) -> Advancement {
     Advancement {
         id: text(raw.key),
         is_shown: shown.is_some(),
+        title: shown.as_ref().and_then(|(title, about)| own(title, about)),
         text: shown.and_then(|(title, about)| written(&title, &about)),
         criteria: criteria.iter().map(|one| text(*one)).collect(),
         needs: needs.collect(),
     }
+}
+
+/// The text of the game whose key this is, and nothing a data pack has put around it.
+fn vanilla(json: &str) -> Option<String> {
+    let text: serde_json::Value = serde_json::from_str(json).ok()?;
+    translations::vanilla(text["translate"].as_str()?).ok()
+}
+
+/// The title and the description of the game's own.
+fn own(title: &str, about: &str) -> Option<String> {
+    let parts: Vec<_> = [title, about].into_iter().filter_map(vanilla).collect();
+    (!parts.is_empty()).then(|| parts.join(": "))
 }
 
 /// The title and the description, unless they are keys of texts.
@@ -128,6 +142,7 @@ mod tests {
         let one = Advancement {
             id: String::new(),
             is_shown: false,
+            title: None,
             text: None,
             criteria: list(&["cow", "pig", "bee"]),
             needs: vec![list(&["cow", "pig"]), list(&["bee"])],

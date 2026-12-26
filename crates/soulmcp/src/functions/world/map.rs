@@ -194,7 +194,7 @@ impl Own for Map {
     type Output = Answer;
 
     fn tool() -> Tool {
-        let text = "A picture of the ground from above, north at the top, with coordinates and \
+        let text = "A picture of an area from above, north at the top, with coordinates and \
             players. Look here before you choose a place, and again after you have built. Darker \
             water is deeper; brighter ground rises to the south.";
         Tool::read("world.map", text).title("Map").long()

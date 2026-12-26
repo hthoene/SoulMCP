@@ -33,7 +33,7 @@ record! {
         address: Option<String>,
         /// Since when.
         since: Option<String>,
-        /// Who has banned them. `Server` are plugins, and so are you.
+        /// Who has banned them: a player, `Server`, or an agent by its name.
         by: String,
         /// Why.
         reason: Option<String>,
@@ -72,7 +72,7 @@ pub fn one(ban: Ban, hide: &mut Hide) -> One {
         since: ban.since.map(time::text),
         by: hide.text(&ban.by),
         reason: ban.reason.map(|reason| hide.text(&reason)),
-        until: ban.until,
+        until: ban.until.map(time::text),
     }
 }
 

@@ -4,7 +4,7 @@ use soulkit_server::sdk::registry_entries;
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
 
-use super::super::names::{distance, words};
+use super::super::names::{called, distance, english, words};
 use super::super::places::plain;
 use super::super::tick::failed;
 use super::super::{Own, Reply};
@@ -21,7 +21,8 @@ record! {
     pub struct Input {
         /// `block`, `item`, `recipe`, `entity`, `biome` or `enchantment`.
         kind: String,
-        /// The name in English or a part of it, such as `iron sword`. Of a recipe: the item.
+        /// The name or a part of it, such as `iron sword`: the id, or what players read in English,
+        /// such as `Block of Quartz`. Of a recipe: the item.
         name: String,
     }
 }
@@ -42,13 +43,26 @@ record! {
 
 pub struct Lookup;
 
+/// How far an entry is from what was asked for, by its id or by its English name.
+fn far(registry: &str, id: &str, words: &[String]) -> Option<usize> {
+    let by_name = || english(registry, id).and_then(|name| called(&name, words));
+    match distance(&plain(id), words) {
+        Some(0) => Some(0),
+        by_id => by_id.into_iter().chain(by_name()).min(),
+    }
+}
+
 fn recipes(words: &[String]) -> Result<Answer, Stop> {
     let all = all().map_err(failed)?;
     let made = |recipe: &Recipe| {
-        let by_result = recipe
-            .makes
-            .as_deref()
-            .and_then(|made| distance(made, words));
+        let by_result = recipe.makes.as_deref().and_then(|made| {
+            let id = if made.contains(':') {
+                made.to_owned()
+            } else {
+                format!("minecraft:{made}")
+            };
+            far("minecraft:item", &id, words)
+        });
         by_result
             .into_iter()
             .chain(distance(&recipe.id, words))
@@ -84,7 +98,7 @@ impl Own for Lookup {
 
     fn tool() -> Tool {
         let text = "Looks something up in this version of the game: how to craft an item, which \
-            enchantments fit on it, names and properties of blocks, items, entities, biomes and \
+            enchantments fit on it, ids, English names and properties of blocks, items, entities, biomes and \
             enchantments. Also what data packs have added.";
         Tool::read("game.lookup", text).title("Look up in the game")
     }
@@ -107,7 +121,7 @@ impl Own for Lookup {
         let all = registry_entries(registry).map_err(failed)?;
         let fitting = all.into_iter().filter_map(|id| {
             let name = plain(&id);
-            Some((distance(&name, &words)?, name, id))
+            Some((far(registry, &id, &words)?, name, id))
         });
         let mut fitting: Vec<_> = fitting.collect();
         fitting.sort();

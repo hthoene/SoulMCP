@@ -13,6 +13,7 @@ use soulkit_server::sdk::{
     registry_tags, tag_entries,
 };
 
+use super::super::names::english;
 use super::super::places::plain;
 
 pub type Facts = BTreeMap<String, Data>;
@@ -229,6 +230,9 @@ pub fn about(registry: &str, id: &str) -> Result<Facts> {
         facts.remove(left_out);
     }
     facts.insert("tags".to_owned(), tags(registry, id)?);
+    if let Some(name) = english(registry, id) {
+        facts.insert("called".to_owned(), name.into());
+    }
     let facts = facts.into_iter();
     Ok(facts.map(|(name, fact)| (name, shortened(fact))).collect())
 }

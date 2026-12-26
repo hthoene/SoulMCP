@@ -1,54 +1,45 @@
 //! The lists of the server that say who may join.
 
-use soulkit_server::sdk::abi::server::{AccessEntry, access_list};
-use soulkit_server::sdk::abi::{Str, size_of};
-use soulkit_server::sdk::{Player, Uuid, raw};
+use soulkit_server::sdk::abi::server::access_list;
+use soulkit_server::sdk::{OfflinePlayer, Player, Uuid, raw, server};
 use soulmcp_core::gate::now;
 use soulmcp_core::players::{Ban, Banned};
-use soulmcp_core::time;
 use soulmcp_core::told::Stop;
 
 use super::super::tick::failed;
 use super::who::Known;
 
-/// Puts somebody on a list or takes them off.
-#[expect(
-    unsafe_code,
-    reason = "the SDK has no safe call for addresses, for the switch of the whitelist, and for the \
-              name of a player who has never been here"
-)]
-fn set(list: u32, player: Uuid, name: &str, reason: &str, is_on: bool) -> Result<(), Stop> {
-    let entry = AccessEntry {
-        size: size_of::<AccessEntry>(),
-        list,
-        player,
-        name: Str::new(name),
-        reason: Str::new(reason),
-        source: Str::EMPTY,
-        created: 0,
-        expires: 0,
+/// What is written down of a ban.
+#[derive(Clone, Copy, Debug)]
+pub struct Terms<'a> {
+    /// Why.
+    pub reason: &'a str,
+    /// Who has done it, as `/banlist` shows it.
+    pub by: &'a str,
+    /// Until when, in seconds since 1970; `None` for ever.
+    pub until: Option<u64>,
+}
+
+/// Bans somebody. The server sends away whoever that is.
+pub fn ban(who: &Banned, terms: Terms<'_>) -> Result<(), Stop> {
+    let mut ban = server::Ban::new(terms.reason).by(terms.by);
+    if let Some(until) = terms.until {
+        ban = ban.until(i64::try_from(until * 1000).unwrap_or(i64::MAX));
+    }
+    let done = match who {
+        Banned::Player { id, name } => server::ban(Uuid::from_u128(*id), name, &ban),
+        Banned::Address(address) => server::ban_ip(address, &ban),
     };
-    // SAFETY: the record is as the interface describes it, and what its two texts point to is
-    // borrowed until the call has returned. The server copies them.
-    unsafe { raw::server::access_set(&entry, is_on) }.map_err(failed)
-}
-
-/// Bans a player. The server sends them away.
-pub fn ban(who: &Known, reason: &str) -> Result<(), Stop> {
-    set(access_list::BAN, who.id, &who.name, reason, true)
-}
-
-/// Bans an address. The server sends away whoever has it.
-pub fn ban_address(address: &str, reason: &str) -> Result<(), Stop> {
-    set(access_list::IP_BAN, Uuid::NIL, address, reason, true)
+    done.map_err(failed)
 }
 
 /// Lifts a ban.
 pub fn unban(who: &Banned) -> Result<(), Stop> {
-    match who {
-        Banned::Player { id, name } => set(access_list::BAN, Uuid::from_u128(*id), name, "", false),
-        Banned::Address(address) => set(access_list::IP_BAN, Uuid::NIL, address, "", false),
-    }
+    let done = match who {
+        Banned::Player { id, .. } => OfflinePlayer::of(Uuid::from_u128(*id)).pardon(),
+        Banned::Address(address) => server::pardon_ip(address),
+    };
+    done.map_err(failed)
 }
 
 /// Everybody who is kept out now, players and then addresses.
@@ -63,36 +54,41 @@ pub fn bans() -> Result<Vec<Ban>, Stop> {
                 .filter_map(|one| Ban::read(one)),
         );
     }
-    let now = time::text(now());
+    let now = now();
     // The server forgets one whose time is over when that player comes the next time.
-    all.retain(|ban| ban.until.as_ref().is_none_or(|until| *until > now));
+    all.retain(|ban| ban.until.is_none_or(|until| until > now));
     Ok(all)
 }
 
 /// Whether only those on the whitelist may join.
 pub fn is_whitelist_on() -> Result<bool, Stop> {
-    raw::server::access_get(access_list::WHITELIST_ON, Uuid::NIL, "").map_err(failed)
+    server::whitelist_on().map_err(failed)
 }
 
 /// Switches that.
 pub fn switch_whitelist(is_on: bool) -> Result<(), Stop> {
-    set(access_list::WHITELIST_ON, Uuid::NIL, "", "", is_on)
+    server::set_whitelist_on(is_on).map_err(failed)
 }
 
 /// Puts a player on the whitelist, or takes them off.
 pub fn whitelist(who: &Known, is_on: bool) -> Result<(), Stop> {
-    set(access_list::WHITELIST, who.id, &who.name, "", is_on)
+    let done = if is_on {
+        server::add_to_whitelist(who.id, &who.name)
+    } else {
+        OfflinePlayer::of(who.id).set_whitelisted(false)
+    };
+    done.map_err(failed)
 }
 
 /// The ids on the whitelist, whether it is on or not.
 pub fn whitelisted() -> Result<Vec<Uuid>, Stop> {
-    let ids = raw::values(|out| raw::server::access_list(access_list::WHITELIST, out));
-    ids.map_err(failed)
+    let all = OfflinePlayer::whitelisted().map_err(failed)?;
+    Ok(all.into_iter().map(|player| player.uuid).collect())
 }
 
 /// Whether a player is an operator, who may join in any case.
 pub fn is_operator(id: Uuid) -> bool {
-    raw::server::access_get(access_list::OPERATOR, id, "").unwrap_or(false)
+    OfflinePlayer::of(id).is_op().unwrap_or(false)
 }
 
 /// Who is in the game and has to leave as soon as only those on this list may be there: nobody if

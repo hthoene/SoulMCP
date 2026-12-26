@@ -291,11 +291,11 @@ Soulshale draws no pictures and does not want to; it gives the colours and the b
 
 **Searching** (`functions/world/search.rs`) reads row by row like `world.blocks` and keeps only the nearest it will tell, in a heap; the others are counted. 256 blocks around a place took 0.3 s, nothing of it in a tick. Texts are read from the NBT of a block entity in `functions/writing.rs`, also in boxes in chests.
 
-**Finding biomes and structures** (`functions/worlds/find.rs`) runs in the ticks of the world, since Soulshale offers it only there. Biomes are searched in tiles of 416 blocks, some in each tick as `limits.tick-ms` allows, so the longest hold is that of one tile (2 to 7 ms on the same full machine). Structures cannot be divided that way (G22): each step goes twice as far, and one of more than 20 ms is the last. The first steps for a village cost 25 to 110 ms there.
+**Finding biomes and structures** (`functions/worlds/find.rs`) runs on the thread of the call, one search each as `/locate` does it, and the world ticks on. Nobody can stop a search once it runs.
 
 **As text** (`functions/world/area.rs`). `world.blocks` and `world.heights` copy a box row by row of chunks beside the ticks, never load or generate one, and say how many are missing. Each section is counted by the numbers of its palette, so a name is looked up once and not for each block. An answer stays within `answers.size-kb`.
 
-**The game** (`functions/game/`). `game.lookup` reads registries, tags and recipes, from any thread and without a world. Nothing is kept: a recipe costs a walk over all of them, about 10 ms beside the ticks. The SDK can make recipes but not read them, so `recipes.rs` copies the record of the ABI with unsafe code (G18).
+**The game** (`functions/game/`). `game.lookup` reads registries, tags and recipes, from any thread and without a world. Nothing is kept: a recipe costs a walk over all of them, about 10 ms beside the ticks. English names come from the language file of the server (`names.rs`). Where a function takes the name of a block or a kind, the id counts first, then a tag, and the English name only if no id fits.
 
 **Displays** (`functions/scoreboard/`, `bossbars/`, `advancements/`). The scoreboard, the bars and the list of advancements can be read and changed from any thread. Before a change `scoreboard/kept.rs` copies exactly the parts it touches into `undo/`, with the scores or members only if the objective or team goes; taking back does the same in the other direction. 2,000 scores were read in 2 ms, removed in 6 ms and put back in 7 ms, all beside the ticks. What belongs to a player or an entity is read and changed in the tick of its world: `advancements.*`, `entities.get` and `entities.change` took at most 0.3 ms there, with a load of 62 on 16 threads.
 
@@ -307,7 +307,7 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
 - **Undo** (`undo.rs` in the core, `functions/undo/` in the plugin): `Undo { number, key, function, how }`. `how` has a kind and its data. The first kind is another call of ours with other input, which covers every old value (`worlds.set` as it was, `players.unban`); others keep a folder or name an edit of SoulEdit. A new kind is one file and one line in `WAYS`.
   - A function calls `Call::can_undo` before it changes anything and `has_happened` afterwards. The number then stands in the log by itself. If the function fails in between, the entry is forgotten.
   - `undo/<number>.json` is on the disk before the work begins; `undo/<number>/` holds what is kept and gets it by one rename. So a crash leaves no doubt: an empty folder means that nothing has happened, or that it was taken back.
-- **Lists of the server** (`functions/players/access.rs`): bans, whitelist and its switch. One `unsafe` call is there, for what the SDK cannot do otherwise (G17).
+- **Lists of the server** (`functions/players/access.rs`): bans, whitelist and its switch.
 - **A deleted world** (`functions/worlds/extra.rs`): players out, unload and save, wait until the server has let go of it, write the entry, then move the folder. Beta 39 still finds an unloaded world by its name, so what counts is `LOADED` of its handle. The look at that, the look for a backup and the rename are one task on the global owner, where no backup or world can begin. So the world is whole in exactly one place, whenever the server dies. `scripts/agents.py killed` tries it. If anything fails before the rename, the world is loaded again.
 - **Stop:** one atomic value, read before each request and each step of a job, set without any lock; the state is kept in a file. Connections are shut down from outside.
 - **Files** (`soulmcp-core/src/files/`, without a server): a path is followed step by step, each folder opened in the one before and held open (`openat` with `O_NOFOLLOW` through `rustix`; on Windows by handles that keep others from renaming the folder). Links are read and followed by our own steps, so each stays below its root. `Place` is where this ends: every later step works in the folder that was looked at, never by a path. Whether something belongs to a world or to SoulMCP is decided by the number of the folder on its disk, so other names for it change nothing.
@@ -397,7 +397,7 @@ flowchart LR
 | **MC12** Events, resources, prompts | warnings and errors of the log with (b) | MC9; (b) for one kind | S3 |
 | **MC13** Pictures at an angle, search, entities | | MC9 | S4 |
 | **MC14** SoulGuard, SoulPlots | one package in each repository | MC11 as a model | S5 |
-| **MC15** Displays, game data, single entities; spawn points with G24, deleting messages with G25 | 12.8 | MC9 | S5 |
+| **MC15** Displays, game data, single entities; spawn points; deleting messages | 12.8 | MC9 | S5 |
 | **MC16** Installing, data packs, foreign interfaces, Tasks: done. OAuth | | MC10, MC17 | S6, S7 |
 
 ### The decision for the broad build
@@ -422,7 +422,7 @@ Seven runs of a model at `scripts/bench.py` (specification 20.5). The planned fu
 | **MC7** `worlds.delete` | be a function of its own, of the class danger: takes the name of a world, says in the question how large it is and who is in it, unloads it, and keeps its folder in `undo/` so that `undo.run` brings it back. Until it exists four of five runs asked for its folder to be deleted, by a path they had guessed. With it `worlds.load` and unloading. Where SoulWorlds runs only one of the two is offered |
 | **MC7** `world.blocks` | count exactly the box that was asked for, both corners included |
 | **MC8** log, backups | `log.read` with a level answers only this one and worse ones. `backups.create` says what is in the backup and what is not (settings, plugins), since people say "everything" |
-| **MC8** performance | `server.status` and `server.memory` take their figures from the same place and say which memory they mean. `server.lag` gives the tick time of each world, chunk, kind and plugin |
+| **MC8** performance | `server.status` says which memory it means, and with `memory-parts` what takes it. `server.lag` gives the tick time of each world, chunk, kind and plugin |
 | **MC10** settings | `config.set` says that `server.set` changes what counts at once. In five of seven runs the planned one was taken for the view distance |
 | **MC10** files | `files.delete` and `files.move` refuse the folder of a world and name `worlds.delete`; they refuse a path that does not exist before anybody is asked |
 | **MC17** commands, schedule | `command.run` and `command.help` are not in the list of a key that may run no command. `schedule.add` answers when it runs next, in the time of the server and in UTC, and `schedule.list` has it at once |
@@ -455,28 +455,28 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 | **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest** | there: `NewProgram`, `soulshale.commands` 1.16, after beta.40 |
 | **(b)** | live console lines in batches | waiting for warnings and errors | middle | there: `event::ServerLog`, `soulshale.events` 1.96, after beta.40 |
 | **G3** | list of all plugins with state and error; on, off, load as calls | `plugins.list`, `plugins.enable`, `plugins.disable`, `plugins.load` | middle | there: `plugins::all`, `set_enabled` and `load`, `soulshale.lifecycle` 1.3, after beta.40 |
-| **G4** | named backup, list, restore as calls | the same | low once (a) is there | yes, as a part of a larger plan for backups; named ones are never rotated away |
-| **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle | the figures are there: `server::report`, `soulshale.server` 1.20, after beta.40. A measurement begins only by a command, so `server.lag` runs that |
+| **G4** | named backup, restore as calls | the same | low once (a) is there | the list is there: `backups::list`, `soulshale.backups` 1.0, after beta.40, `backups.list`. The rest: yes, as a part of a larger plan for backups; named ones are never rotated away |
+| **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle | there: `server::report`, `soulshale.server` 1.20, after beta.40. A measurement begins only by a command, so `server.lag` runs that. `server.status` has the parts of the memory; `profile` is for people who write plugins |
 | **G6** | settings: catalogue, set, secret or not, needs a restart; the same for the schedule | the same | middle | yes, large, not scheduled; a secret is named without its value, several settings change in one call |
 | **G7** | encrypted HTTP for plugins on the game's port | rented servers with one port | middle | yes, later and small: the owner gives certificate and key as files, without them it is off. Not through Soulshale's tunnel |
 | **G8** | a connection to a plugin wakes the sleeping server | agents at night | | **no**, struck from the plan: every scanner of ports would wake it. Who wants agents at night switches the sleep off or uses `server.keep_awake` |
-| **G9** | a ban with an end and a source | `players.ban` for a time | low | yes, small: end and source |
+| **G9** | a ban with an end and a source | `players.ban` for a time | low | there: `server::ban` with `Ban`, `soulshale.server` 1.17, after beta.40. The SDK has no field for the date of a ban (`created` of the ABI, 1.18), so one that is taken back has a new one: text ready |
 | **G11** | reading the texts of `Player::client` without `unsafe` | the address of a player in `players.list`, for keys with `soulmcp.see.private` | low | on `dev`: `Player::client_details()`, comes with the next release |
 | **G12** | since when the server runs | `server.status` | low | on `dev`: `server::uptime()`, comes with the next release |
-| **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low | no: `describe` of the agreement (section 8) is enough and stays |
-| **G13** | subscribing to an event of another plugin after `load` in the SDK; the server itself allows it | hearing from plugins that are only found later | low, orders do without | reported |
-| **G14** | the current `pause-when-empty-seconds` | undo of `server.set`, and saying how it was | low | not asked yet |
-| **G15** | how far a backup is and why it has failed, and an answer when none begins | `backups.create` as a job | low | not asked yet |
-| **G16** | the statistics of a player who is away | `players.get`; until then it reads the file of the game | low | not asked yet |
-| **G17** | calls without `unsafe` for banned addresses, for the switch of the whitelist and with the name of a player who has never been here; the names on the whitelist | `players.ban`, `players.whitelist` without `unsafe` | middle | not asked yet |
-| **G18** | reading a recipe in the SDK, which can only make one; the same for an advancement | `game.lookup`, `advancements.list` | low; one file each reads the record of the ABI with `unsafe` | reported |
-| **G19** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup` finds things by their ids only, `advancements.list` tells no titles | low | reported |
+| **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low | no: `describe` of the agreement (section 8) is enough and stays; the SDK writes it now (`offer_tools`) |
+| **G13** | subscribing to an event of another plugin after `load` in the SDK; the server itself allows it | hearing from plugins that are only found later | low, orders do without | there: `ctx.on_plugin_event`, SDK 2.2.0; not needed, orders stay |
+| **G14** | the current `pause-when-empty-seconds` | undo of `server.set`, and saying how it was | low | there: `pause_when_empty`, `soulshale.server` 1.16, after beta.40 |
+| **G15** | how far a backup is, and an answer when none begins | `backups.create` as a job | low | why one has failed is there (`reason`, `soulshale.events` 1.89, after beta.40); the rest is handed on |
+| **G16** | the statistics of a player who is away | `players.get`; until then it reads the file of the game | low | handed on |
+| **G17** | the names on the whitelist | `players.whitelist` finds the names of those who have never been here only while the server remembers them | low | calls without `unsafe` are there (`server::ban_ip`, `add_to_whitelist`, `set_whitelist_on`), after beta.40; the names are handed on |
+| **G18** | reading an advancement in the SDK | `advancements.list` | low; one file reads the record of the ABI with `unsafe` | reported; for recipes there: `Recipe::get`, after beta.40 |
+| **G19** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup`, `advancements.list` | low | there: `translations::vanilla`, `soulshale.translations` 1.1, after beta.40 |
 | **G20** | whether a line of the console was typed there, for commands and `ServerCommand` | lifting locks and other things only the console may do | high | there: `Invocation::attended`, `soulshale.commands` 1.17, after beta.40. `From::of` in `commands/mod.rs` asks it |
 | **G21** | `Invocation` of the SDK does not hand on `Sender::answer` of the ABI, with which a plugin knows a remote line in the command itself and answers it later | answers of our commands reach an RCON client; the event is not needed to refuse a remote line | middle | text ready |
-| **G22** | searching structures and biomes from any thread, or in parts | `worlds.find` without holding up a tick | middle | text ready |
-| **G23** | why `set_block_with_data` answers `false`: it also does for data with `id`, `x`, `y` or `z`, which reading the same block gives, and for data that are not whole | `world.put-block` and its undo | low; known now, only the text is missing | text ready |
-| **G24** | reading and setting where a player comes back to life | `players.spawn-point` | middle | text ready |
-| **G25** | the signature of a chat message in its event, which `Players.delete_chat` needs | `chat.delete` | low | text ready |
+| **G22** | searching structures and biomes from any thread, or in parts | `worlds.find` without holding up a tick | middle | there: `World::locate_structure` and `locate_biome`, `soulshale.worlds` 1.29, after beta.40. While a plugin listens to such searches they still run in the tick |
+| **G23** | why `set_block_with_data` answers `false` | `world.put-block` and its undo | low | there: the place in the data is ignored, and anything else wrong is an error that names it, after beta.40 |
+| **G24** | reading and setting where a player comes back to life | `players.spawn-point` | middle | there: `respawn_point`, `soulshale.players` 1.34, after beta.40 |
+| **G25** | the signature of a chat message in its event, which `Players.delete_chat` needs | `chat.delete` | low | there: `soulshale.events` 1.93, after beta.40 |
 | **G27** | check a data pack without switching it on, start-only registries included; switch and reload by a call whose caller hears how it ended | `datapacks.write` for dimensions, biomes and the like; today `/reload` and `/datapack` run as the agent and the next `ResourcesReloaded` counts as ours | middle | text ready |
 
 Events to agents (MC12) needed nothing new. What came with (b) are the lines of the log, `log.warned` and `log.written` (R99).
