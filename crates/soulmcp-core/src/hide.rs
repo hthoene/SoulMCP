@@ -126,6 +126,11 @@ impl Hide {
         }
     }
 
+    /// Whether private data stays.
+    pub const fn sees_private(&self) -> bool {
+        self.sees_private
+    }
+
     /// Shows secrets, too, if somebody wants that.
     #[must_use]
     pub fn with_secrets(mut self, shows_secrets: bool) -> Self {
