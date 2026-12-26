@@ -1,6 +1,7 @@
 //! Gives a data pack another version and keeps the old one, or takes the new one away again if the
 //! server cannot read it.
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -11,6 +12,7 @@ use soulmcp_core::files::place::is_name;
 use soulmcp_core::files::put::KEPT;
 use soulmcp_core::files::{Dir, Kind};
 use soulmcp_core::gate::Call;
+use soulmcp_core::hide;
 use soulmcp_core::packs::{self, Files, META, Trial};
 use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::{How, New};
@@ -77,6 +79,65 @@ pub fn name_of(pack: &str) -> Result<&str, Stop> {
     Ok(name)
 }
 
+/// The name of a pack among our own words.
+pub fn shown(name: &str) -> String {
+    if packs::is_plain_name(name) {
+        name.to_owned()
+    } else {
+        format!("\"{name}\"")
+    }
+}
+
+/// Which of these files other packs of the folder have, too, that are on, in words for a person. Of
+/// each the last pack counts, but for tags. Nothing is known of zip files.
+pub fn also_in_others(own: &str, paths: &[&String]) -> Result<Vec<String>, Stop> {
+    let all = folder()?;
+    let mut says = Vec::new();
+    for pack in on()? {
+        let Some(name) = pack.strip_prefix(FILE).filter(|name| *name != own) else {
+            continue;
+        };
+        let Ok(folder) = Dir::open(&all.join(name)) else {
+            continue;
+        };
+        let same = |path: &&String| {
+            let is_one = path.starts_with("data/") && !path.contains("/tags/");
+            is_one && packs::has(&folder, path)
+        };
+        let mut same = paths.iter().copied().filter(same);
+        let Some(first) = same.next() else {
+            continue;
+        };
+        let more = match same.count() {
+            0 => String::new(),
+            more => format!(" and {more} more"),
+        };
+        says.push(format!(
+            "The data pack {} has {}{more}, too: only the one of the last pack in the order counts.",
+            shown(&hide::line(name, 100)),
+            hide::line(first, 200)
+        ));
+    }
+    Ok(says)
+}
+
+/// What single files do beside being there, for a question. Many of them do not hide the first.
+pub fn effects(all: &[String]) -> String {
+    const MOST: usize = 12;
+    let mut text = String::new();
+    for one in all.iter().take(MOST) {
+        let _ = write!(text, " {one}");
+    }
+    if all.len() > MOST {
+        let more = all.len() - MOST;
+        let _ = write!(
+            text,
+            " {more} more files run by themselves or take the place of others."
+        );
+    }
+    text
+}
+
 /// The full name of a pack in the folder.
 pub fn id(name: &str) -> String {
     format!("{FILE}{name}")
@@ -141,10 +202,12 @@ impl Pack {
 
     /// What a yes counts for: the pack as it is now.
     pub fn fact(&self) -> String {
-        let files = self.files.iter();
-        let last = files.map(|(_, (_, changed))| changed).max().unwrap_or(&0);
-        let (count, bytes) = (self.files.len(), self.bytes);
-        format!("{} {} {count} {bytes} {last}", self.name, self.is_on)
+        format!("{} {} {}", self.name, self.is_on, packs::state(&self.files))
+    }
+
+    /// Its name among our own words. A person may have called it like a sentence.
+    pub fn shown(&self) -> String {
+        shown(&self.name)
     }
 
     /// What a new version of it does beside the files, in words for a person.

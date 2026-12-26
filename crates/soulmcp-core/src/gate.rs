@@ -251,7 +251,9 @@ impl Call<'_> {
 
     /// Whether the owner lets agents use what this plugin offers.
     pub fn counts(&self, plugin: &str) -> bool {
-        crate::core::counts(&self.settings().functions, plugin) == Some(true)
+        let functions = &self.settings().functions;
+        !crate::core::is_off(functions, plugin)
+            && crate::core::counts(functions, plugin) == Some(true)
     }
 
     /// The settings.

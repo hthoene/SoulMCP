@@ -160,6 +160,9 @@ def free(name):
     check("now it has it", until(5, has_it), "no")
     server.expect("but not this one", "soulmcp key deny boss soulmcp.command.ban", "no longer use")
     refused("our no is first", boss, "minecraft:ban Ann", "lacks the right")
+    told = boss.call("command_run", command="time set 1500")[1]
+    server.expect("no yes for a while", f"soulmcp yes {told['job']} always", "each call does something else")
+    server.say(f"soulmcp no {told['job']}")
     told = asks("everything asks", boss, "time set 2000", "nobody has looked at this one before")
     check("and runs", told and told["result"]["worked"], told)
     server.expect("no more questions", "soulmcp key unlock boss questions", "lifted")
@@ -254,6 +257,18 @@ def switches(name):
     server.expect("its commands are gone", "talk", "(?i)unknown")
     well, told = chief.call("plugins_disable", plugin="slow")
     check("not twice", not well and "already" in told, told)
+    # The file is another one by the time of the yes.
+    file = server.folder / "plugins/slow.soul"
+    was = file.read_bytes()
+    told = chief.call("plugins_enable", plugin="slow")[1]
+    file.write_bytes(was + b"\0")
+    server.say(f"soulmcp yes {told['job']}")
+    told = chief.call("jobs_wait", job=told["job"], seconds=2)[1]
+    check("another file is asked about again", told["state"] != "done" and state()["slow"] == "off", told)
+    file.write_bytes(was)
+    for line in chief.call("jobs_list")[1]["jobs"]:
+        server.say(f"soulmcp no {line['job']}")
+    time.sleep(0.3)
     agreed("plugins_enable")
     check("it runs", state()["slow"] == "running", state())
     server.expect("its commands are back", "talk", "the console")

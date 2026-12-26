@@ -1,8 +1,11 @@
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 
 use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulkit_server::sdk::plugins::{self, ChangeResult, PluginInfo, PluginState};
+use soulmcp_core::files::Dir;
+use soulmcp_core::files::package::sum_of;
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::{Question, Stop};
 
@@ -58,6 +61,20 @@ fn needed_by(plugin: &PluginInfo) -> Result<Vec<String>, Stop> {
     Ok(all)
 }
 
+/// The file of a plugin as it is now, for which a yes counts.
+fn file(plugin: &PluginInfo) -> Result<String, Stop> {
+    let path = server()?.join("plugins").join(&plugin.file);
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name().and_then(OsStr::to_str))
+    else {
+        return Ok("no file".to_owned());
+    };
+    let Ok((mut file, _)) = Dir::open(folder).and_then(|folder| folder.file(name)) else {
+        return Ok("no file".to_owned());
+    };
+    let sum = sum_of(&mut file).map_err(|why| Stop::Refused(why.why()))?;
+    Ok(format!("sha256 {sum}"))
+}
+
 /// The plugin, if there is something to do, and what a person is asked.
 fn plan(input: &Input, on: bool) -> Result<(PluginInfo, Question), Stop> {
     let plugin = find(&input.plugin)?;
@@ -91,7 +108,7 @@ fn plan(input: &Input, on: bool) -> Result<(PluginInfo, Question), Stop> {
         let text = format!(
             "Switch on the plugin {name}, {kind}. It runs at once if it can, and after each restart."
         );
-        Question::from(text).with_facts([format!("version {version}")])
+        Question::from(text).with_facts([format!("version {version}"), file(&plugin)?])
     } else {
         let mut text = format!(
             "Switch off the plugin {name}, {kind}. What it does or protects ends at once, and it stays \
@@ -107,7 +124,8 @@ fn plan(input: &Input, on: bool) -> Result<(PluginInfo, Question), Stop> {
 }
 
 fn turn(call: &Call<'_>, input: &Input, on: bool) -> Result<Reply<Answer>, Stop> {
-    let (plugin, _) = plan(input, on)?;
+    let (plugin, question) = plan(input, on)?;
+    call.still_fits(&question)?;
     let doing = if on {
         "it is switched on"
     } else {

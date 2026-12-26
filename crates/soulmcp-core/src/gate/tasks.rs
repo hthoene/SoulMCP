@@ -6,7 +6,7 @@ use std::time::Instant;
 use serde_json::{Map, Value, json};
 
 use super::beside::Whose;
-use super::work::Far;
+use super::work::{Far, seen};
 use super::{Gate, Visitor, fields, now};
 use crate::jobs::{Job, KEPT, State};
 use crate::key::{Hash, hash, hex};
@@ -115,7 +115,7 @@ impl Gate {
         name: &str,
     ) -> Result<Map<String, Value>, Wrong> {
         let job = self.job_of_task(whose, ask, name)?;
-        Ok(task(&job, &whose.visitor.hash))
+        Ok(task(&seen(job, whose.view), &whose.visitor.hash))
     }
 
     /// Ends a task as soon as it can.

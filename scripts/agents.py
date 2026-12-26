@@ -1197,7 +1197,7 @@ def players(name):
     wrong("no time at all", "players_ban", "1 to", players=["Dora"], minutes=0)
 
     check("no spawn points without a yes of the owner", "players_spawn_point" not in agent.functions(), agent.functions())
-    expect("spawn points", "soulmcp key allow guard players.spawn-point", "")
+    expect("spawn points", "soulmcp key allow guard players.spawn-point", "may use")
     told = call("a spawn point", "players_spawn_point", lambda told: told["changed"] == ["Ann"], players=["Ann"],
                 world="world_the_end", position=[5, 70, 5])  # fmt: skip
     ann_has = lambda: agent.call("players_get", player="Ann")[1].get("spawn-point")

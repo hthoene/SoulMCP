@@ -183,7 +183,7 @@ settings! {
         /// Commands that run others, so that their name does not tell what happens. A key may run
         /// them only while free is on.
         nested: Vec<String> = [
-            "execute", "function", "return", "schedule", "sudo",
+            "debug", "execute", "function", "return", "schedule", "sudo", "test",
         ].map(str::to_owned).to_vec() => List(Text, 1000),
     }
 }

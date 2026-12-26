@@ -4,12 +4,14 @@ use std::fmt::Write as _;
 use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulmcp_core::gate::Call;
-use soulmcp_core::packs::{Bounds, META, Part, build};
+use soulmcp_core::packs::{Bounds, META, Part, build, is_plain_name};
 use soulmcp_core::told::{Question, Stop};
 
 use super::super::undo::room::{Room, day, until};
 use super::super::{Own, Reply};
-use super::change::{Change, Coming, Pack, asked, change, id, may_change, name_of};
+use super::change::{
+    Change, Coming, Pack, also_in_others, asked, change, effects, id, may_change, name_of,
+};
 
 /// Files in one call.
 const MOST: usize = 100;
@@ -70,8 +72,8 @@ struct Plan {
     ids: Vec<String>,
     /// How many functions come.
     functions: usize,
-    /// Tags with functions the server runs by itself.
-    runs: Vec<String>,
+    /// What a person has to know of single files: what runs by itself or takes the place of others.
+    says: Vec<String>,
     room: Room,
 }
 
@@ -88,8 +90,13 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
         return no(format!("give 1 to {MOST} files."));
     }
     let pack = Pack::look(name)?;
+    if !pack.is_there() && !is_plain_name(name) {
+        return no(
+            "a new pack is called with up to 64 letters a to z, digits, _, - and dots.".to_owned(),
+        );
+    }
     let (mut changes, mut files, mut ids) = (BTreeMap::new(), Vec::new(), Vec::new());
-    let (mut parts, mut runs, mut functions) = (Vec::new(), Vec::new(), 0);
+    let (mut parts, mut says, mut functions) = (Vec::new(), Vec::new(), 0);
     for File { path, text } in &input.files {
         let part =
             Part::of(path).map_err(|why| Stop::Refused(format!("Nothing has happened: {why}")))?;
@@ -105,14 +112,16 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
             return no(format!("{path} is there twice."));
         }
         files.push(format!("{becomes} {path}"));
-        if text.is_some() {
+        if let Some(text) = text {
+            if let Some(effect) = part.effect(text) {
+                says.push(format!("{path} {effect}."));
+            }
             if let Part::Tag {
                 runs: Some(when), ..
             } = part
             {
-                runs.push(format!(
-                    "{path} has functions that run by themselves {when}"
-                ));
+                let runs = format!("{path} has functions that run by themselves {when}.");
+                says.insert(0, runs);
             }
             functions += usize::from(matches!(part, Part::Function(_)));
             match &part {
@@ -129,6 +138,23 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
              tells."
         ));
     }
+    // A changed function can be one of those that run by themselves already.
+    for path in pack.files.keys() {
+        if let Ok(Part::Tag {
+            runs: Some(when), ..
+        }) = Part::of(path)
+            && functions > 0
+            && !changes.contains_key(path)
+        {
+            let runs = format!(
+                "{path}, which is there already, has functions that run by themselves {when}."
+            );
+            says.insert(0, runs);
+        }
+    }
+    let come = changes.iter().filter(|(_, text)| text.is_some());
+    let come: Vec<_> = come.map(|(path, _)| path).collect();
+    says.extend(also_in_others(name, &come)?);
     // Its own functions once all of this has come.
     let stay = pack
         .files
@@ -168,7 +194,7 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
         files,
         ids,
         functions,
-        runs,
+        says,
         room,
     })
 }
@@ -184,7 +210,7 @@ impl Plan {
         let mut text = if pack.is_there() {
             format!(
                 "Change the data pack {}: {named}. The old version is kept until {}.",
-                pack.name,
+                pack.shown(),
                 day(call)
             )
         } else {
@@ -200,9 +226,7 @@ impl Plan {
                 self.functions
             );
         }
-        for runs in &self.runs {
-            let _ = write!(text, " {runs}.");
-        }
+        text.push_str(&effects(&self.says));
         text = format!("{text} {}", pack.effect());
         let words: Vec<_> = self.changes.iter().collect();
         let words = words
