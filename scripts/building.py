@@ -4,7 +4,8 @@
 usage: SOULEDIT=<souledit.soul> SOULGUARD=<soulguard.soul> SOULPLOTS=<soulplots.soul> building.py [trial]...
 
 Without a word all of them, side by side: builds, alone (SoulEdit without the other two), stops, trusts and plots (on
-behalf of players), bounds (an area, blocks an hour, biomes and entities). A package can also be the .wasm of
+behalf of players), grants (what is refused as WebAssembly without the consent of an admin), bounds (an
+area, blocks an hour, biomes and entities). A package can also be the .wasm of
 a plugin; LAYER can name a folder with another WebAssembly layer than the server's own. RIGHTS names the
 folder of a plugin that lets players claim, clear and flag plots, such as the example `rights` of SoulPlots;
 without it plots stops where it needs one. Builds the package of SoulMCP first; SKIP_BUILD=1 uses the one in
@@ -45,7 +46,16 @@ HUGE = "[api]\nmax-changed-blocks-of-agents = -1\n"
 FREE = "blocks-a-call = 0\nblocks-an-hour = 0\n"
 
 
-def begin(name, beside, settings="", limits="", plots=None):
+# In the sandbox SoulEdit asks whose a place is, and the other two say what players may do, only if the
+# admin lets them.
+GRANTS = {
+    "souledit": ["plugins.call.soulguard", "plugins.call.soulplots"],
+    "soulguard": ["services.provide"],
+    "soulplots": ["services.provide"],
+}
+
+
+def begin(name, beside, settings="", limits="", plots=None, grants=GRANTS):
     """A server with these plugins beside SoulMCP, and what they start with."""
     own = TARGET / "server" / f"building-{name}-files"
     own.mkdir(parents=True, exist_ok=True)
@@ -67,8 +77,8 @@ def begin(name, beside, settings="", limits="", plots=None):
     if "SOULPLOTS" in beside and "RIGHTS" in os.environ:
         files["plugins"].append(pathlib.Path(os.environ["RIGHTS"]).resolve())
     if "plugins/wasm" in files:
-        # In the sandbox SoulEdit hears whose a place is only if the admin lets it.
-        (own / "permissions.toml").write_text('[grants]\nsouledit = ["plugins.call.soulguard", "plugins.call.soulplots"]\n')
+        lines = [f"{plugin} = {json.dumps(those)}\n" for plugin, those in grants.items()]
+        (own / "permissions.toml").write_text("".join(["[grants]\n", *lines]))
         files["plugins/wasm"].append(own / "permissions.toml")
     for path, text in texts.items():
         if text and path.split("/")[0].upper() in beside:
@@ -463,6 +473,65 @@ def said(server, line):
     return server.lines[start:]
 
 
+def grants(name):
+    """As WebAssembly without the consent of an admin: nothing is built in the places of others, and the
+    agent reads what is missing."""
+    kinds = {word: pathlib.Path(os.environ.get(word, "")).suffix == ".wasm" for word in ("SOULEDIT", "SOULGUARD", "SOULPLOTS")}
+    server = begin(name, list(kinds), grants={})
+    helper, check, expect = Builder(server, "helper"), server.check, server.expect
+    anna = tester.Player(tester.build(), server, "anna")
+    check("anna is there", anna.hears("health", seconds=30), anna.heard[-5:])
+    expect("she may use the commands", "op anna", "operator")
+    start = len(anna.heard)
+    anna.send("/soulmcp trust helper")
+    anna.send((anna.hears("chat", "To agree, type", start) or "").split("type ")[-1].strip())
+    check("she trusts it", anna.hears("chat", "on your behalf now", start), anna.heard[start:])
+    # Over the regions home and yard, and over the plots 1;1 and 2;1 of somebody else.
+    path = {"world": "world", "name": "path", "steps": [box(up(195, 205), up(234, 205), "gravel")]}
+    line = {"world": "world", "name": "line", "steps": [box(up(4, 10), up(60, 10), "glass")]}
+    lands = {"path": (path, up(195, 205), up(234, 205)), "line": (line, up(4, 10), up(60, 10))}
+
+    def tried(what, right):
+        """What becomes of both, for nobody and for anna; none of it stays."""
+        for land, (build_, low, high) in lands.items():
+            for whom in ({}, {"for": "anna"}):
+                well, told = helper.agent.call("souledit_build", **build_, **whom)
+                check(f"{what}: {land} {whom or 'for nobody'}", right(land, whom, well, told), str(told)[:700])
+                if well:
+                    helper.agent.call("souledit_undo", world="world", **whom)
+                there = helper.counts(low, high)
+                # Nothing at all if nobody has been there.
+                check(f"{what}: nothing is left of it", set(there) <= {"air"}, there)
+
+    def refused(grant, well, told):
+        return not well and f"/wasm grant {grant}" in str(told)
+
+    def without(land, whom, well, told):
+        other = "soulguard" if land == "path" else "soulplots"
+        if kinds["SOULEDIT"] and kinds[other.upper()]:
+            return refused("souledit plugins.call.", well, told)
+        return refused(f"{other} services.provide", well, told) if whom else well
+
+    if kinds["SOULEDIT"] or kinds["SOULGUARD"] or kinds["SOULPLOTS"]:
+        tried("without a grant", without)
+    # As the refusals say. Each plugin starts anew with it.
+    for plugin, those in GRANTS.items():
+        for grant in those if kinds[plugin.upper()] else []:
+            expect(f"a grant for {plugin}", f"wasm grant {plugin} {grant}", "(?i)grant|may")
+
+    def both():
+        """Whether it builds for her over both lands, once all of them are there again."""
+        told = [helper.agent.call("souledit_build", **build_, **{"for": "anna"}) for build_, _, _ in lands.values()]
+        return all(well for well, _ in told) or time.sleep(1)
+
+    check("with them it builds", until(30, both), "it does not")
+    helper.has("in her region and where nobody has one", *lands["path"][1:], {"gravel": 30, "air": 10})
+    there = helper.counts(*lands["line"][1:])
+    check("and not in the plot of somebody else", there.get("glass", 0) == 0, there)
+    server.stop()
+    return server
+
+
 def bounds(name):
     """A key with an area and few blocks an hour, and builds with biomes and entities."""
     server = begin(name, ["SOULEDIT"], HUGE, FREE)
@@ -529,7 +598,7 @@ def bounds(name):
 
 
 if __name__ == "__main__":
-    ALL = {trial.__name__: trial for trial in (builds, alone, stops, trusts, plots, bounds)}
+    ALL = {trial.__name__: trial for trial in (builds, alone, stops, trusts, plots, grants, bounds)}
     names = sys.argv[1:] or list(ALL)
     if any(name not in ALL for name in names):
         sys.exit(__doc__)

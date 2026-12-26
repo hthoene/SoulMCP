@@ -32,6 +32,8 @@ impl std::fmt::Debug for Eyes<'_> {
 pub struct Seen {
     /// The value; `None` if it is not shown.
     pub value: Option<Data>,
+    /// What waits in the file in its place, if that is another one.
+    pub stored: Option<Data>,
     /// What has to be known about it.
     pub note: Option<String>,
     /// Whether it is a text somebody can have written.
@@ -149,7 +151,13 @@ impl<'a> Eyes<'a> {
             return Some(note("hidden: it is about a world your key may not touch"));
         }
         let name = field.name();
-        let (shown, is_hidden) = self.cleaned(name, value);
+        let (shown, mut is_hidden) = self.cleaned(name, value);
+        let stored = stamped.stored.as_ref();
+        let stored = stored.map(|stored| self.cleaned(name, stored));
+        let stored = stored.map(|(stored, hides)| {
+            is_hidden |= hides;
+            stored
+        });
         let mut notes = Vec::new();
         if is_hidden {
             notes.push("a part is hidden from you, so you cannot change it".to_owned());
@@ -158,10 +166,9 @@ impl<'a> Eyes<'a> {
                         which are lost if you change it";
             notes.push(note.to_owned());
         }
-        if let Some(stored) = &stamped.stored {
-            let (stored, _) = self.cleaned(name, stored);
+        if let Some(stored) = &stored {
             let when = stamped.counts.as_ref().and_then(describe::later);
-            let stored = soulkit_api::tools::json::from_data(stored);
+            let stored = soulkit_api::tools::json::from_data(stored.clone());
             notes.push(format!(
                 "the file has {stored} already, which counts {}",
                 when.unwrap_or("later")
@@ -183,6 +190,7 @@ impl<'a> Eyes<'a> {
         let mut seen = Seen {
             is_foreign: is_written(shape.as_ref(), &shown),
             value: Some(shown),
+            stored,
             note: None,
             is_whole: !is_hidden,
         };

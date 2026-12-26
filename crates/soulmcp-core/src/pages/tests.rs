@@ -133,6 +133,23 @@ fn a_change_goes_out_with_the_versions_of_what_was_seen() {
 }
 
 #[test]
+fn what_an_admin_has_written_into_the_file_is_not_lost() {
+    let (site, view) = (site(), view("by-hand"));
+    let mut eyes = Eyes::new(&view, &world);
+    let mut now = values(&[("priority", 5.into())]);
+    let priority = now.values.get_mut("priority").unwrap();
+    priority.stored = Some(8.into());
+    let mut try_it = |from: Data| {
+        let set = data!({ "priority": data!({ "from": from, "to": 6 }) });
+        let edit = edit(&data!({ "page": "regions", "object": "spawn", "set": set }));
+        wanted(&site, Some(&now), edit, &mut eyes)
+    };
+    let refused = try_it(5.into()).unwrap_err();
+    assert!(refused.contains("priority is 8 in the file"), "{refused}");
+    assert!(try_it(8.into()).is_ok());
+}
+
+#[test]
 fn a_forged_name_or_text_is_never_among_our_words() {
     let (site, view) = (site(), view("forged"));
     let mut eyes = Eyes::new(&view, &world);
