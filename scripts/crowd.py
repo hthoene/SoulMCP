@@ -80,8 +80,9 @@ def crowd(name):
     why = [line for line in (server.folder / "players.log").read_text().splitlines() if "note: run with" not in line]
     report("     why:", why[:6])
     # Operators may use the commands. Their agents get nothing else of it.
+    start = [server.say(f"op {one}") for one in who][0]
     for one in who:
-        server.say(f"op {one}")
+        server.wait_for(f"Made {one} a server operator", 20, start)
     keys = {at: [(at + step) % KEYS for step in range(TRUSTS)] for at in range(PLAYERS)}
     few = [at for at in range(PLAYERS) if at % 5 == 0]
 

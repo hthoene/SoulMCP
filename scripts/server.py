@@ -27,13 +27,13 @@ import urllib.request
 from project import ID, ROOT, TARGET
 
 # No release has the plugin interface of this branch yet: until then SOULSHALE names a server that has it.
-RELEASE = "0.1.0-beta.39"
+RELEASE = "0.1.0-beta.40"
 GAME = "26.4.1"
 BUILDS = {
-    ("Linux", "x86_64"): ("linux-x86_64-gnu", "707b0efe4b9279966cfadf1fce92de9132593a3b30dc22ce1ed2e01c07f987d4"),
-    ("Linux", "aarch64"): ("linux-aarch64-gnu", "21b9d6bf865629d586b512fb4ef2f5088d69dea4534636105a64588a8a8efd02"),
-    ("Darwin", "arm64"): ("macos-aarch64", "ce3de8419a689b6ddeb1e8a738ed69d31c1e0242f2c96eb3e211d862efe16a52"),
-    ("Darwin", "x86_64"): ("macos-x86_64", "ff57383f2ddebff1b2331afbdd420784cc4b03f5a9c05d28a0b80f1cc5d271b7"),
+    ("Linux", "x86_64"): ("linux-x86_64-gnu", "c35786199907934ac91a0741193dbb7cbe5101fe22f11746716e389fdd5b2c8d"),
+    ("Linux", "aarch64"): ("linux-aarch64-gnu", "7b00c8e2348addd9c8d62e3fe0bfbc75bf3963f285d5158c662f020bf8dc4889"),
+    ("Darwin", "arm64"): ("macos-aarch64", "452955fc258ebef066cf558cce38766134028c05fc7909a350773cdfa19b4e6c"),
+    ("Darwin", "x86_64"): ("macos-x86_64", "63bae64f010685294f1f12bc6685eec6f672567ae8512dc1461802a9b4d05bcc"),
 }
 SETTINGS = """online-mode=false
 level-type=minecraft\\:flat
@@ -141,10 +141,7 @@ class Server:
 
     def run(self, console=False, wait=START_SECONDS):
         """Starts the program, again after a stop, with everything as it was left."""
-        if self.reader:
-            # It still says of a killed server that it has ended, which must not count for this one.
-            self.reader.join()
-        self.lines, self.has_ended = [], False
+        self.lines, self.ended = [], None
         self.news = threading.Condition()
         lock = self.claim()
         self.process = subprocess.Popen(
@@ -177,8 +174,8 @@ class Server:
                     self.lines.append(line)
                     self.news.notify_all()
         with self.news:
-            # Another one may run by now.
-            self.has_ended |= process is self.process
+            # Another one may run by now, or be about to.
+            self.ended = process
             self.news.notify_all()
 
     def wait_for(self, pattern, seconds, start=0):
@@ -189,7 +186,7 @@ class Server:
 
         with self.news:
             # Nothing more comes of a server that has ended.
-            self.news.wait_for(lambda: find() or self.has_ended, seconds)
+            self.news.wait_for(lambda: find() or self.ended is self.process, seconds)
             if line := find():
                 return line
         self.process.kill()

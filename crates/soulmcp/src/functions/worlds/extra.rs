@@ -19,7 +19,7 @@ use soulmcp_core::told::Stop;
 use soulmcp_core::undo::sync;
 use soulmcp_core::worlds::{in_settings, on_disk};
 
-use super::super::places::{self, is_loaded, key};
+use super::super::places::{self, is_in_use, is_loaded, key};
 use super::super::players::Known;
 use super::super::tick::{Awake, between_ticks, failed, look};
 use crate::heard;
@@ -219,7 +219,7 @@ fn empty(call: &Call<'_>, world: World) -> Result<Vec<String>, Stop> {
     }
 }
 
-/// Unloads a world and waits until nothing of it is open any more. Answers which players had to
+/// Unloads a world and waits until all of it is written and nothing of it is open any more. Answers which players had to
 /// leave it.
 pub fn unload(call: &Call<'_>, extra: &Extra, world: World) -> Result<Vec<String>, Stop> {
     let _awake = Awake::hold()?;
@@ -227,7 +227,14 @@ pub fn unload(call: &Call<'_>, extra: &Extra, world: World) -> Result<Vec<String
     heard::ask_again(&extra.id);
     world.unload(true).map_err(failed)?;
     let start = Instant::now();
-    while is_loaded(world) {
+    let mut has_left = false;
+    while is_in_use(&extra.id) {
+        let is_there = is_loaded(world);
+        if has_left && is_there {
+            let why = "The server keeps the world, since it could not write all of it. Its console says why.";
+            return Err(Stop::refused(why));
+        }
+        has_left |= !is_there;
         let said = heard::unloading(&extra.id);
         if said.as_ref().is_some_and(|said| said.is_cancelled) {
             return Err(Stop::refused(
@@ -289,8 +296,8 @@ pub fn move_folder(call: &Call<'_>, id: &str, from: &Path, to: &Path) -> Result<
     let moved = between_ticks(call, move || {
         if heard::is_backup_running() {
             Err("A backup is running.".to_owned())
-        } else if loaded(&own).is_some() {
-            Err("The world is loaded again.".to_owned())
+        } else if is_in_use(&own) {
+            Err("The server has the world open again, or still writes it.".to_owned())
         } else if end.exists() {
             Err(format!("There is something at {} already.", end.display()))
         } else {

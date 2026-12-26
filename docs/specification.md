@@ -2,7 +2,7 @@
 
 SoulMCP is a native Soulshale plugin. It lets an AI agent (Claude, Codex, ChatGPT, Gemini, an editor, a program of one's own) work on a Minecraft server through the Model Context Protocol (MCP), as far as the owner of the server allows. Other plugins add functions of their own.
 
-State: 2026-12-25. MCP revision 2026-07-28; Soulshale at `f9ba0d650` (after beta.40); SoulKit 0.5.1. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is built; section 20.5 has its results.
+State: 2026-12-25. MCP revision 2026-07-28; Soulshale at `9cda56bad` (`dev` after beta.40); SoulKit 0.5.1. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is built; section 20.5 has its results.
 
 ## Contents
 
@@ -654,9 +654,9 @@ Each of these comes from the plugin itself, through the interface of section 16.
 
 | Plugin | Functions | Today | Step |
 |---|---|---|---|
-| **SoulEdit** | `look`, `build` (shapes, drawings of layers and clipboards in steps that one undo takes back), `undo`, `redo`, `builds`, `copy`, `schematics`, `load`, `save` | yes, in SoulEdit after 0.2.1 | S3 |
-| **SoulGuard** | `place` (regions at a place), `may` ("may this player do this here?"), `flags` and their meaning; regions are changed on its pages | yes, in SoulGuard after 0.3.0 | S5 |
-| **SoulPlots** | `areas`, `plot`, `plots`, `flags`; `claim`, `change` (members, flags, name), `merge`, `clear`, `delete`, `unlink`. Work on the ground of a plot cannot be stopped once it has begun | yes, in SoulPlots after 0.1.0 | S5 |
+| **SoulEdit** | `look`, `build` (shapes, drawings of layers and clipboards in steps that one undo takes back), `undo`, `redo`, `builds`, `copy`, `schematics`, `load`, `save` | yes, since SoulEdit 0.3.0 | S3 |
+| **SoulGuard** | `place` (regions at a place), `may` ("may this player do this here?"), `flags` and their meaning; regions are changed on its pages | yes, since SoulGuard 0.4.0 | S5 |
+| **SoulPlots** | `areas`, `plot`, `plots`, `flags`; `claim`, `change` (members, flags, name), `merge`, `clear`, `delete`, `unlink`. Work on the ground of a plot cannot be stopped once it has begun | yes, since SoulPlots 0.2.0 | S5 |
 | **SoulWorlds** | create, load, copy, delete worlds, inventories per group | ours, as soon as it exists | S6 |
 | **Structures of the game** | save, place, list | yes | S5 |
 

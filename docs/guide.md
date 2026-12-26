@@ -213,7 +213,7 @@ With free commands an agent of the level `full` can also write data packs and sw
 
 ## Building
 
-With [SoulEdit](https://github.com/hthoene/SoulEdit) on the server, a version after 0.2.1, agents of the levels `build` and `operate` can build. Tell them what and where: *"Build a small house of oak beside the spawn."* SoulMCP needs no setting for it.
+With [SoulEdit](https://github.com/hthoene/SoulEdit) on the server, version 0.3.0 or newer, agents of the levels `build` and `operate` can build. Tell them what and where: *"Build a small house of oak beside the spawn."* SoulMCP needs no setting for it.
 
 - **One build, one undo.** Say "take it back", and the agent undoes its last build. It has a history of its own; `//undo` of players and that of agents never touch each other.
 - **What belongs to somebody is left out:** regions with owners or members of SoulGuard, and plots of SoulPlots. The agent says how much and whose. If you want just that place changed, say so: then SoulMCP asks a person, who sees whose it is.

@@ -19,6 +19,12 @@ pub fn is_loaded(world: World) -> bool {
     known.is_ok() && flags & world_flag::LOADED != 0
 }
 
+/// Whether the server may still write into the folder of the world with this id. It does so for a
+/// while after the world is no longer loaded.
+pub fn is_in_use(id: &str) -> bool {
+    World::find(id).is_ok()
+}
+
 /// All loaded worlds a key may touch, the main world first.
 pub fn seen(call: &Call<'_>) -> Vec<(World, String)> {
     let all = World::all().unwrap_or_default().into_iter();
