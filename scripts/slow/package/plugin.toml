@@ -1,0 +1,9 @@
+# The package description. `scripts/package.sh` fills in the version.
+id = "slow"
+name = "Slow"
+version = "@version@"
+api = "1.0"
+library = "slow"
+threading = "concurrent"
+description = "Is there for the trials of SoulMCP."
+website = "https://github.com/hthoene/SoulMCP"

@@ -1,0 +1,20 @@
+[package]
+name = "slow"
+description = "The plugin of the trials whose pages answer late, or never: as the console tells it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+soulkit = { workspace = true, features = ["config"] }
+soulkit-api.workspace = true
+soulkit-server.workspace = true
+
+[lints]
+workspace = true

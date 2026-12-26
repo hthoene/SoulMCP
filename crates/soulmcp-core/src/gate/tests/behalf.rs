@@ -83,7 +83,8 @@ fn an_agent_builds_for_a_player_only_while_they_trust_it() {
         // Whoever is not there, does not trust it or does not exist: the same words for all.
         let refused = ask(&anna);
         assert!(
-            refused.contains("no player anna in the game lets you"),
+            refused.contains("no player anna in the game lets you")
+                && refused.contains("Do not do it without `for` instead"),
             "{refused}"
         );
         server

@@ -194,8 +194,8 @@ fn input(function: &Function) -> Value {
     if crate::gate::heeds(&function.tool, &Bound::Player) {
         schema["properties"][FOR] = json!({
             "type": "string",
-            "description": "The player on whose behalf you do it, if they asked you to and trust your \
-                key: then only what they may.",
+            "description": "The player who asked you for it. It is then done on their behalf: only what \
+                they may, and theirs to take back. They have to trust your key.",
         });
     }
     schema

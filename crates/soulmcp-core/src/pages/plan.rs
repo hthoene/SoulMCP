@@ -12,7 +12,8 @@ use crate::view::View;
 record! {
     /// Another value.
     pub struct NewValue {
-        /// The value as pages.read has shown it; left out if there was none.
+        /// The value as pages.read has shown it, or the one in the file if its note names another; left
+        /// out if there was none.
         from: Option<Data>,
         /// The new one.
         to: Data,
@@ -103,20 +104,24 @@ pub fn wanted(
         }
         let seen = eyes.see(field, stamped, true).unwrap_or_default();
         if stamped.is_known() && (seen.is_whole || seen.value.is_none() && seen.note.is_none()) {
-            // Of a value that waits in the file that one is replaced.
-            let stored = stamped.stored.as_ref();
-            let is_seen = match (from, &seen.value) {
+            // A value that waits in the file is the one that is replaced, so that nobody writes over
+            // it who knows only what is in force.
+            let stored = seen.stored.as_ref();
+            let is_seen = match (from, stored.or(seen.value.as_ref())) {
                 (None, None) => true,
-                (Some(from), Some(value)) => {
-                    is_same(from, value) || stored.is_some_and(|stored| is_same(from, stored))
-                }
+                (Some(from), Some(value)) => is_same(from, value),
                 _ => false,
             };
             if !is_seen {
-                let now = seen.value.as_ref();
-                others.push(match now {
-                    Some(now) => format!("{path} is {}", short(now)),
-                    None => format!("{path} is not set"),
+                others.push(match (stored, &seen.value) {
+                    (Some(stored), _) => {
+                        format!(
+                            "{path} is {} in the file, which does not count yet",
+                            short(stored)
+                        )
+                    }
+                    (None, Some(now)) => format!("{path} is {}", short(now)),
+                    (None, None) => format!("{path} is not set"),
                 });
             }
             return Ok(stamped.version.clone());

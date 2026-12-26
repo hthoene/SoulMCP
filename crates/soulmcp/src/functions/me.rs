@@ -85,7 +85,7 @@ impl Own for Me {
     type Output = Answer;
 
     fn tool() -> Tool {
-        let text = "What your key may do here, and what a person has to agree to first.";
+        let text = "What your key may do here, and what a person has to agree to first. In limits 0 means no limit.";
         Tool::read("me", text).title("Own rights")
     }
 

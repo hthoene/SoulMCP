@@ -750,6 +750,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
+name = "slow"
+version = "0.2.0"
+dependencies = [
+ "soulkit",
+ "soulkit-api",
+ "soulkit-server",
+]
+
+[[package]]
 name = "soulkit"
 version = "0.7.0"
 source = "git+https://github.com/hthoene/SoulKit?rev=25065f5563031b722be5bcfa39d2e134bb59a5fa#25065f5563031b722be5bcfa39d2e134bb59a5fa"
