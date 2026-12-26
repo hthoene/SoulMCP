@@ -173,6 +173,24 @@ fn a_player_gives_only_what_they_have() {
 }
 
 #[test]
+fn what_nobody_has_typed_at_the_console_lifts_nothing() {
+    let state = state("untyped");
+    let mut console = Somebody::console(Arc::clone(&state));
+    says(&console, "/soulmcp key create helper look");
+    console.attended = Some(false);
+    let said = says(&console, "/soulmcp key unlock helper all");
+    assert!(said.contains("not by RCON"), "{said}");
+    let said = says(&console, "/soulmcp key level helper full");
+    assert!(said.contains("not by RCON"), "{said}");
+    // An older server does not tell it.
+    for attended in [Some(true), None] {
+        console.attended = attended;
+        let said = says(&console, "/soulmcp key unlock helper secrets");
+        assert!(said.contains("secrets is lifted for helper"), "{said}");
+    }
+}
+
+#[test]
 fn only_a_player_who_has_read_the_question_lets_an_agent_build_for_them() {
     let state = state("trust");
     let console = Somebody::console(Arc::clone(&state));

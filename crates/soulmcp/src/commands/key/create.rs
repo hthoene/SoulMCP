@@ -33,7 +33,7 @@ arguments! {
 
 pub const COMMAND: Command = Command::new(&["key create"], "soulmcp.key.create", |given, call| {
     let input = Input::read(given)?;
-    let (state, from) = (Arc::clone(call.own()), From::now());
+    let (state, from) = (Arc::clone(call.own()), From::of(call.caller()));
     Ok(Outcome::later(move |caller| {
         let (secret, hash) = new_secret().map_err(refused)?;
         let lifted: &[About] = if input.unlocked.is_some() { LOCKS } else { &[] };

@@ -29,7 +29,7 @@ fn change(
     change: Change,
     done: impl FnOnce(Message) -> Message + Send + 'static,
 ) -> Outcome<SoulMcp> {
-    let (state, from) = (Arc::clone(call.own()), From::now());
+    let (state, from) = (Arc::clone(call.own()), From::of(call.caller()));
     Outcome::later(move |caller| {
         let changed = as_sender(caller, from, |by| state.core.change(&id, change, by));
         changed.map_err(refused)?;

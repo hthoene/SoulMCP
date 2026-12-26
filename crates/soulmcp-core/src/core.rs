@@ -33,8 +33,8 @@ const ID_LETTERS: usize = 8;
 pub enum By<'a> {
     /// Somebody who types on the console, which may give everything.
     Console,
-    /// The console from afar, over RCON or the control socket: as the console, but what only the
-    /// console may do it may not.
+    /// The console without anybody who types there, such as RCON or a scheduled task: as the console,
+    /// but what only the console may do it may not.
     Remote,
     /// A player, who gives only what they may do themself.
     Player {

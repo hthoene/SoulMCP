@@ -1358,7 +1358,7 @@ def leftover(name):
 
 
 def remote(name):
-    """The console from afar, over RCON or the control socket, opens no lock."""
+    """The console without anybody who types there opens no lock: RCON, the control socket, a scheduled task, a function."""
     own = TARGET / "server" / f"{name}-own"
     own.mkdir(parents=True, exist_ok=True)
     (own / "soulshale.toml").write_text('[admin]\ncontrol-socket = "control.sock"\n')
@@ -1400,7 +1400,24 @@ def remote(name):
                 next(answer for answer in answers if json.loads(answer).get("id") == 1)
 
     keys = server.folder / "plugins/soulmcp/keys.toml"
-    for way, say in (("rcon", rcon), ("socket", control)):
+    tasks = iter(range(1000))
+
+    def task(command):
+        name = f"task{next(tasks)}"
+        server.expect("a scheduled task", f'soulshale schedule add {name} command "daily 04:00" {command}', name)
+        server.say(f"soulshale schedule run {name}")
+
+    pack = server.folder / "world/datapacks/lines"
+    lines_of = pack / "data/lines/function/line.mcfunction"
+
+    def function(command):
+        lines_of.parent.mkdir(parents=True, exist_ok=True)
+        (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "", "min_format": 100, "max_format": 999}}))
+        lines_of.write_text(command + "\n")
+        server.expect("the function is there", "minecraft:reload", "(?i)reload")
+        server.say("function lines:line")
+
+    for way, say in (("rcon", rcon), ("socket", control), ("task", task), ("function", function)):
         say(f"soulmcp key create {way} look")
         server.check(f"{way}: a key like any other", until(10, lambda: keys.is_file() and way in keys.read_text()), "none")
         refused = [f"key unlock {way} all", f"key confirm {way} never", f"key level {way} full",
@@ -1410,7 +1427,7 @@ def remote(name):
         for line in lines:
             start = len(server.lines)
             say(line)
-            is_told = until(10, lambda: any("not RCON or the control socket" in l for l in server.lines[start:]))
+            is_told = until(10, lambda: any("not by RCON" in l for l in server.lines[start:]))
             server.check(f"{way}: {line}", is_told, server.lines[start:])
         text = re.sub("(?m)^#.*\\n", "", keys.read_text())
         opened = re.search(r"lifted|never|full|see\.private|ask-in-program", text) or f"{way}2" in text or f"{way}3" in text

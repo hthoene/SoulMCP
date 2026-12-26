@@ -5,6 +5,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 ## Unreleased
 
 - **Needs a Soulshale newer than 0.1.0-beta.39.** On beta.39 this version does not start.
+- **Only what somebody types on the console lifts locks:** a scheduled task, a function of a data pack or another plugin no longer can, nor give the level `full`, `never` or a new secret to a key that has more. This needs a Soulshale after 0.1.0-beta.40; before, only RCON and the control socket are told apart. The log calls such lines "console, not typed there".
 - `chat.read` and `log.read` understand lengths of time with several units, such as `1d12h`, and weeks and years, `2w` and `1y`.
 - The new setting `messages.default-language` says what players read whose own language has no texts.
 - **Fixed: `pages.change` could overwrite what an admin had written into a settings file and not loaded yet.** The value from which the agent begins is now compared with the one in the file, and the refusal names it.

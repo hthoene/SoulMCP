@@ -180,8 +180,8 @@ Some things are kept from every agent, also from one with the level `full`. You 
 - `soulmcp key unlock helper secrets` lifts one, `all` lifts all of them. The console says what each means.
 - `soulmcp key create helper full claude unlocked` makes a key with all of them lifted. The level still decides which functions it has: `look … unlocked` still changes nothing.
 - `/soulmcp key lock helper all` puts them back. `/soulmcp key rights helper` shows what is lifted.
-- **Only the console itself does this:** no player, not RCON and not the control socket of Soulshale. If the console in your panel is refused, it goes over one of these; type it where the server runs. The same holds for the level `full`, and for a new secret of a key that has either.
-- **Scheduled tasks and other plugins** can run lines as the console, and Soulshale does not tell SoulMCP which lines those are. Whoever may add tasks or plugins can lift locks.
+- **Only somebody who types on the console does this:** no player, not RCON, not the control socket of Soulshale, no scheduled task, no function and no other plugin. If the console in your panel is refused, it goes over one of these; type it where the server runs. The same holds for the level `full`, and for a new secret of a key that has either.
+- **On Soulshale 0.1.0-beta.40 and older** SoulMCP cannot tell lines of scheduled tasks, functions and other plugins from typed ones. Whoever may add those can lift locks there.
 
 ## Building
 

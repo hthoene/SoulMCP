@@ -93,7 +93,7 @@ You can change your mind at any time, without connecting again: [the guide](docs
 | `/soulmcp no 12 not today` | no. The agent reads your reason |
 | nothing | after 10 minutes it is a no |
 | `soulmcp key ask-program helper on`, on the console | you can also answer in the window of Claude Code or Codex. Whoever sits there decides then |
-| `soulmcp key unlock helper questions`, on the console | this agent never asks again |
+| `soulmcp key unlock helper questions`, on the console | this agent never asks again. Only somebody who types there can do it; on Soulshale 0.1.0-beta.40 and older a scheduled task or another plugin can, too |
 | `/soulmcp key lock helper questions` | it asks again |
 
 **To be honest:** without questions nobody stops a mistake. The agent deletes a world or bans everybody if it thinks that you want it, or if it falls for something a player has written. A deleted world can be brought back for 30 days; a sent message or a kick cannot. **And whoever may write files or install plugins can in effect do everything on your server,** which the level `full` includes: [more](docs/guide.md#files-and-plugins).

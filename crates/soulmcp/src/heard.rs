@@ -32,8 +32,9 @@ pub fn is_backup_running() -> bool {
     BACKUP.load(Ordering::Acquire)
 }
 
-/// Whether the line of the console that runs now came over RCON or the control socket. To be asked in
-/// the tick in which a command runs, not later.
+/// Whether the line of the console that runs now came over RCON or the control socket, for a server
+/// that does not say whether somebody has typed it. To be asked in the tick in which a command runs,
+/// not later.
 pub fn is_line_remote() -> bool {
     IS_REMOTE.load(Ordering::Acquire)
 }

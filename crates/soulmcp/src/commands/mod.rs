@@ -24,31 +24,30 @@ const SOULMCP: Group<SoulMcp> = Group::new(&["soulmcp"]).alone("status");
 enum From {
     /// Typed here, by a player or on the console.
     Here,
-    /// Over RCON or the control socket.
+    /// As the console, but by nobody who types there: over RCON or the control socket, by a scheduled
+    /// task, a function or another plugin.
     Afar,
 }
 
 impl From {
-    fn now() -> Self {
-        if is_line_remote() {
-            Self::Afar
-        } else {
-            Self::Here
-        }
+    fn of(caller: &dyn Caller<SoulMcp>) -> Self {
+        // An older server tells only what comes over RCON or the control socket.
+        let is_typed = caller.attended().unwrap_or_else(|| !is_line_remote());
+        if is_typed { Self::Here } else { Self::Afar }
     }
 
     /// What the console is called in the log.
     fn console(self) -> String {
         let name = match self {
             Self::Here => "console",
-            Self::Afar => "console, from afar",
+            Self::Afar => "console, not typed there",
         };
         name.to_owned()
     }
 }
 
-/// Does something as whoever typed the command: the console may give everything, from afar all but
-/// what only the console may, a player only what they may do themself.
+/// Does something as whoever typed the command: the console may give everything, what
+/// nobody has typed there all but what only the console may, a player only what they may do themself.
 fn as_sender<T>(caller: &dyn Caller<SoulMcp>, from: From, run: impl FnOnce(By<'_>) -> T) -> T {
     let id = match (caller.sender(), from) {
         (Sender::Console, From::Here) => return run(By::Console),
