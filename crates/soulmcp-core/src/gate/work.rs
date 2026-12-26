@@ -15,9 +15,11 @@ use crate::doors;
 use crate::jobs::{Asked, Job, State};
 use crate::journal::{Line, Shown, What};
 use crate::key::Hash;
+use crate::node::FUNCTION;
 use crate::register::Function;
 use crate::time;
 use crate::told::{Picture, Question, Stop, Told};
+use crate::view::View;
 
 /// How long an agent waits for long work before it gets the number of the job instead.
 pub(super) const QUICK: Duration = Duration::from_secs(5);
@@ -89,6 +91,8 @@ impl Call<'_> {
     pub fn wait_job(&self, number: u64, time: Duration) -> Option<(Far, Option<Picture>)> {
         let wanted = || self.is_wanted();
         let job = self.gate.jobs.wait(number, self.id, time, true, &wanted)?;
+        let view = self.core.view(self.id)?;
+        let job = seen(job, &view);
         let far = Far::of(&job);
         let picture = match job.state {
             State::Ended(_, told) => told.picture,
@@ -110,7 +114,11 @@ impl Call<'_> {
 
     /// All jobs of the key, the newest first.
     pub fn jobs(&self) -> Vec<Far> {
-        self.gate.jobs.of(self.id).iter().map(Far::of).collect()
+        let Some(view) = self.core.view(self.id) else {
+            return Vec::new();
+        };
+        let all = self.gate.jobs.of(self.id).into_iter();
+        all.map(|job| Far::of(&seen(job, &view))).collect()
     }
 }
 
@@ -301,6 +309,26 @@ impl Gate {
         }
         self.jobs.go_on_from(last, cut_off, Instant::now());
     }
+}
+
+/// A job as its key may see it now: what a function has answered goes with the right to it. That it
+/// has run stays, so that nobody calls it again.
+pub(super) fn seen(mut job: Job, view: &View) -> Job {
+    let name = &job.asked.function;
+    let may = match view.function(name) {
+        Some(function) => view.lacks(function).is_none(),
+        // Its plugin may only be gone for now.
+        None => view.rights.allow(&format!("{FUNCTION}{name}")),
+    };
+    if let State::Ended(_, told) = &mut job.state
+        && !told.is_error
+        && !may
+    {
+        *told = Told::error(
+            "It has run, but your key may not do this any more, so its answer is not passed on.",
+        );
+    }
+    job
 }
 
 /// The answer to a call that has not ended yet.
