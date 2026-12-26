@@ -1284,20 +1284,20 @@ def chat(name):
     check("no address is found", lines(agent, text="198.51")[0] == [], "it is")
 
     check("no deleting without a yes of the owner", "chat_delete" not in agent.functions(), agent.functions())
-    expect("the right to delete", "soulmcp key allow ear chat.delete", "")
+    expect("the right to delete", "soulmcp key allow ear chat.delete", "ear may use chat.delete")
     says(ann, "say unsigned", ben)
     told = agent.call("chat_read", limit=1)[1]
     check("what nobody has signed stays", "id" not in told["messages"][0], told)
     well, told = agent.call("chat_delete", messages=[told["last"]])
     check("and is told", not well and "can be taken back" in told, told)
-    expect("private ones, too", "soulmcp key allow ear soulmcp.see.private", "")
+    expect("private ones, too", "soulmcp key allow ear soulmcp.see.private", "ear may use soulmcp.see.private")
     says(ann, "/tell Ben secret-two", ben)
     says(ben, "/w Ann secret-three", ann)
     heard, _ = lines(agent, text="secret")
     check("from now on", heard == [("Ann", "Ben", "secret-two"), ("Ben", "Ann", "secret-three")], heard)
-    expect("not any more", "soulmcp key deny ear soulmcp.see.private", "")
+    expect("not any more", "soulmcp key deny ear soulmcp.see.private", "ear may no longer use soulmcp.see.private")
     check("they are gone", lines(agent, text="secret")[0] == [], "they are not")
-    expect("the right again", "soulmcp key allow ear soulmcp.see.private", "")
+    expect("the right again", "soulmcp key allow ear soulmcp.see.private", "ear may use soulmcp.see.private")
     check("for good", lines(agent, text="secret")[0] == [], "they are not")
 
     for line in ("/party chat secret-four", "/auth secret-five", "/list uuids"):
@@ -1333,11 +1333,10 @@ def chat(name):
     check("hides everything again", "/party <hidden>" in text and "secret-five" not in text, text)
     expect("it goes", "soulmcp key remove reader", "")
 
-    expect("nobody may read it", "soulmcp key deny ear chat.read", "")
+    expect("nobody may read it", "soulmcp key deny ear chat.read", "ear may no longer use chat.read")
     says(ann, "say between", ben)
-    expect("somebody may", "soulmcp key allow ear chat.read", "")
+    expect("somebody may", "soulmcp key allow ear chat.read", "ear may use chat.read")
     says(ann, "say afterwards", ben)
-    until(5, lambda: lines(agent)[0])
     check("only what came after", lines(agent)[0] == [("Ann", None, "afterwards")], lines(agent)[0])
     server.stop()
     check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
