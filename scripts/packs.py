@@ -44,7 +44,8 @@ def begun(name, settings=""):
         well, told = agent.call(function, **given)
         if not (well and told.get("state") == WAITS):
             return False, told, None
-        until(5, lambda: any("waits for you" in one for one in server.lines[start:]))
+        # The last line of a question, with the answers to click.
+        until(5, lambda: any("· details" in one for one in server.lines[start:]))
         question = " ".join(server.lines[start:])
         server.say(f"soulmcp yes {told['job']}")
         told = agent.call("jobs_wait", job=told["job"], seconds=50)[1]
