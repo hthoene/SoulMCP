@@ -5,6 +5,7 @@
 //! UTC, so all of a file is of the day it was last written.
 
 mod about;
+mod own;
 
 use std::collections::HashMap;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -224,6 +225,11 @@ pub fn read(
         for line in more.iter().rev() {
             whole.push('\n');
             whole.push_str(line.trim_end());
+        }
+        let is_own = is_by(own::PLUGIN) && head.level <= Level::Info;
+        if is_own && !hide.sees_private() {
+            // With its indent, which only lines have that belong to one before.
+            whole = own::without_input(whole.trim_end());
         }
         let text = hide.text(whole.trim());
         let has = |part: &str| text.to_lowercase().contains(&part.to_lowercase());

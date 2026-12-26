@@ -4,6 +4,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
+- **Fixed: `log.read` showed what other agents had given to a function.** A question to a person stands on the console with all of it, and so in the log, where every key from the level `look` on could read it. Without `soulmcp.see.private` a key now reads only who asked and for which function. The same holds for `/soulmcp details`, answers to commands and `log.also-console`, and for lines 0.1.0 has already written. People see all of it as before.
 - `events.wait`: an agent waits until something happens and is told at once: a player joins, dies, writes or types a command, ticks get slow, a restart is planned, a backup or a job of its own ends. It hears only what its key could look up, and nothing more as soon as a right is gone. What nobody waits for costs nothing. `events.slow-ms` says from when on ticks are slow.
 - Resources: in Claude Code `@soulmcp:soulmcp://server/status`, `players`, `worlds`, `log/latest`, `log/warnings` and `map`.
 - Prompts: in Claude Code `/mcp__soulmcp__lag`, `check`, `build` and `player` are ready-made tasks.
