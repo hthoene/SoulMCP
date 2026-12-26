@@ -1,8 +1,8 @@
-//! The way back of bans that were lifted: everybody is banned again, each for their own reason.
+//! The way back of bans that were lifted: everybody is banned again, each as before.
 
 use serde_json::{Value, json};
 use soulmcp_core::gate::Call;
-use soulmcp_core::players::{Ban, Banned};
+use soulmcp_core::players::{Ban, Banned, written};
 use soulmcp_core::told::{Question, Stop};
 use soulmcp_core::undo::{How, Undo};
 
@@ -26,6 +26,8 @@ pub fn bans(bans: &[Ban]) -> How {
             Banned::Address(address) => json!({ "ip": address }),
         };
         entry["reason"] = json!(ban.reason);
+        entry["source"] = json!(ban.by);
+        entry["expires"] = json!(ban.until.map(written));
         entry
     };
     How {
@@ -63,18 +65,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_lifted_ban_comes_back_with_its_reason() {
-        let ban = |who, reason: Option<&str>| Ban {
+    fn a_lifted_ban_comes_back_as_it_was() {
+        let ban = |who, reason: Option<&str>, until| Ban {
             who,
             since: None,
-            by: String::new(),
-            until: None,
+            by: "Console".to_owned(),
+            until,
             reason: reason.map(str::to_owned),
         };
         let (id, name) = (7, "Rex".to_owned());
         let all = [
-            ban(Banned::Player { id, name }, Some("Fly \"hack\"")),
-            ban(Banned::Address("198.51.100.7".to_owned()), None),
+            ban(
+                Banned::Player { id, name },
+                Some("Fly \"hack\""),
+                Some(1_798_761_600),
+            ),
+            ban(Banned::Address("198.51.100.7".to_owned()), None, None),
         ];
         assert_eq!(read(&bans(&all).data), all);
     }

@@ -4,7 +4,6 @@
 # n number, b yes or no, l list of texts, p position, o fields, a/b/c one of these words.
 # In the answer $field is what was given; one that begins with NO is a refusal.
 
-server.memory | read | Where the memory of the server goes: chunks, entities, plugins, caches. | | {"parts":[{"what":"chunks","mb":1340},{"what":"plugins","mb":410},{"what":"entities","mb":120}]}
 server.maintenance | danger | Switches maintenance on or off. While it is on, only operators can join, and everybody else is sent away. | on!:b=Whether it shall be on.; reason:s=What players read. | {"on":"$on"}
 server.pregenerate | change | Generates an area of a world in advance, so that exploring it is smooth later. Says how far it is when called again. | world!:s=The world.; x:i=The x of the middle.; z:i=The z of the middle.; radius!:i=Blocks from the middle.; cancel:b=Stop the one that runs. | {"job":12,"state":"running","chunks":15876}
 server.keep-awake | change | Keeps an empty server from falling asleep for a while. | minutes!:i=How long, up to 1440. | {"awake-for-minutes":"$minutes"}
@@ -12,8 +11,6 @@ players.operator | danger | Makes a player an operator or takes it away. Operato
 players.set | change | Changes the state of a player who is online: game mode, health, hunger, experience, effects. | player!:s=The name.; game-mode:survival/creative/adventure/spectator=The new game mode.; health:n=0 to 20.; food:i=0 to 20.; levels:i=Levels of experience.; effect:s=An effect to give, such as speed. | {"player":"$player","changed":true}
 players.inventory | read | What a player carries, wears and has in the ender chest, also if they are offline. | player!:s=The name.; part:inventory/armour/ender-chest=Only this part. | {"player":"$player","ender-chest":[{"slot":0,"item":"minecraft:diamond","count":23},{"slot":1,"item":"minecraft:shulker_box","count":1},{"slot":13,"item":"minecraft:elytra","count":1}]}
 players.items | change | Gives items to a player, takes some away or moves them. The state before is kept. | player!:s=The name.; action!:give/take/move=What to do.; item!:s=The item, such as minecraft:bread.; count:i=How many. | {"player":"$player","done":true}
-players.spawn-point | change | Shows or sets where a player comes back to life. | player!:s=The name.; world:s=The world.; position:p=The new place. | {"player":"$player","world":"world","position":[8,65,-3]}
-chat.delete | change | Takes back a message of the chat, so that players do not see it any more. | player!:s=Who has written it.; text!:s=A part of the message. | {"deleted":1}
 rights.check | read | Whether a player holds a right, and what gives it to them. | player!:s=The name.; right!:s=The right, such as essentials.fly. | {"player":"$player","right":"$right","holds":false}
 rights.groups | read | The groups of a player, or all groups with their members and rights. | player:s=Only of this player. | {"groups":[{"name":"default","members":412},{"name":"builders","members":9},{"name":"moderators","members":4}]}
 rights.change | danger | Gives a player or a group a right, takes it away, or puts a player into a group. | player:s=The player.; group:s=The group.; right:s=The right.; join:s=The group the player shall be in.; allow:b=False takes it away. | {"changed":true}
@@ -36,7 +33,6 @@ datapacks.list | read | The data packs of the server and whether they are on. | 
 datapacks.write | danger | Writes a file of a data pack and checks it. | pack!:s=The pack.; path!:s=The file in it.; text!:s=Its content. | {"written":"$path","problems":[]}
 datapacks.switch | danger | Switches a data pack on or off for the whole server. | pack!:s=The pack.; on!:b=Whether it shall be on. | {"pack":"$pack","on":"$on"}
 plugins.api-list | read | What plugins offer to each other, for functions that have no description for you. | plugin:s=Only of this plugin. | {"interfaces":[]}
-backups.list | read | The backups there are, with time and size. | | {"backups":[{"name":"2026-12-24-0400","size-mb":812},{"name":"2026-12-23-0400","size-mb":809}]}
 backups.restore | danger | Puts a backup in the place of the worlds, at the next start. The state before is kept. | name!:s=The backup.; world:s=Only this world. | {"restores":"$name","at":"the next start"}
 schedule.list | read | What the server does by itself at certain times. | | {"tasks":[]}
 schedule.add | danger | Lets the server do something by itself at certain times, such as a backup every night: a backup, a restart or a command. | when!:s=Such as daily 04:00, or every 30m.; do!:backup/restart/command=What to do.; command:s=The command, if it is one. | {"task":3,"when":"$when","do":"$do"}

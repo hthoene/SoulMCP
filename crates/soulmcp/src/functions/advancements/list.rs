@@ -30,7 +30,7 @@ record! {
         player: Option<String>,
         /// Which ones of the player.
         only: Only = Only::All,
-        /// A part of the id, such as `end/`, or of the title of a data pack.
+        /// A part of the id, such as `end/`, or of the title and what has to be done, in English.
         search: Option<String>,
         /// Also those players do not see, which only give recipes or work for a data pack.
         hidden: bool = false,
@@ -44,7 +44,9 @@ record! {
     pub struct Row {
         /// Its id, for advancements.grant. Those of the game are named after what has to be done.
         id: String,
-        /// Its title and what has to be done, if a data pack has written them.
+        /// Its title and what has to be done, as the game has them in English.
+        title: Option<String>,
+        /// The same if a data pack has written it.
         text: Option<Quote>,
         /// Whether the player has it.
         done: Option<bool>,
@@ -79,6 +81,7 @@ fn row(call: &Call<'_>, one: &Advancement, has: Option<&BTreeSet<String>>) -> Ro
     let text = one.text.as_deref();
     Row {
         id: plain(&one.id),
+        title: one.title.clone(),
         text: text.map(|text| Quote::new(call, "text of an advancement", text)),
         done: is_done,
         progress,
@@ -106,8 +109,10 @@ impl Own for List {
         let part = input.search.map(|part| part.trim().to_lowercase());
         let mut found = all().map_err(failed)?;
         found.retain(|one| {
-            let title = one.text.as_deref().unwrap_or_default().to_lowercase();
-            let fits = |part: &String| title.contains(part) || one.id.contains(part.as_str());
+            let texts = [&one.title, &one.text].into_iter().flatten();
+            let texts: Vec<_> = texts.map(|text| text.to_lowercase()).collect();
+            let in_text = |part: &String| texts.iter().any(|text| text.contains(part));
+            let fits = |part: &String| one.id.contains(part.as_str()) || in_text(part);
             (input.hidden || one.is_shown) && part.as_ref().is_none_or(fits)
         });
         found.sort_by(|one, other| one.id.cmp(&other.id));

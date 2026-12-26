@@ -18,6 +18,7 @@ Minecraft's EULA (https://aka.ms/MinecraftEULA).
 """
 
 import base64
+import calendar
 import contextlib
 import http.client
 import json
@@ -233,6 +234,12 @@ def looks(name):
     looked("an entity", "entity", "zombie", lambda told: told["about"]["category"] == "monster" and told["total"] > 3)
     looked("a biome", "biome", "minecraft:plains", lambda told: told["about"]["temperature"] == 0.8)
     looked("an enchantment", "enchantment", "sharp", lambda told: told["about"]["max_level"] == 5)
+    looked("a name players read", "block", "Block of Quartz", lambda told: told["names"] == ["quartz_block"]
+                  and told["about"]["called"] == "Block of Quartz")  # fmt: skip
+    looked("a part of it", "item", "music disc", lambda told: told["total"] > 10)
+    looked("what is made, by that name", "recipe", "Jack o'Lantern", lambda told: told["recipes"][0]["makes"] == "jack_o_lantern")
+    tells("what the memory is used for", "server_status", lambda told: told["memory-parts"]["worlds"]["world"] > 0
+          and told["memory-parts"]["chunks"] > 0, **{"memory-parts": True})  # fmt: skip
     looked("many", "block", "", lambda told: told["total"] > 1000 and len(told["names"]) == 100)
     well, told = agent.call("game_lookup", kind="potion", name="speed")
     check("an unknown kind", not well and "enchantment" in told, told)
@@ -561,10 +568,12 @@ def shows(name):
     wrong("not here", "bossbars_set", "not in the game", id="event", text="x", players=["Dan"])
 
     call("all advancements", "advancements_list", lambda told: told["of"] > 100 and told["left-out"] > 0 and "done" not in told)
+    call("by its title", "advancements_list", lambda told: [one["id"] for one in told["advancements"]] == ["story/mine_stone"],
+         search="stone age")  # fmt: skip
     given = call("one for her", "advancements_grant", lambda told: told["done"] and told["advancement"] == "minecraft:story/mine_stone",
                  player="Ann", advancement="story/mine_stone")  # fmt: skip
     call("she has it", "advancements_list", lambda told: [one["id"] for one in told["advancements"]] == ["story/mine_stone"]
-         and told["done"] == 1, player="Ann", only="done")  # fmt: skip
+         and told["advancements"][0]["title"].startswith("Stone Age: ") and told["done"] == 1, player="Ann", only="done")  # fmt: skip
     wrong("twice", "advancements_grant", "already", player="Ann", advancement="story/mine_stone")
     expect("a part of one", "advancement grant Ann only adventure/kill_all_mobs minecraft:zombie", "")
     part = call("the rest", "advancements_grant", lambda told: told["done"], player="Ann", advancement="adventure/kill_all_mobs")
@@ -914,6 +923,12 @@ def room(name):
     return server
 
 
+def near(one, other, seconds=2):
+    """Whether two times are the same: the server tells whole seconds, so that one may be a little off."""
+    moment = lambda text: calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ"))
+    return one is not None and other is not None and abs(moment(one) - moment(other)) <= seconds
+
+
 def operates(name):
     """Log, settings, backup and restart, with a person who is asked where it is dangerous."""
     server = Place()
@@ -951,10 +966,13 @@ def operates(name):
     was = status["most-players"]
     told = tells("settings", "server_set", lambda told: len(told["changed"]) >= 5 and "max-players=7" in told["lasts"],
                  **{"most-players": 7, "message": "&aHi", "view-distance": 5, "view-distances": {"world_nether": 4},
-                    "spawn-protection": 3, "pause-when-empty-seconds": 0})  # fmt: skip
+                    "spawn-protection": 3, "pause-when-empty-seconds": 90})  # fmt: skip
     tells("they count", "server_status", lambda told: told["most-players"] == 7)
     tells("a second time", "server_set", lambda told: told["changed"] == [] and "undo" not in told, **{"most-players": 7})
+    pause = [one for one in told["changed"] if one["what"] == "pause-when-empty-seconds"]
+    check("how long until the pause", [(one["before"], one["now"]) for one in pause] == [("0", "90")], told)
     tells("they go back", "undo_run", lambda told: "most-players" in told["undone"], number=told["undo"])
+    tells("the pause, too", "server_set", lambda told: told["changed"] == [], **{"pause-when-empty-seconds": 0})
     again = {"most-players": was, "spawn-protection": 0}
     tells("all of them", "server_set", lambda told: told["changed"] == [], **again)
     told = tells("closed for all others: a person is asked", "server_set", lambda told: told["state"] == "waiting for a person"
@@ -988,18 +1006,19 @@ def operates(name):
     check("nothing to call off", not well and "No restart" in told, told)
     told = agrees("a restart", lambda what: "600 seconds" in what and what.endswith('The agent writes: "New plugin"'),
                   seconds=600, reason="New plugin")  # fmt: skip
-    tells("everybody sees it", "server_status", lambda now: now["restarts"] == told["result"]["restarts"])
+    tells("everybody sees it", "server_status", lambda now: near(now["restarts"], told["result"]["restarts"])
+          and now["restart-reason"]["text"] == "New plugin")  # fmt: skip
     check("it is planned", told["state"] == "done" and told["result"]["restarts"], told)
     job = tells("calling it off", "server_restart", lambda told: "Call off" in told["what"], cancel=True)["job"]
     planned = status_of(agent, "restarts")
     server.say("soulshale restart cancel")
     server.say("soulshale restart 900")
-    check("somebody plans another one", until(5, lambda: status_of(agent, "restarts") not in (None, planned)), planned)
+    check("somebody plans another one", until(5, lambda: not near(status_of(agent, "restarts"), planned, 60)), planned)
     planned = status_of(agent, "restarts")
     expect("a yes for the first one", f"soulmcp yes {job}", "")
     told = agent.call("jobs_wait", job=job)[1]
     check("is none for the other", told["state"] == "not done" and "asked again as job" in told["why"], told)
-    check("which stays", status_of(agent, "restarts") == planned, planned)
+    check("which stays", near(status_of(agent, "restarts"), planned), planned)
     told = agrees("calling that one off", lambda what: "Call off" in what, cancel=True)
     check("it is off", told["state"] == "done" and "restarts" not in told["result"], told)
     start = len(server.lines)
@@ -1033,10 +1052,15 @@ def backs_up(name):
         well, told = agent.call("backups_create")
         check(what, well and told.get("backup") in there(), told)
 
+    check("no list without a yes of the owner", "backups_list" not in one.functions(), one.functions())
+    server.expect("the list", "soulmcp key allow one backups.list", "")
     for what in ("the first", "the second", "the third, for its own first"):
         makes(what, one)
     before = there()
     check("two are kept", len(before) == 2, before)
+    well, told = one.call("backups_list")
+    listed = [(each["backup"], each["yours"]) for each in told["backups"]] if well else told
+    check("they are listed, the newest first", listed == [(file, True) for file in reversed(before)], told)
     server.stop()
     server.go_on()
     makes("its own after a restart", one)
@@ -1051,8 +1075,13 @@ def backs_up(name):
     server.expect("a yes", f"soulmcp yes {job}", "")
     well, told = two.call("jobs_wait", job=job)
     check("then the oldest goes", told["state"] == "done" and there()[0] == before[1], (told, there()))
+    (server.folder / "backups").rename(server.folder / "backups-away")
+    (server.folder / "backups").write_text("in the way")
+    well, told = one.call("backups_create")
+    check("why one has failed", not well and "has failed, and there is none: " in told and len(told) > 60, told)
     server.stop()
-    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    wrong = [l for l in server.lines if re.search("panicked|leaked|ERROR", l) and "backup" not in l.lower()]
+    check("a clean log", not wrong, wrong)
     return server
 
 
@@ -1148,12 +1177,39 @@ def players(name):
     call("who is banned", "players_bans", lambda told: told["total"] == 2 and {ban["name"] for ban in told["bans"]} ==
          {"Cem", "Never"} and told["bans"][0]["reason"] == "Stole from <address 1>")  # fmt: skip
     call("the address is not found", "players_bans", lambda told: told["total"] == 0, text="198.51")
+    until(5, lambda: not agent.call("players_get", player="Cem")[1]["online"])
     call("one who is away", "players_get", lambda told: not told["online"] and told["ban"]["reason"] and told["world"] == "world"
          and "played-hours" in told and len(told["last-seen"]) == 10, player="Cem")  # fmt: skip
     call("back", "undo_run", number=told["undo"])
     call("nobody is banned", "players_bans", lambda told: told["total"] == 0)
     cem = tester.Player(program, server, "Cem")
     check("he may come back again", cem.hears("at"), cem.heard)
+    until_day = time.strftime("%Y-%m-%dT%H", time.gmtime(time.time() + 86_400))
+    told = call("for a day", "players_ban", lambda told: told["until"].startswith(until_day), players=["Dora"], reason="Spam",
+                minutes=1440)  # fmt: skip
+    call("who has done it, and until when", "players_bans", lambda told: told["bans"][0]["by"] == "guard (AI agent)"
+         and told["bans"][0]["until"].startswith(until_day))  # fmt: skip
+    told = call("let in again", "players_unban", lambda told: "undo" in told, players=["Dora"])
+    call("the ban again", "undo_run", number=told["undo"])
+    call("as it was", "players_bans", lambda told: told["bans"][0]["until"].startswith(until_day)
+         and told["bans"][0]["by"] == "guard (AI agent)" and told["bans"][0]["reason"] == "Spam")  # fmt: skip
+    call("and in", "players_unban", players=["Dora"])
+    wrong("no time at all", "players_ban", "1 to", players=["Dora"], minutes=0)
+
+    check("no spawn points without a yes of the owner", "players_spawn_point" not in agent.functions(), agent.functions())
+    expect("spawn points", "soulmcp key allow guard players.spawn-point", "")
+    told = call("a spawn point", "players_spawn_point", lambda told: told["changed"] == ["Ann"], players=["Ann"],
+                world="world_the_end", position=[5, 70, 5])  # fmt: skip
+    ann_has = lambda: agent.call("players_get", player="Ann")[1].get("spawn-point")
+    check("there it is", ann_has() == {"world": "world_the_end", "position": [5, 70, 5]}, ann_has())
+    call("none", "players_spawn_point", players=["Ann"], clear=True)
+    wrong("not over a newer one", "undo_run", "has another one by now", number=told["undo"])
+    told = call("where she stands", "players_spawn_point", lambda told: told["changed"] == ["Ann"], players=["Ann"])
+    check("where that is", (ann_has() or {}).get("position") == place("Ann")[1], (ann_has(), place("Ann")))
+    call("back to none", "undo_run", number=told["undo"])
+    check("it is gone", ann_has() is None, ann_has())
+    wrong("outside", "players_spawn_point", "", players=["Ann"], position=[0, 900, 0])
+    wrong("half a place", "players_spawn_point", "position", players=["Ann"], world="world_the_end")
     call("not banned", "players_unban", lambda told: told == {"unbanned": [], "not-banned": ["Cem"]}, players=["Cem"])
     told = agrees("an address", "players_ban", "198.51.100.9", addresses=["198.51.100.9"], reason="Bots")
     call("it is hidden", "players_bans", lambda told: told["bans"][0]["address"] == "<address 1>")
@@ -1219,6 +1275,13 @@ def chat(name):
     check("with a text", lines(agent, text="HELLO")[0] == first[:1], lines(agent, text="HELLO"))
     check("no address is found", lines(agent, text="198.51")[0] == [], "it is")
 
+    check("no deleting without a yes of the owner", "chat_delete" not in agent.functions(), agent.functions())
+    expect("the right to delete", "soulmcp key allow ear chat.delete", "")
+    says(ann, "say unsigned", ben)
+    told = agent.call("chat_read", limit=1)[1]
+    check("what nobody has signed stays", "id" not in told["messages"][0], told)
+    well, told = agent.call("chat_delete", messages=[told["last"]])
+    check("and is told", not well and "can be taken back" in told, told)
     expect("private ones, too", "soulmcp key allow ear soulmcp.see.private", "")
     says(ann, "/tell Ben secret-two", ben)
     says(ben, "/w Ann secret-three", ann)

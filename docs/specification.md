@@ -391,7 +391,8 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 | Files, settings, plugins | the old version is kept in `undo/`; what was new goes there when it is taken back, so that this can be taken back, too. A moved file moves back | 30 days, 20 GB together with deleted worlds; the oldest go first. Nothing is written over something else that lies there by now |
 | Data packs | the version from before is kept whole and comes back, and all packs are loaded anew. One that was switched on or off is switched back to its place in the order | asks each time, as `datapacks.write` does |
 | Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
-| Ban, whitelist, rights, time, weather, game rules | the old value is put back | |
+| Ban, whitelist, rights, time, weather, game rules | the old value is put back | a ban that would be over by now stays lifted |
+| Spawn points of players | each gets the one from before | only while the player is in the game and has not got another one since, such as in a bed |
 | Pages of plugins | the values from before, by the versions they have after the change; what was made goes, what was removed is made again, and only entries that were really added go out of a list | what has changed since is not overwritten: then nothing happens. Passwords do not come back, nor what a button has done. If nobody knows whether a change has happened, it cannot be taken back |
 | Scoreboard, boss bars | the objective, scores, team or bar as they were; a removed objective comes back with its scores and its slot, a removed team with its members. What was there instead is kept, so that this can be taken back, too | not over a new objective or team of the same name. Whoever is in another team by now stays there |
 | Advancements | exactly the criteria that were given or taken | only while the player is in the game. What the advancement has given, such as experience, stays |
@@ -576,11 +577,10 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `server.status` | version, players, worlds, tick times over 5 s, 1 min, 5 min, memory of the whole process, CPU, a planned restart and whether the last one an agent asked for has worked | r | yes | S1 |
+| `server.status` | version, players, worlds, tick times over 5 s, 1 min, 5 min, memory of the whole process and, if asked for, what it is used for by which world, CPU, a planned restart with its reason, whoever planned it, and whether the last one an agent asked for has worked | r | yes | S1 |
 | `server.lag` | measures for 1 to 60 s and says what takes the time: worlds, chunks, kinds of entities, blocks, plugins. One measurement at a time; worlds the key may not touch are left out | r | yes: a fixed command begins it, the report comes as data | S2 |
 | `server.crowded` | chunks with the most entities and block entities, with position and kinds | r | yes, by counting | S1 |
-| `server.memory` | where the memory goes; the total is the one of `server.status` | r | (a), later G5 | S3 |
-| `server.set` | message of the day, player limit, view distance (all worlds or single ones), spawn protection, pause when empty. A message of the day has at most two lines and 1,000 letters, as JSON 6,000 bytes, since the server sends it to everybody who asks. Soulshale keeps them until the next restart; the answer says what to write into which file. The old values go into the undo, except that of the pause, which Soulshale does not tell (G14) | c | yes | S2 |
+| `server.set` | message of the day, player limit, view distance (all worlds or single ones), spawn protection, pause when empty. A message of the day has at most two lines and 1,000 letters, as JSON 6,000 bytes, since the server sends it to everybody who asks. Soulshale keeps them until the next restart; the answer says what to write into which file. The old values go into the undo | c | yes | S2 |
 | `server.maintenance` | switches maintenance on and off | d | yes | S3 |
 | `server.restart` | restart with a countdown of 10 s to a day, or calls off the planned one, whoever planned it | d | yes | S2 |
 | `server.pregenerate` | generates an area in advance, progress, cancel | c | yes | S4 |
@@ -599,19 +599,19 @@ Because not every client shows resources, everything important can also be had t
 
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
-| `players.list` | who is online: world, position, mode, ping, health; addresses as soon as G11 is there | r | yes | S1 |
-| `players.get` | everything about one player, also offline: play time, statistics, first and last seen, ban, whitelist, operator. The world and place only if the key may touch that world. The statistics of a player who is away come from the file of the game | r | yes; a call for that file is G16 | S2 |
+| `players.list` | who is online: world, position, mode, ping, health; addresses for keys that see private data | r | yes | S1 |
+| `players.get` | everything about one player, also offline: play time, statistics, first and last seen, spawn point, ban, whitelist, operator. The world and place only if the key may touch that world. The statistics of a player who is away come from the file of the game | r | yes; a call for that file is G16 | S2 |
 | `players.find` | finds known players by part of the name | r | yes | S2 |
 | `players.message` | message, title, action bar to some or all; in the chat with the name of the agent | c | yes | S2 |
 | `players.kick` | one, or many (danger); says who is still here because a plugin has kept them | c, d | yes | S2 |
-| `players.ban`, `players.unban`, `players.bans` | with reason, also for addresses, at most 100 of each in a call; many at once is danger. Say when nothing had to be done. Both can be taken back; a lifted ban comes back with its reason, but not its date, and not if it had an end | c, c, r | yes; a ban with an end only through G9; addresses and names through one `unsafe` call until G17 | S2 |
-| `players.whitelist` | list with names, add, remove, on and off; says who had to leave | c | yes; the switch through one `unsafe` call until G17 | S2 |
+| `players.ban`, `players.unban`, `players.bans` | with reason and, if wanted, for a number of minutes, also for addresses, at most 100 of each in a call; many at once is danger. The list of bans names the agent, `helper (AI agent)`. Say when nothing had to be done. Both can be taken back; a lifted ban comes back with its reason, its end and who has done it, but with a new date (G9) | c, c, r | yes | S2 |
+| `players.whitelist` | list with names, add, remove, on and off; says who had to leave | c | yes | S2 |
 | `players.operator` | gives or takes operator | d | yes | S3 |
 | `players.teleport` | to a player, a place, a world; `undo.run` brings them back. Only from and to worlds the key may touch | c | yes | S2 |
 | `players.set` | game mode, health, hunger, experience, effects | c | yes | S3 |
 | `players.inventory` | shows inventory, armour, ender chest, also offline | r | yes | S3 |
 | `players.items` | gives, takes, moves items; old state kept | c | yes | S3 |
-| `players.spawn-point` | shows and sets where a player comes back to life | c | G24 | S5 |
+| `players.spawn-point` | sets where players in the game come back to life, or takes that away; `players.get` shows it. Works without a bed, as `/spawnpoint`. Can be undone, unless they have got another one since. In no level but `full` | c | yes | S5 |
 
 ### 12.4 Chat
 
@@ -619,7 +619,7 @@ Because not every client shows resources, everything important can also be had t
 |---|---|---|---|---|
 | `chat.read` | what was said since …; kept in memory only while a key may read it, at most the last 2,000 lines. Private messages (`/msg` and the like, a message that more than one player and more than a tenth of them do not get) are kept only while a key has the right for them. Messages of commands of other plugins with other names are not known | r | yes | S2 |
 | `chat.say` | says something, clearly as the agent | c | yes | S2 |
-| `chat.delete` | takes back a message | c | G25; only messages that players have signed | S5 |
+| `chat.delete` | takes up to 100 messages out of the chat for everybody who is online, by the `id` they have in `chat.read`; of many players at once only after a yes. Only messages that a player has signed have one: not commands such as `/say`, nor what plugins or players of a server without `online-mode` say. They stay in the log, and it cannot be undone. In no level but `full` | c | yes | S5 |
 
 ### 12.5 Rights of players
 
@@ -636,7 +636,7 @@ Because not every client shows resources, everything important can also be had t
 | `worlds.list`, `worlds.get` | worlds with size, players, loaded chunks, border, spawn, rules, time | r | yes | S1 |
 | `worlds.load`, `worlds.delete` | loads or unloads a world; deletes one with a question that says how large it is, who is in it and until when it is kept, and can be undone. Not the main world, nor one that the settings of the server load. Where SoulWorlds runs, its functions take their place | c, d | yes | S2 |
 | `worlds.set` | time, weather, border, spawn, difficulty, game rules; can be undone. Where worlds share such values, the answer says what has changed in others, and a key that may not touch all of them is refused | c | yes | S2 |
-| `worlds.find` | the nearest biome (up to 6,400 blocks away) or structure, also in terrain nobody has been to, without generating it. The height of a structure is not known. A structure is not searched for further than the ticks can bear; the answer says so | r | yes | S4 |
+| `worlds.find` | the nearest biome (up to 6,400 blocks away) or structure, also in terrain nobody has been to, without generating it. The world ticks on meanwhile. The height of a structure is not known | r | yes | S4 |
 | `world.map` | picture from above, with grid and coordinates | r | yes | S1 |
 | `world.view` | picture at an angle from one of eight sides, or as seen from a point; `below` takes a roof off | r | yes | S4 |
 | `world.blocks` | the blocks of a box, both corners included: as counts (up to 16 million blocks), as layers of text with a letter for each block, or packed, with runs of the same letter as a number. Equal layers are told once; what is too long for one answer goes on at `next-y` | r | yes | S2 |
@@ -676,8 +676,8 @@ Each of these comes from the plugin itself, through the interface of section 16.
 |---|---|---|---|---|
 | `scoreboard.read`, `scoreboard.change` | objectives with their slots, scores with the highest first, teams with their members. One function changes all of it, with a word for what to do: set or reset scores of up to 100 names, make, change or remove an objective or a team, join or leave a team. A name no player has is a line of its own; the answer names those, since it can be a slip | r, c | yes | S5 |
 | `bossbars.list`, `bossbars.set` | the bars commands and plugins have made, not those of a wither or dragon. Text, value, color, parts, and who sees it. Whoever joins later does not see it, as with `/bossbar` | r, c | yes | S5 |
-| `advancements.list`, `advancements.grant` | what a player in the game has, has begun and lacks, with a part of the id to search for. Gives or takes one; the game may tell everybody in the chat. Those of the game are named by their ids only: the server does not give their titles to plugins (G19) | r, c | yes | S5 |
-| `game.lookup` | names and properties of blocks, items, entities, biomes, enchantments of this version with their tags; how an item is made; which enchantments fit on it. With what data packs and plugins have added. Names in other languages are missing: the server does not give them to plugins | r | yes, except languages | S2 |
+| `advancements.list`, `advancements.grant` | what a player in the game has, has begun and lacks, with a part of the id to search for. Gives or takes one; the game may tell everybody in the chat. With the titles and what has to be done, those of the game in English | r, c | yes | S5 |
+| `game.lookup` | names and properties of blocks, items, entities, biomes, enchantments of this version with their tags, by the id or by the name players read in English (`Block of Quartz`); how an item is made; which enchantments fit on it. With what data packs and plugins have added. Names in other languages are missing: the server has none | r | yes, except languages | S2 |
 | `datapacks.list` | those that are on in the order they count, and those that lie in the folder and are off | r | yes | S5 |
 | `datapacks.write` | up to 100 files of a pack in the folder in one call, which count together or not at all: `pack.mcmeta`, functions, tags, loot tables, recipes, advancements, predicates, item modifiers. The server reads them at once; if it cannot, the old version comes back and the answer has what the server says. A new pack is on at once | d | yes, through `/reload` | S6 |
 | `datapacks.switch` | switches a pack of the folder on, also before another one, or off. On only if all in it is what `datapacks.write` could have written | d | yes, through `/datapack` | S6 |
@@ -704,8 +704,9 @@ What stays open: a function may call one of another pack, which a person has put
 | `plugins.enable`, `plugins.disable` | on and off, also after a restart. The question names what needs the plugin; a plugin in Java takes those along. Never SoulMCP itself. In `operate` and `full` | d | yes | S6 |
 | `plugins.load` | a new plugin for Paper or Spigot whose file is in `plugins/`, without a restart. A yes counts for exactly this file. In `full` only, as `plugins.install` | d | yes | S6 |
 | `plugins.install` | from an address on a site of `plugins.sites`, or a file that is on the server already. It checks that it is a plugin, that it runs on this system and that Soulshale's pins let it pass, says what it needs and uses and its SHA-256, and puts it in place of the version before, which is kept. A yes counts for exactly this file. **It counts from the next restart on,** which the answer says; `plugins.load` loads a new one for Paper or Spigot before | d | yes | S6 |
-| `backups.create` | a backup of all loaded worlds at once, as a job; it says what is in it and what is not, how long it stays, and whether it has failed. The server keeps `backup.keep` of them and deletes the oldest: if that is one this key has not made, a person is asked, with its name. Nobody can stop one, and Soulshale tells neither the share that is done nor why one fails (G15) | c | yes | S2 |
-| `backups.list`, `backups.restore` | restoring replaces whole worlds at the next start, as Soulshale does it, and keeps the old state as `before-restore` [R]; an area comes back through SoulEdit's `/restore` | r, d | (a) | S5 |
+| `backups.create` | a backup of all loaded worlds at once, as a job; it says what is in it and what is not, how long it stays, and whether it has failed. The server keeps `backup.keep` of them and deletes the oldest: if that is one this key has not made, a person is asked, with its name. If it fails, the answer says why. Nobody can stop one, and Soulshale does not tell the share that is done (G15) | c | yes | S2 |
+| `backups.list` | all backups, the newest first: when each was made, how large it is, the name a person has given it, and whether this key has made it. In no level but `full` | r | yes | S5 |
+| `backups.restore` | restoring replaces whole worlds at the next start, as Soulshale does it, and keeps the old state as `before-restore` [R]; an area comes back through SoulEdit's `/restore` | d | (a) | S5 |
 | `schedule.*` | lists, adds, removes regular tasks | r, d | (a) | S5 |
 
 ### 12.10 SoulMCP itself
@@ -723,7 +724,9 @@ These are about 75 of our own and about 40 from our plugins.
 
 ### 12.11 What an older Soulshale lacks
 
-Up to 0.1.0-beta.40 there is no command under the name of an agent, no measurement of the ticks as data, no live line of the console and no switch for plugins. A plugin built for the newer interface does not start there, so SoulMCP has no half of these functions and says in the README which Soulshale it needs. There is no substitute: no agent as console, no RCON, no control socket.
+Up to 0.1.0-beta.40 there is no command under the name of an agent, no measurement of the ticks as data, no live line of the console, no switch for plugins, no ban with an end, no spawn point of a player, no signature of a chat message and no English name of a block. A plugin built for the newer interface does not start there, so SoulMCP has no half of these functions and says in the README which Soulshale it needs. There is no substitute: no agent as console, no RCON, no control socket.
+
+What the newer interface still lacks stands in section 16 of the [architecture](architecture.md): restoring a backup and naming one (G4), settings and the schedule as calls (G6), encrypted connections on the port of the game (G7), how far a backup is (G15), the statistics of a player who is away (G16), the names on the whitelist (G17) and checking a data pack before it counts (G27).
 
 ## 13. Long work and events
 
