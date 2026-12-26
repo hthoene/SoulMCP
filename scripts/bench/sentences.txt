@@ -172,3 +172,5 @@ change a setting of a plugin | pages.change, pages.list, config.set
 list the regions of the protection plugin | pages.list, pages.read
 is my change on the page saved | pages.saved
 press the button on the page | pages.press
+set the time to day with the command | command.run
+which commands of the server may you use? | command.help

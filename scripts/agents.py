@@ -1384,12 +1384,12 @@ def remote(name):
         body = struct.pack("<ii", 1, kind) + text.encode() + b"\0\0"
         line.sendall(struct.pack("<i", len(body)) + body)
         with line.makefile("rb") as answer:
-            answer.read(struct.unpack("<i", answer.read(4))[0])
+            return answer.read(struct.unpack("<i", answer.read(4))[0])[8:-2].decode()
 
     def rcon(command):
         with socket.create_connection(("127.0.0.1", port), 10) as line:
             packet(line, 3, "trial-trial")
-            packet(line, 2, command)
+            return packet(line, 2, command)
 
     def control(command):
         with socket.socket(socket.AF_UNIX) as line:
@@ -1397,7 +1397,12 @@ def remote(name):
             line.connect(str(server.folder / "control.sock"))
             line.sendall(json.dumps({"id": 1, "op": "run", "line": command}).encode() + b"\n")
             with line.makefile() as answers:
-                next(answer for answer in answers if json.loads(answer).get("id") == 1)
+                return next(answer for answer in answers if json.loads(answer).get("id") == 1)
+
+    # Read off the tick, so the answer comes after the command has ended.
+    server.expect("a key", "soulmcp key create early look", "early is made")
+    told = rcon("soulmcp key list")
+    server.check("rcon: an answer that comes later", "early" in told, told)
 
     keys = server.folder / "plugins/soulmcp/keys.toml"
     tasks = iter(range(1000))
@@ -1414,7 +1419,7 @@ def remote(name):
         lines_of.parent.mkdir(parents=True, exist_ok=True)
         (pack / "pack.mcmeta").write_text(json.dumps({"pack": {"description": "", "min_format": 100, "max_format": 999}}))
         lines_of.write_text(command + "\n")
-        server.expect("the function is there", "minecraft:reload", "(?i)reload")
+        server.expect("the function is there", "reload", "Loaded [1-9][0-9]* functions")
         server.say("function lines:line")
 
     for way, say in (("rcon", rcon), ("socket", control), ("task", task), ("function", function)):
@@ -1426,9 +1431,10 @@ def remote(name):
         lines = [f"soulmcp {line}" for line in refused] + [f"execute run soulmcp key unlock {way} secrets"]
         for line in lines:
             start = len(server.lines)
-            say(line)
-            is_told = until(10, lambda: any("not by RCON" in l for l in server.lines[start:]))
-            server.check(f"{way}: {line}", is_told, server.lines[start:])
+            # Whoever is somewhere else reads it there, and the console does not.
+            told = say(line) or ""
+            is_told = "not by RCON" in told or until(10, lambda: any("not by RCON" in l for l in server.lines[start:]))
+            server.check(f"{way}: {line}", is_told, (told, server.lines[start:]))
         text = re.sub("(?m)^#.*\\n", "", keys.read_text())
         opened = re.search(r"lifted|never|full|see\.private|ask-in-program", text) or f"{way}2" in text or f"{way}3" in text
         server.check(f"{way}: nothing is open", not opened, text)

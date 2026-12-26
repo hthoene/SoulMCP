@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/hthoene/SoulMCP/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulMCP?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
-  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-newer%20than%200.1.0--beta.39-e2ac3f" alt="Needs a Soulshale newer than 0.1.0-beta.39"></a>
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-newer%20than%200.1.0--beta.40-e2ac3f" alt="Needs a Soulshale newer than 0.1.0-beta.40"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
 </p>
@@ -57,7 +57,7 @@ SoulMCP » The agent helper waits for you:
 
 ## Start here
 
-You need a test server with a [Soulshale](https://github.com/hthoene/soulshale/releases) newer than 0.1.0-beta.39, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
+You need a test server with a [Soulshale](https://github.com/hthoene/soulshale/releases) newer than 0.1.0-beta.40, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
 
 **1. Install the plugin.** Download `soulmcp.soul` from the [releases](https://github.com/hthoene/SoulMCP/releases), copy it into `plugins/` and restart the server. The one file is for Linux and macOS (x86_64 and ARM64) and for Windows (x86_64). The builds for Windows and macOS have hardly been tried yet.
 
@@ -93,7 +93,7 @@ You can change your mind at any time, without connecting again: [the guide](docs
 | `/soulmcp no 12 not today` | no. The agent reads your reason |
 | nothing | after 10 minutes it is a no |
 | `soulmcp key ask-program helper on`, on the console | you can also answer in the window of Claude Code or Codex. Whoever sits there decides then |
-| `soulmcp key unlock helper questions`, on the console | this agent never asks again. Only somebody who types there can do it; on Soulshale 0.1.0-beta.40 and older a scheduled task or another plugin can, too |
+| `soulmcp key unlock helper questions`, on the console | this agent never asks again. Only somebody who types there can do it |
 | `/soulmcp key lock helper questions` | it asks again |
 
 **To be honest:** without questions nobody stops a mistake. The agent deletes a world or bans everybody if it thinks that you want it, or if it falls for something a player has written. A deleted world can be brought back for 30 days; a sent message or a kick cannot. **And whoever may write files or install plugins can in effect do everything on your server,** which the level `full` includes: [more](docs/guide.md#files-and-plugins).
@@ -118,8 +118,8 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 
 | You can ask your agent to | |
 |---|---|
-| say why the server is slow, and what crowds it | there |
-| read the log and explain errors | there |
+| say why the server is slow: which world, chunk, animal, block or plugin | there |
+| read the log, explain errors, and wait for the next one | there |
 | show a world from above, count blocks, find a place to build | there |
 | load, change, delete and bring back worlds | there |
 | look after players: message, kick, ban, whitelist, teleport | there |
@@ -131,8 +131,9 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 | switch plugins on and off, and say why one does not run | there |
 | use functions of other plugins | there, for plugins that [offer some](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md) |
 | take back what it has done | there, for most of what it changes |
-| run any command | waits for Soulshale |
-| build, plan tasks | planned |
+| run commands of the server and its plugins, under its own name | there, for [each command you allow](docs/guide.md#commands) |
+| build | there, with [SoulEdit](docs/guide.md#building) |
+| plan tasks | planned |
 
 [All functions](docs/reference.md#functions-for-agents), with the level that has them. Keys, rights, limits, the log and the emergency stop are there, too, and agents [on other machines](docs/remote.md).
 

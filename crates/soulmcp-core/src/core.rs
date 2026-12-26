@@ -94,6 +94,8 @@ struct Decided {
     /// The functions no key has.
     off: Rules,
     register: Arc<Register>,
+    /// Whether any command may be run with the right for it.
+    is_free: bool,
 }
 
 /// All that decides.
@@ -228,6 +230,7 @@ impl Core {
             levels,
             off: Rules::new(off),
             register: Arc::new(register),
+            is_free: settings.commands.free,
         });
         *self.decided.write().unwrap_or_else(PoisonError::into_inner) = decided;
         drop(sources);
@@ -342,14 +345,14 @@ impl Core {
             made: 0,
         });
         let decided = self.decided();
-        let rights = Rights::of(&key, &decided.levels);
+        let rights = Rights::of(&key, &decided.levels, decided.is_free);
         let nothing_is_off = Rules::default();
         View::new(key, rights, Arc::clone(&decided.register), &nothing_is_off)
     }
 
     fn view_of(&self, key: Arc<Key>) -> View {
         let decided = self.decided();
-        let rights = Rights::of(&key, &decided.levels);
+        let rights = Rights::of(&key, &decided.levels, decided.is_free);
         View::new(key, rights, Arc::clone(&decided.register), &decided.off)
     }
 
@@ -468,7 +471,7 @@ impl Core {
         let settings = self.settings.get();
         let looser = loosens(&change, key, &settings);
         let is_held = |held: &Held| key.held.contains(held);
-        let sees_private = |key: &Key| Rights::of(key, &self.decided().levels).sees_private();
+        let sees_private = |key: &Key| rights_of(key, &self.decided()).sees_private();
         if let (By::Player { .. }, Some(looser)) = (by, looser)
             && (key.ceiling.is_none() || is_held(&looser) || key.has_more())
         {
@@ -621,7 +624,7 @@ impl Core {
         let mut ceiling = key.ceiling.take();
         let known = ceiling.as_mut();
         let known = known.ok_or_else(|| text("key.of-console", key.name.clone()))?;
-        let rights = Rights::of(key, &self.decided().levels);
+        let rights = rights_of(key, &self.decided());
         if let Some(entry) = rights.beyond_functions(may) {
             return Err(text("key.not-held", entry.to_string()));
         }
@@ -676,6 +679,10 @@ impl Rights {
             entry.allows() && !is_open && (entry.is_group() || !may(entry.node()))
         })
     }
+}
+
+fn rights_of(key: &Key, decided: &Decided) -> Rights {
+    Rights::of(key, &decided.levels, decided.is_free)
 }
 
 /// What of a key a change loosens, if it does.

@@ -23,11 +23,11 @@ soulkit::area! {
 const FORGET_TICKS: u64 = 10 * 60 * 20;
 
 /// Changes a key off the tick, since the file is written, and answers with a text about the key.
-fn change(
+fn change<T: Into<Outcome<SoulMcp>>>(
     call: &Call<'_, SoulMcp>,
     id: String,
     change: Change,
-    done: impl FnOnce(Message) -> Message + Send + 'static,
+    done: impl FnOnce(Message) -> T + Send + 'static,
 ) -> Outcome<SoulMcp> {
     let (state, from) = (Arc::clone(call.own()), From::of(call.caller()));
     Outcome::later(move |caller| {

@@ -181,7 +181,21 @@ Some things are kept from every agent, also from one with the level `full`. You 
 - `soulmcp key create helper full claude unlocked` makes a key with all of them lifted. The level still decides which functions it has: `look … unlocked` still changes nothing.
 - `/soulmcp key lock helper all` puts them back. `/soulmcp key rights helper` shows what is lifted.
 - **Only somebody who types on the console does this:** no player, not RCON, not the control socket of Soulshale, no scheduled task, no function and no other plugin. If the console in your panel is refused, it goes over one of these; type it where the server runs. The same holds for the level `full`, and for a new secret of a key that has either.
-- **On Soulshale 0.1.0-beta.40 and older** SoulMCP cannot tell lines of scheduled tasks, functions and other plugins from typed ones. Whoever may add those can lift locks there.
+
+## Commands
+
+An agent of the level `operate` or `full` can run commands of the server and its plugins, but only those you allow by name. *"Set the time to noon."* It runs them as itself, never as the console: players and the log see the name of its key.
+
+- **Allow one:** `/soulmcp key allow helper soulmcp.command.time`. That counts for all names of the command, `/tp` and `/teleport` alike, and opens nothing else. `/soulmcp key deny` takes it away. As long as a key has no command, it does not have the function at all.
+- **Prefer the other functions.** Kick, ban, teleport and settings have functions of their own, which check more and can often be taken back. What a command does cannot.
+- **Some ask a person each time:** `commands` in `[confirm]` of the settings has them, such as `op`, `stop` and `whitelist off`.
+- **Names only, no selectors:** `@a` and the like need free commands.
+- **Commands of plugins** agents get only if the plugin allows programs. For plugins for Paper and Spigot the server needs an Open Bukkit Layer that can do that. Such a plugin may ask for a permission: `/soulmcp key allow helper soulmcp.permission.essentials.heal`. Look first whether it asks at all: some let everybody who is not a player do everything.
+- **No operator for plugins:** only `soulmcp.permission.openbukkit.operator` makes plugins in Java take the agent for one. Many let an operator do everything, also what you have denied. Better give the single permissions.
+
+> **Free commands:** with `free = true` in `[commands]` of the settings, a key with the right `soulmcp.command.*`, which `full` has, runs any command. A person is asked each time. Such a key can do everything on your server in the end: what a function of a data pack does, the server does not check again, so not even `/soulmcp key deny helper soulmcp.command.ban` holds there. `execute`, `function` and others that run further commands count as free, too, and so does putting a command somewhere, such as a command block with `/setblock`.
+
+`/soulmcp` no agent can run, whatever its rights.
 
 ## Building
 
@@ -234,6 +248,7 @@ Plugins that offer pages for [SoulPanel](https://github.com/hthoene/SoulPanel) o
 ## Events, resources and prompts
 
 - **Let it wait for something:** *"Tell me when somebody joins"*, *"Watch for lag for the next hour"*. The agent calls `events.wait` again and again and hears it at once. It needs the right `events.wait` and the one of the function that would tell the same, such as `chat.read` for messages. The program has to stay open meanwhile.
+- **Errors as they happen:** *"Tell me about the next warning in the log."* An agent that may read the log can wait for warnings and errors, or for every line. The server passes lines on only while somebody waits. Passwords, addresses and what may be private are hidden as in `log.read`, and the chat is left out.
 - **Slow ticks** are told from 50 ms on: `slow-ms` in `[events]`.
 - **Ready-made tasks in Claude Code:** `/mcp__soulmcp__check` looks over the server, `/mcp__soulmcp__lag north` looks for what makes a place slow, `/mcp__soulmcp__player Alex` tells what a player did, `/mcp__soulmcp__build` builds. Codex does not show them; there a sentence of your own does the same.
 - **Put something into the talk in Claude Code:** `@soulmcp:soulmcp://server/status`, also `players`, `worlds`, `log/latest`, `log/warnings` and `map`. Codex reads them when you ask for it.

@@ -23,7 +23,11 @@ const TOLD: [&str; 4] = ["what", "key", "function", "job"];
 /// in them and do not come here.
 pub(super) fn without_input(text: &str) -> String {
     let is_whole = !text.contains('\n');
-    if is_whole && (HARMLESS.iter().any(|start| text.starts_with(start)) || is_offer(text)) {
+    if is_whole
+        && (HARMLESS.iter().any(|start| text.starts_with(start))
+            || is_offer(text)
+            || is_command(text))
+    {
         return text.to_owned();
     }
     question(text)
@@ -43,6 +47,13 @@ fn is_offer(text: &str) -> bool {
     parts.is_some_and(|(plugin, how)| {
         is_name(plugin) && how.strip_prefix("/soulmcp allow-plugin ") == Some(plugin)
     })
+}
+
+/// `helper issued server command: /time set day`, which the server writes of an agent as of a player.
+/// The words behind it are hidden as those of one.
+fn is_command(text: &str) -> bool {
+    let parts = text.split_once(" issued server command: /");
+    parts.is_some_and(|(key, _)| is_name(key))
 }
 
 /// `The agent helper waits for you: Set the balance to 5 (shop.set)`: who asks, and for what.
@@ -76,6 +87,7 @@ mod tests {
         for text in [
             "agents with a key can connect at http://127.0.0.1:25590/mcp",
             "shop offers functions for agents. They count after /soulmcp allow-plugin shop",
+            "helper issued server command: /time set day",
         ] {
             assert_eq!(without_input(text), text);
         }

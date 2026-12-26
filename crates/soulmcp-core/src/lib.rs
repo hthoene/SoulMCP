@@ -5,6 +5,7 @@
 //! |---|---|
 //! | [`register`] | the functions there are, ours and those of other plugins |
 //! | [`node`], [`rights`], [`level`] | rights and what decides about each |
+//! | [`commands`] | which commands of the server a key may run, and what they may do then |
 //! | [`key`], [`keys`] | the keys of agents and their file |
 //! | [`view`] | what one key sees and may call |
 //! | [`core`](mod@core) | all of it together, and what a change reaches |
@@ -27,6 +28,7 @@
 pub mod area;
 pub mod backups;
 pub mod chat;
+pub mod commands;
 pub mod core;
 pub mod doors;
 pub mod events;

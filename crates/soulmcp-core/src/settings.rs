@@ -150,6 +150,13 @@ settings! {
             ("all", Confirm::All),
             ("after-foreign-text", Confirm::AfterForeignText),
         ]),
+        /// Commands about which a person is always asked, also where a key may run them by name:
+        /// "op" for all lines that begin so, "whitelist off" only for these. Free commands and
+        /// those that run others always ask.
+        commands: Vec<String> = [
+            "ban-ip", "deop", "op", "pardon-ip", "reload", "restart", "save-off", "soulshale", "stop",
+            "whitelist off",
+        ].map(str::to_owned).to_vec() => List(Text, 1000),
         /// Minutes until a question without an answer means no.
         wait_minutes: u32 = 10 => Whole(1, 1440),
         /// Minutes for which "always" agrees to the same function for the same key.
@@ -159,6 +166,21 @@ settings! {
         players: u32 = 5 => Whole(0, 1000),
         /// Minutes for which these players are counted.
         players_minutes: u32 = 10 => Whole(1, 1440),
+    }
+}
+
+settings! {
+    /// Commands of the server and its plugins that agents run with command.run, always under the name of
+    /// the key and never as the console. A key needs the right soulmcp.command.<name> for each.
+    pub struct Commands {
+        /// Whether the right soulmcp.command.* counts, with which a key runs any command, also those that
+        /// run others. Such a key can do everything here in the end, and a person is asked each time.
+        free: bool = false => Switch,
+        /// Commands that run others, so that their name does not tell what happens. A key may run
+        /// them only while free is on.
+        nested: Vec<String> = [
+            "execute", "function", "return", "schedule", "sudo",
+        ].map(str::to_owned).to_vec() => List(Text, 1000),
     }
 }
 
@@ -325,6 +347,7 @@ settings! {
         /// A section for each level of your own: [levels.helper].
         levels: Named<LevelSettings>,
         confirm: Confirming,
+        commands: Commands,
         limits: Limits,
         answers: Answers,
         log: Log,

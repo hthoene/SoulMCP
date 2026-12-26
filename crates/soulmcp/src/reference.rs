@@ -3,8 +3,10 @@
 use std::sync::Arc;
 
 use soulkit::testing::{English, Reference, code, folder};
-use soulmcp_core::core::By;
+use soulmcp_core::commands::COMMAND;
+use soulmcp_core::core::{By, Change};
 use soulmcp_core::doors;
+use soulmcp_core::node::Entry;
 use soulmcp_core::settings::Settings;
 use soulmcp_core::view::View;
 
@@ -27,7 +29,9 @@ They are in `plugins/soulmcp/config.toml`; `/soulmcp reload` reads them again.";
 
 const FUNCTIONS: &str = "\
 What agents can call, and the levels a key can begin with. `soulmcp key allow` and `deny` change it
-for a single key. Functions of other plugins are not here: `/soulmcp functions` lists them.";
+for a single key. Functions of other plugins are not here: `/soulmcp functions` lists them.
+`command.run` and `command.help` are there only for a key that may run a command:
+`soulmcp key allow <key> soulmcp.command.<name>`.";
 
 const BESIDE: &str = "\
 They have no right of their own: a key has each with the functions it needs. Whoever has
@@ -131,6 +135,9 @@ fn views(name: &str) -> Vec<Arc<View>> {
             .core
             .create(level, level, [0; 32], 0, By::Console)
             .unwrap();
+        // The functions for commands are there only for a key that may run one.
+        let command = Change::Right(Entry::allowing(format!("{COMMAND}list")));
+        state.core.change(&id, command, By::Console).unwrap();
         state.core.view(&id).unwrap()
     });
     views.collect()

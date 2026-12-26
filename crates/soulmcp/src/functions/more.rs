@@ -62,8 +62,8 @@ fn prompts() -> Vec<Prompt> {
             "Players say that the server stutters. Find out why.\n\
              They mean this place: {where}\n\
              Begin with server_status: does it fall behind now, or did it in the last minutes? Then \
-             look where very many entities are with server_crowded, and for warnings and errors with \
-             log_read. Change nothing.\n\
+             measure with server_lag what takes the time, look where very many entities are with \
+             server_crowded, and for warnings and errors with log_read. Change nothing.\n\
              Tell me in a few sentences what the cause is, by which numbers you know it, and what \
              would help. If the server keeps up, say so: then it may be the connection of the \
              players.",

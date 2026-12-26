@@ -4,9 +4,13 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
-- **Needs a Soulshale newer than 0.1.0-beta.39.** On beta.39 this version does not start.
-- **Only what somebody types on the console lifts locks:** a scheduled task, a function of a data pack or another plugin no longer can, nor give the level `full`, `never` or a new secret to a key that has more. This needs a Soulshale after 0.1.0-beta.40; before, only RCON and the control socket are told apart. The log calls such lines "console, not typed there".
+- **Needs a Soulshale newer than 0.1.0-beta.40.** On beta.40 and older this version does not start.
+- **Only what somebody types on the console lifts locks:** a scheduled task, a function of a data pack or another plugin no longer can, nor give the level `full`, `never` or a new secret to a key that has more. The log calls such lines "console, not typed there".
 - **Plugins on and off:** `plugins.enable` and `plugins.disable`, in the levels `operate` and `full`, also for keys that exist already. `plugins.load` loads a new plugin for Paper or Spigot without a restart, in `full` only. A person is asked each time and reads what needs the plugin; `/soulmcp key unlock <key> questions` on the console ends that for one key. No agent can switch SoulMCP itself. To take it away: `/soulmcp key deny <key> plugins.disable`.
+- **Commands under the name of the agent:** `command.run` runs a command of the server or a plugin and returns what it says, `command.help` has those a key may run. Each has to be allowed by name, `/soulmcp key allow <key> soulmcp.command.time`; without one a key does not have these functions. The agent is never the console, and the log names it. `op`, `stop`, `whitelist off` and others in `confirm.commands` always ask a person.
+- **Free commands are off,** also for `full`. With `commands.free` in the settings a key with the right `soulmcp.command.*` runs any command, each after a question. Read [what that means](docs/guide.md#commands) first.
+- `server.lag` measures for some seconds what takes the time of the ticks: worlds, chunks, kinds of entities, blocks and plugins. The levels from `look` on have it, also keys that exist already.
+- **Live lines of the log:** agents that may read the log can wait for `log.warned` and `log.written`. What is private is hidden as in `log.read`.
 - `plugins.list` says of all plugins, also those in Java and WebAssembly, whether they run and why not.
 - `chat.read` and `log.read` understand lengths of time with several units, such as `1d12h`, and weeks and years, `2w` and `1y`.
 - The new setting `messages.default-language` says what players read whose own language has no texts.

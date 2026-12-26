@@ -5,6 +5,9 @@
 //! - `/slow late <function> <milliseconds>`: so much later
 //! - `/slow busy <function> <milliseconds>`: the same, and it does not return until then
 //! - `/slow never <function>`: not at all
+//!
+//! `/talk` is for agents, too: it says who runs it and whether they have the permission `slow.talk`.
+//! `/talk <text>` writes a warning.
 
 #![forbid(unsafe_code)]
 
@@ -18,7 +21,8 @@ use soulkit_api::panel::{Owner as _, VERSION};
 use soulkit_server::panel::{Pages, Panel, Settings as Page};
 use soulkit_server::sdk::calls::{Answer, ApiOffer};
 use soulkit_server::sdk::{
-    self, ArgType, Command, Concurrent, ConcurrentPlugin, Load, Owner, Result, Text, data_dir,
+    self, ArgType, Command, Concurrent, ConcurrentPlugin, Load, Owner, Result, Sender, Text,
+    data_dir, warn,
 };
 
 soulkit::settings! {
@@ -122,6 +126,27 @@ fn command(kept: &Arc<Mutex<Kept>>) -> Command<Slow, Concurrent> {
         .then(timed("busy", When::Busy))
 }
 
+/// A command that programs may run, unlike the other one.
+fn talk() -> Command<Slow, Concurrent> {
+    let text = Command::argument("text", ArgType::GreedyString).executes(|_: &Slow, _, typed| {
+        warn!("{}", typed.string("text").unwrap_or_default());
+        Ok(1)
+    });
+    let who = Command::literal("talk").programs().then(text);
+    who.executes(|_: &Slow, _, typed| {
+        let said = match typed.sender() {
+            Sender::Program(program) => {
+                let may = program.has_permission("slow.talk")?;
+                format!("the program {}, slow.talk: {may}", program.name()?)
+            }
+            Sender::Console => "the console".to_owned(),
+            _ => "a player".to_owned(),
+        };
+        typed.reply(&Text::plain(said))?;
+        Ok(7)
+    })
+}
+
 impl ConcurrentPlugin for Slow {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
         let (settings, _) = Current::<Settings>::open(data_dir()?.join("config.toml"));
@@ -136,6 +161,7 @@ impl ConcurrentPlugin for Slow {
             .later_on(Owner::Background)
             .register()?;
         load.command(command(&kept))?;
+        load.command(talk())?;
         Ok(Self)
     }
 }

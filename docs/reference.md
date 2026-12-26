@@ -238,6 +238,8 @@ Chooses whether an agent gets the whole list of its functions or searches in it.
 
 What agents can call, and the levels a key can begin with. `soulmcp key allow` and `deny` change it
 for a single key. Functions of other plugins are not here: `/soulmcp functions` lists them.
+`command.run` and `command.help` are there only for a key that may run a command:
+`soulmcp key allow <key> soulmcp.command.<name>`.
 
 | Function | Class | What it does | none | look | moderate | build | operate | full |
 |---|---|---|---|---|---|---|---|---|
@@ -248,6 +250,8 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `bossbars.set` | change | Shows a boss bar at the top of the screen, such as the progress of an event or a countdown, changes it or takes it away. undo.run makes it what it was. |  |  |  |  | yes | yes |
 | `chat.read` | read | What players have said in the chat, the newest last: the recent messages, those of one player, or what is new since your last look. Private messages are left out unless your key may see them. |  |  | yes |  | yes | yes |
 | `chat.say` | change | Says something in the chat to all players. They see your name and that you are an AI agent. players.message writes to single players, or shows a title. |  |  | yes |  | yes | yes |
+| `command.help` | read | The commands of the server and its plugins that your key may run with command.run, and how one of them is written. |  |  |  |  | yes | yes |
+| `command.run` | change | Runs a command of the server or a plugin as you, under the name of your key, and returns what it said. Prefer a function made for the purpose: it checks more and can be taken back. Your key needs a right for each command, and selectors such as @a need free commands. command.help has the commands you may run. |  |  |  |  | yes | yes |
 | `config.read` | read | What a setting of the server does and what it is set to, or all settings with a word: soulshale.toml and server.properties. What was changed since the start counts only from the next one on. |  |  |  |  | yes | yes |
 | `config.set` | danger | Changes a setting in the file of the server, which counts from its next start on. What counts at once, such as the view distance, server.set changes. The old file is kept for undo.run. A person has to agree. |  |  |  |  | yes | yes |
 | `datapacks.list` | read | The data packs of the server, whether each is on, and in which order they count. |  | yes | yes | yes | yes | yes |
@@ -294,6 +298,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `scoreboard.change` | change | Gives scores, makes objectives and shows them in the sidebar of the scoreboard, makes teams with a color and a prefix, and puts players into them. |  |  |  |  | yes | yes |
 | `scoreboard.read` | read | The scoreboard: its objectives and teams, the scores of an objective with the highest first, those of one player, or who is in a team. |  | yes | yes | yes | yes | yes |
 | `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. If players say that it lags or stutters, farms and heaps of items that slow the server down show up here. |  | yes | yes | yes | yes | yes |
+| `server.lag` | read | Why the server lags, stutters or freezes: measures for some seconds and says what takes the time of the ticks: worlds, chunks with their place, kinds of entities, blocks and plugins. Measure while it is slow. |  | yes | yes | yes | yes | yes |
 | `server.restart` | danger | Restarts the server after a countdown that players see, or calls a planned restart off with cancel. The connection breaks then; when the server is back, last-restart in server.status says that it worked. What server.set has changed is as before after it. |  |  |  |  | yes | yes |
 | `server.set` | change | Changes settings of the server: message of the day, player limit, view distance, protected spawn, when it pauses while empty. It counts at once and until the next restart. A shorter view distance takes work off a slow server. A person has to agree if nobody else could join. |  |  |  |  | yes | yes |
 | `server.status` | read | How the server is doing: whether it keeps up, memory, processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
@@ -342,6 +347,8 @@ They have no right of their own: a key has each with the functions it needs. Who
 | `players.advanced` | A player gets an advancement. | `advancements.list` |
 | `players.commanded` | A player types a command. | `log.read` |
 | `chat.said` | A player writes in the chat. | `chat.read` |
+| `log.warned` | The server or a plugin writes a warning or an error into the log. | `log.read` |
+| `log.written` | The server or a plugin writes anything into the log, warnings and errors too. The chat is not in it. | `log.read` |
 | `server.slow` | Ticks get slow, stay slow for another minute, or are all right again. | `server.status` |
 | `server.restart` | A restart is planned or called off. | `server.status` |
 | `server.backup` | A backup has ended, well or not. | `server.status` |
@@ -437,10 +444,20 @@ Questions to a person before an agent does something.
 | Setting | Default | What it does |
 |---|---|---|
 | `default` | `"danger"` | What new keys ask for: "danger", "all" (changes too), "after-foreign-text" (changes too, for half an hour after the agent has read text of strangers). Only the console can switch the questions off, for a single key: /soulmcp key unlock. |
+| `commands` | `["ban-ip", "deop", "op", "pardon-ip", "reload", "restart", "save-off", "soulshale", "stop", "whitelist off"]` | Commands about which a person is always asked, also where a key may run them by name: "op" for all lines that begin so, "whitelist off" only for these. Free commands and those that run others always ask. |
 | `wait-minutes` | `10` | Minutes until a question without an answer means no. |
 | `always-minutes` | `60` | Minutes for which "always" agrees to the same function for the same key. |
 | `players` | `5` | Players an agent may kick, ban, let in, move or put on the whitelist without a question, in one call or in several within players-minutes. 0 asks for each. |
 | `players-minutes` | `10` | Minutes for which these players are counted. |
+
+### `[commands]`
+
+Commands of the server and its plugins that agents run with command.run, always under the name of the key and never as the console. A key needs the right soulmcp.command.\<name> for each.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `free` | `false` | Whether the right soulmcp.command.\* counts, with which a key runs any command, also those that run others. Such a key can do everything here in the end, and a person is asked each time. |
+| `nested` | `["execute", "function", "return", "schedule", "sudo"]` | Commands that run others, so that their name does not tell what happens. A key may run them only while free is on. |
 
 ### `[limits]`
 

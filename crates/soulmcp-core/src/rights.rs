@@ -7,6 +7,9 @@ use crate::level::Levels;
 use crate::lock::Lock;
 use crate::node::{Entry, FUNCTION, PRIVATE, Rules, WORLD, above};
 
+/// What functions that run commands begin with.
+const RUNS: &str = "soulmcp.fn.command.";
+
 /// Who has the last word about a right, and what it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -18,6 +21,8 @@ pub enum Answer {
     Key(Option<Entry>),
     /// The player who has made the key could not do it themself.
     Ceiling,
+    /// It runs commands, and the key may run none.
+    NoCommand,
 }
 
 impl Answer {
@@ -36,11 +41,14 @@ pub struct Rights {
     worlds: Option<Rules>,
     /// Whether private data are open to it whatever the rules say.
     is_private_open: bool,
+    /// Whether the settings let it run any command, if it has the right.
+    is_free: bool,
 }
 
 impl Rights {
     /// Those of a key. A level that does not exist allows nothing.
-    pub fn of(key: &Key, levels: &Levels) -> Self {
+    /// `is_free` is [`Commands::free`](crate::settings::Commands::free) of the settings.
+    pub fn of(key: &Key, levels: &Levels, is_free: bool) -> Self {
         let level = levels.get(&key.level).unwrap_or_default();
         let world = |world: &String| Entry::parse(&format!("{WORLD}{world}")).ok();
         let worlds = key.worlds.as_ref();
@@ -52,6 +60,7 @@ impl Rights {
                 .map(|nodes| nodes.iter().cloned().collect()),
             worlds: worlds.map(|worlds| Rules::new(worlds.iter().filter_map(world))),
             is_private_open: key.lifted.contains(&Lock::Private),
+            is_free,
         }
     }
 
@@ -66,6 +75,8 @@ impl Rights {
                 let is_above = |ceiling: &BTreeSet<String>| is_function && !ceiling.contains(node);
                 if self.ceiling.as_ref().is_some_and(is_above) {
                     Answer::Ceiling
+                } else if node.starts_with(RUNS) && !self.runs_commands(self.is_free) {
+                    Answer::NoCommand
                 } else {
                     Answer::Yes(entry.clone())
                 }
@@ -102,6 +113,11 @@ impl Rights {
         entry.is_some_and(is_held)
     }
 
+    /// The entry that decides about a right beside the functions.
+    pub fn decide(&self, node: &str) -> Option<&Entry> {
+        self.rules.decide(node)
+    }
+
     /// The entries of the level and the key.
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
         self.rules.iter()
@@ -115,5 +131,17 @@ impl Rights {
     /// Whether it may see private data of players.
     pub fn sees_private(&self) -> bool {
         self.allow(PRIVATE)
+    }
+}
+
+#[cfg(test)]
+impl Rights {
+    /// Those of a key with these entries alone.
+    pub(crate) fn with(entries: &[&str]) -> Self {
+        let entries = entries.iter().map(|text| Entry::parse(text).unwrap());
+        Self {
+            rules: Rules::new(entries),
+            ..Self::default()
+        }
     }
 }

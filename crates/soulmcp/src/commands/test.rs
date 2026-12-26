@@ -24,6 +24,7 @@ pub const COMMAND: Command = Command::new(&["test"], "soulmcp.key.rights", |give
         Answer::Off(entry) => Message::new("test.off").arg(entry.to_string()),
         Answer::Key(Some(entry)) => Message::new("test.denied").arg(entry.to_string()),
         Answer::Key(None) => Message::new("test.not-allowed").arg(view.key.level.as_str()),
+        Answer::NoCommand => Message::new("test.no-command"),
         Answer::Ceiling => Message::new("test.ceiling"),
     };
     let line = Message::new("test.line").arg(view.key.name.as_str());

@@ -6,6 +6,7 @@ pub mod question;
 use soulkit::command::{Caller, Commands, Fault, Group, Kind, Offers, Sender};
 use soulkit::message::{Message, Text};
 use soulkit::uuid;
+use soulkit_server::sdk::server_commands;
 use soulmcp_core::core::By;
 use soulmcp_core::node::Entry;
 
@@ -137,6 +138,12 @@ impl Kind<SoulMcp> for Node {
             }
         }
         offers.add("soulmcp.see.private");
+        for command in server_commands().unwrap_or_default() {
+            offers.add(&format!(
+                "soulmcp.command.{}",
+                command.name.trim_start_matches('/')
+            ));
+        }
         for name in caller.own().core.settings.get().files.roots.keys() {
             offers.add(&format!("soulmcp.files.{name}"));
         }
