@@ -1146,6 +1146,7 @@ def players(name):
     call("who is banned", "players_bans", lambda told: told["total"] == 2 and {ban["name"] for ban in told["bans"]} ==
          {"Cem", "Never"} and told["bans"][0]["reason"] == "Stole from <address 1>")  # fmt: skip
     call("the address is not found", "players_bans", lambda told: told["total"] == 0, text="198.51")
+    until(5, lambda: not agent.call("players_get", player="Cem")[1]["online"])
     call("one who is away", "players_get", lambda told: not told["online"] and told["ban"]["reason"] and told["world"] == "world"
          and "played-hours" in told and len(told["last-seen"]) == 10, player="Cem")  # fmt: skip
     call("back", "undo_run", number=told["undo"])
