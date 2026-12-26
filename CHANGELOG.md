@@ -4,7 +4,6 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## Unreleased
 
-- **Fixed: `log.read` showed what other agents had given to a function.** A question to a person stands on the console with all of it, and so in the log, where every key from the level `look` on could read it. Without `soulmcp.see.private` a key now reads only who asked and for which function. The same holds for `/soulmcp details`, answers to commands and `log.also-console`, and for lines 0.1.0 has already written. People see all of it as before.
 - **Fixed: `pages.change` could overwrite what an admin had written into a settings file and not loaded yet.** The value from which the agent begins is now compared with the one in the file, and the refusal names it.
 - `events.wait`: an agent waits until something happens and is told at once: a player joins, dies, writes or types a command, ticks get slow, a restart is planned, a backup or a job of its own ends. It hears only what its key could look up, and nothing more as soon as a right is gone. What nobody waits for costs nothing. `events.slow-ms` says from when on ticks are slow.
 - Resources: in Claude Code `@soulmcp:soulmcp://server/status`, `players`, `worlds`, `log/latest`, `log/warnings` and `map`.
@@ -31,6 +30,13 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `entities.get` tells everything about one animal or other entity, and `entities.change` names, moves or heals it, makes it stand still or glow, or changes its size and speed.
 - `datapacks.list`: the data packs, whether they are on, and in which order they count.
 - Keys with the levels `look`, `moderate`, `build` and `operate` get the new functions by themselves; `/soulmcp key deny` takes one away.
+
+## 0.1.1
+
+One correction, and nothing else. Updating is recommended to everybody who has more than one key.
+
+- **Fixed: `log.read` showed what other agents had given to a function.** A question to a person stands on the console with all of it, and so in the log of the server, where every key from the level `look` on could read it, such as the new balance of a player. Without `soulmcp.see.private` a key now reads only who asked and for which function. The same holds for `/soulmcp details`, answers to commands and `log.also-console`. People see all of it as before.
+- **To update,** put the new file in place of the old one and start the server again. Keys and settings stay as they are, and lines 0.1.0 has already written are hidden, too.
 
 ## 0.1.0
 
