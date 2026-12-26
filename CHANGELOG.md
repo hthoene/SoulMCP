@@ -9,6 +9,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `chat.read` and `log.read` understand lengths of time with several units, such as `1d12h`, and weeks and years, `2w` and `1y`.
 - The new setting `messages.default-language` says what players read whose own language has no texts.
 - **Fixed: `pages.change` could overwrite what an admin had written into a settings file and not loaded yet.** The value from which the agent begins is now compared with the one in the file, and the refusal names it.
+- **Fixed, around what agents may hide and keep:** a question says so if the agent has written more than stands in it, more letters that show nothing are taken out of what it writes, and what a job of its own has answered is no longer passed on once its key may not use the function any more.
 - `events.wait`: an agent waits until something happens and is told at once: a player joins, dies, writes or types a command, ticks get slow, a restart is planned, a backup or a job of its own ends. It hears only what its key could look up, and nothing more as soon as a right is gone. What nobody waits for costs nothing. `events.slow-ms` says from when on ticks are slow.
 - Resources: in Claude Code `@soulmcp:soulmcp://server/status`, `players`, `worlds`, `log/latest`, `log/warnings` and `map`.
 - Prompts: in Claude Code `/mcp__soulmcp__lag`, `check`, `build` and `player` are ready-made tasks.
