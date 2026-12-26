@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 use crate::commands::{Commands, May};
 use crate::files::put::KEPT;
 use crate::files::{Dir, Kind};
+use crate::key::{hash, hex};
 use crate::keys::write_private;
 use crate::rights::Rights;
 use crate::settings::Commands as Settings;
@@ -71,6 +72,19 @@ const FILLED: [&str; 17] = [
     "w",
     "weather",
     "xp",
+];
+
+/// What `$scoreboard players` may do. The other lines of the command have texts in them, which could
+/// be put together from words that are harmless alone.
+const SCORES: [&str; 8] = [
+    "add",
+    "enable",
+    "get",
+    "operation",
+    "remove",
+    "reset",
+    "set",
+    "test",
 ];
 
 /// What a file of a pack is.
@@ -149,6 +163,23 @@ impl Part {
                 Ok(Self::Json(id(name, ".json")?))
             }
             _ => Err(unknown()),
+        }
+    }
+}
+
+impl Part {
+    /// What a person has to know of a new text of this file, beside its path: it runs a function by
+    /// itself, or takes the place of what others have.
+    pub fn effect(&self, text: &str) -> Option<&'static str> {
+        let value: Value = serde_json::from_str(text).ok()?;
+        match self {
+            Self::Json(_) => value
+                .get("rewards")?
+                .get("function")
+                .map(|_| "runs a function by itself for each player who has done what it asks for"),
+            Self::Tag { .. } => (value.get("replace")? == true)
+                .then_some("replaces what all packs before it have in this tag"),
+            Self::Meta | Self::Function(_) => None,
         }
     }
 }
@@ -260,6 +291,23 @@ impl Bounds<'_> {
                 FILLED.join(", ")
             ));
         }
+        // What is filled in could be just the line about which somebody is asked.
+        let first_of = |ask: &String| ask.split_whitespace().next().map(str::to_owned);
+        let firsts: Vec<_> = self.asks.iter().filter_map(first_of).collect();
+        if is_filled && self.commands.always_asks(command, line, &firsts) {
+            return Err(format!(
+                "about some lines of {first} a person is asked each time, and one with $ could become one."
+            ));
+        }
+        if is_filled
+            && name == "scoreboard"
+            && !matches!(words.get(1..3), Some(["players", what]) if SCORES.contains(what))
+        {
+            return Err(format!(
+                "a line with $ changes only scores: scoreboard players {}.",
+                SCORES.join(", ")
+            ));
+        }
         if self.commands.is_nested(command, self.settings) && !RUNNERS.contains(&name.as_str()) {
             return Err(format!("{first} runs other commands."));
         }
@@ -364,6 +412,19 @@ pub fn has_more(text: &str) -> bool {
 /// What is in a pack: the files by their paths, with their bytes and when they were changed.
 pub type Files = BTreeMap<String, (u64, u128)>;
 
+/// What a yes for a pack counts for: each of its files as it is.
+pub fn state(files: &Files) -> String {
+    let lines = files.iter();
+    let lines = lines.map(|(path, (bytes, changed))| format!("{path}\n{bytes} {changed}\n"));
+    hex(&hash(&lines.collect::<String>()))
+}
+
+/// Whether a new pack may be called like this: its name stands among our own words in a question.
+pub fn is_plain_name(name: &str) -> bool {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "_-.".contains(c);
+    name.len() <= 64 && name.chars().all(is_plain)
+}
+
 fn odd(why: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, why)
 }
@@ -417,14 +478,23 @@ pub fn files(pack: &Dir) -> io::Result<(Files, u64)> {
     Ok((files, bytes))
 }
 
-/// Reads a text of a pack by its path.
-pub fn text(pack: &Dir, path: &str) -> io::Result<String> {
+fn open(pack: &Dir, path: &str) -> io::Result<fs::File> {
     let (mut folder, mut rest) = (None, path);
     while let Some((name, next)) = rest.split_once('/') {
         folder = Some(folder.as_ref().unwrap_or(pack).folder(name)?);
         rest = next;
     }
-    let (file, _) = folder.as_ref().unwrap_or(pack).file(rest)?;
+    Ok(folder.as_ref().unwrap_or(pack).file(rest)?.0)
+}
+
+/// Whether a pack has a file.
+pub fn has(pack: &Dir, path: &str) -> bool {
+    open(pack, path).is_ok()
+}
+
+/// Reads a text of a pack by its path.
+pub fn text(pack: &Dir, path: &str) -> io::Result<String> {
+    let file = open(pack, path)?;
     let mut text = String::new();
     file.take(MOST_TEXT + 1).read_to_string(&mut text)?;
     if text.len() as u64 > MOST_TEXT {

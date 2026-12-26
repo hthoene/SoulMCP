@@ -10,7 +10,9 @@ use soulkit_api::{Value as _, record};
 use soulkit_server::sdk::calls::{ApiInfo, Data, PluginApi, apis};
 use soulkit_server::sdk::{ErrorCode, Owner};
 use soulmcp_core::gate::Call;
-use soulmcp_core::hide;
+use soulmcp_core::hide::{self, HIDDEN, Hide, is_secret};
+use soulmcp_core::journal::whole;
+use soulmcp_core::lock::Lock;
 use soulmcp_core::told::{Question, Stop};
 
 use super::super::tick::failed;
@@ -193,6 +195,8 @@ fn plan(call: &Call<'_>, input: &Wanted) -> Result<(ApiInfo, Question, Data), St
     if shown.chars().any(hide::is_invisible) {
         return Err(no("input has characters in it that nobody sees.".to_owned()));
     }
+    // The question stands on the console and in the log.
+    let shown = whole(&json::from_data(input.input.clone()), "").to_string();
     let trusted = if own.open {
         ""
     } else {
@@ -278,25 +282,34 @@ impl Own for Run {
                 }
             }
         };
-        let mut hide = call.view.hide();
-        let answer = hidden(cleaned(json::from_data(answer)), &mut |text| {
-            hide.text(text)
-        });
+        let shows_secrets = call.view.is_lifted(Lock::Secrets);
+        let answer = cleaned(json::from_data(answer));
+        let answer = hidden(answer, shows_secrets, &mut call.view.hide());
         let answer = json::to_data(answer).map_err(|wrong| Stop::Failed(wrong.to_string()))?;
         Ok(Answer { answer }.into())
     }
 }
 
-/// An answer in which each text is what `hide` leaves of it.
-fn hidden(value: Value, hide: &mut dyn FnMut(&str) -> String) -> Value {
+/// An answer in which each text, also the name of a field, is what `hide` leaves of it, and a field
+/// with the name of a secret has nothing.
+fn hidden(value: Value, shows_secrets: bool, hide: &mut Hide) -> Value {
     match value {
-        Value::String(text) => Value::String(hide(&text)),
-        Value::Array(all) => all.into_iter().map(|one| hidden(one, hide)).collect(),
+        Value::String(text) => Value::String(hide.text(&text)),
+        Value::Array(all) => {
+            let all = all.into_iter();
+            all.map(|one| hidden(one, shows_secrets, hide)).collect()
+        }
         Value::Object(fields) => {
-            let fields = fields.into_iter();
-            fields
-                .map(|(name, value)| (name, hidden(value, hide)))
-                .collect()
+            let field = |(name, value): (String, Value)| {
+                let is_hidden = !shows_secrets && !value.is_null() && is_secret(&name);
+                let value = if is_hidden {
+                    HIDDEN.into()
+                } else {
+                    hidden(value, shows_secrets, hide)
+                };
+                (hide.text(&name), value)
+            };
+            fields.into_iter().map(field).collect()
         }
         other => other,
     }
@@ -304,7 +317,28 @@ fn hidden(value: Value, hide: &mut dyn FnMut(&str) -> String) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::is_open;
+    use serde_json::json;
+    use soulmcp_core::hide::Hide;
+
+    use super::{hidden, is_open};
+
+    #[test]
+    fn an_answer_has_no_secret_under_its_name() {
+        let answer = || {
+            json!({
+                "users": [{ "name": "Ann", "password": "abc", "tokens": ["d", 5] }],
+                "198.51.100.7": "Ann", "text": "password=hunter2",
+            })
+        };
+        let closed = hidden(answer(), false, &mut Hide::new(false));
+        let expected = json!({
+            "users": [{ "name": "Ann", "password": "<hidden>", "tokens": "<hidden>" }],
+            "<address 1>": "Ann", "text": "password=<hidden>",
+        });
+        assert_eq!(closed, expected);
+        let mut open = Hide::new(true).with_secrets(true);
+        assert_eq!(hidden(answer(), true, &mut open), answer());
+    }
 
     #[test]
     fn what_has_rules_of_its_own_is_not_reached_past_them() {

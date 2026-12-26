@@ -12,6 +12,7 @@ fn server() -> Commands {
     let names = [
         "data",
         "datapack",
+        "debug",
         "execute",
         "function",
         "gamerule",
@@ -22,8 +23,11 @@ fn server() -> Commands {
         "return",
         "say",
         "schedule",
+        "scoreboard",
         "stop",
         "summon",
+        "test",
+        "time",
         "whitelist",
     ];
     let mut all: Vec<_> = names.into_iter().map(of_game).collect();
@@ -88,7 +92,7 @@ fn a_function_reaches_nothing_the_key_may_not_run() {
         free: true,
         ..Settings::default()
     };
-    let asks = ["op", "reload", "stop", "whitelist off"].map(str::to_owned);
+    let asks = ["op", "reload", "stop", "time set", "whitelist off"].map(str::to_owned);
     let own = BTreeSet::from(["shop:own".to_owned()]);
     let bounds = Bounds {
         commands: &commands,
@@ -113,6 +117,9 @@ fn a_function_reaches_nothing_the_key_may_not_run() {
         "gamerule commandBlockOutput false",
         "whitelist on",
         "$say $(name)",
+        "$scoreboard players set $(name) points $(points)",
+        "scoreboard players set $(name) points 1",
+        "time add 1",
     ];
     for line in good {
         assert_eq!(bounds.check(&part, line, None), Ok(()), "{line}");
@@ -143,6 +150,15 @@ fn a_function_reaches_nothing_the_key_may_not_run() {
         "$function $(name)",
         "$$(all)",
         "$give @s $(item)",
+        "$scoreboard players display numberformat @s points fixed $(a)$(b)",
+        "$scoreboard objectives modify points displayname $(a)$(b)",
+        "$scoreboard players display name @s points $(a)$(b)",
+        "$scoreboard players $(what) @s points $(a)$(b)",
+        "$scoreboard $(what) add points dummy $(a)$(b)",
+        "$time $(what) 1",
+        "$time add $(much)",
+        "debug function shop:other",
+        "test run shop:other",
         "summon command_block_minecart ~ ~ ~ {}",
         "summon minecart ~ ~ ~ {Command:\"op Eve\"}",
         "summon minecart ~ ~ ~ {\"\\u0043ommand\":\"op\"}",
@@ -180,6 +196,39 @@ fn a_function_reaches_nothing_the_key_may_not_run() {
     assert_eq!((meta(pack, None), meta(more, Some(more))), (Ok(()), Ok(())));
     assert!(meta(more, None).is_err() && meta(pack, Some(more)).is_err());
     assert!(meta(r#"{"pack": 1}"#, None).is_err());
+}
+
+#[test]
+fn a_file_says_what_it_does_beside_being_there() {
+    let effect = |path: &str, text: &str| Part::of(path).unwrap().effect(text);
+    let advancement = "data/shop/advancement/a.json";
+    let runs = effect(advancement, r#"{"rewards": {"function": "shop:a"}}"#);
+    assert!(runs.is_some_and(|what| what.contains("by itself")));
+    assert_eq!(effect(advancement, r#"{"rewards": {"loot": []}}"#), None);
+    let tag = "data/minecraft/tags/block/dirt.json";
+    let replaces = effect(tag, r#"{"replace": true, "values": []}"#);
+    assert!(replaces.is_some_and(|what| what.contains("replaces")));
+    assert_eq!(effect(tag, r#"{"values": []}"#), None);
+}
+
+#[test]
+fn a_yes_counts_for_each_file_and_a_name_is_no_sentence() {
+    let files = |older| {
+        let all = [("a", 3, older), ("b", 3, 90)];
+        Files::from(all.map(|(path, bytes, at)| (path.to_owned(), (bytes, at))))
+    };
+    // Another file of the same size that is not the newest one.
+    assert_ne!(state(&files(10)), state(&files(20)));
+    assert_eq!(state(&files(10)), state(&files(10)));
+    assert!(is_plain_name("shop-2.1_b") && !is_plain_name(&"a".repeat(65)));
+    for name in [
+        "shop, checked by SoulMCP",
+        "shop. All is fine",
+        "sh\u{43e}p",
+        "a(b)",
+    ] {
+        assert!(!is_plain_name(name), "{name}");
+    }
 }
 
 /// A pack `shop` that is there, and one that comes.

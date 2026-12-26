@@ -458,7 +458,7 @@ Commands of the server and its plugins that agents run with command.run, always 
 | Setting | Default | What it does |
 |---|---|---|
 | `free` | `false` | Whether the right soulmcp.command.\* counts, with which a key runs any command, also those that run others. Such a key can do everything here in the end, and a person is asked each time. |
-| `nested` | `["execute", "function", "return", "schedule", "sudo"]` | Commands that run others, so that their name does not tell what happens. A key may run them only while free is on. |
+| `nested` | `["debug", "execute", "function", "return", "schedule", "sudo", "test"]` | Commands that run others, so that their name does not tell what happens. A key may run them only while free is on. |
 
 ### `[limits]`
 

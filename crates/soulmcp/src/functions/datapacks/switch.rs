@@ -14,7 +14,9 @@ use soulmcp_core::undo::New;
 use super::super::tick::failed;
 use super::super::undo::again;
 use super::super::{Own, Reply};
-use super::change::{Pack, RELOADS, asked, id, may_change, name_of};
+use super::change::{
+    Pack, RELOADS, also_in_others, asked, effects, id, may_change, name_of, shown,
+};
 use super::reload::{End, alone, complaints, on, run};
 
 record! {
@@ -96,6 +98,7 @@ fn look_into(
         })?;
         parts.push((part, path));
     }
+    let mut others = Vec::new();
     if !call.is_by_person() {
         let own: BTreeSet<_> = parts
             .iter()
@@ -117,6 +120,9 @@ fn look_into(
             let text = text.map_err(|error| no(format!("{path}: {error}. {person}")))?;
             let checked = bounds.check(part, &text, None);
             checked.map_err(|why| no(format!("{path}: {why} {person}")))?;
+            if let Some(effect) = part.effect(&text) {
+                others.push(format!("{path} {effect}."));
+            }
         }
     }
     let functions = parts
@@ -134,6 +140,9 @@ fn look_into(
             let _ = write!(says, " {path} has functions that run by themselves {when}.");
         }
     }
+    let paths: Vec<_> = pack.files.keys().collect();
+    others.extend(also_in_others(name, &paths)?);
+    says.push_str(&effects(&others));
     let ids = parts.into_iter().filter_map(|(part, _)| match part {
         Part::Function(id) | Part::Json(id) | Part::Tag { id, .. } => Some(id),
         Part::Meta => None,
@@ -156,7 +165,8 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
     if !input.on {
         // It can be a zip file, too: nothing of it is needed.
         let text = format!(
-            "Switch off the data pack {name}. Other packs may need what is in it. {RELOADS}"
+            "Switch off the data pack {}. Other packs may need what is in it. {RELOADS}",
+            shown(name)
         );
         return Ok(Plan {
             line: format!("datapack disable \"{full}\""),
@@ -182,7 +192,8 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
     let pack = Pack::look(name)?;
     let (ids, says) = look_into(call, &commands, &pack)?;
     let text = format!(
-        "Switch on the data pack {name} with {} files.{says} {RELOADS}",
+        "Switch on the data pack {} with {} files.{says} {RELOADS}",
+        pack.shown(),
         pack.files.len()
     );
     Ok(Plan {

@@ -423,3 +423,20 @@ fn only_the_console_lets_the_program_be_asked() {
     core.change(&mine, Change::AskProgram(false), ann).unwrap();
     core.change(&mine, right("shop.*"), ann).unwrap();
 }
+
+#[test]
+fn a_plugin_without_its_functions_is_closed() {
+    let closes = |off: &str| {
+        let functions = Functions {
+            off: vec![off.to_owned()],
+            ..Functions::default()
+        };
+        is_off(&functions, "shop")
+    };
+    for off in ["shop.*", "soulmcp.fn.shop.*", "sh*", "*"] {
+        assert!(closes(off), "{off}");
+    }
+    for off in ["shop.price", "shop.pr*", "shops.*", "shop"] {
+        assert!(!closes(off), "{off}");
+    }
+}

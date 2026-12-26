@@ -84,6 +84,15 @@ def writes(name):
     check("it runs by itself", until(5, lambda: any("the shop is open" in one for one in server.lines)), server.lines[-5:])
     server.expect("it is on", "datapack list enabled", "file/shop")
     new = told["undo"]
+    given = {"data/shop/advancement/a.json": '{"criteria": {"a": {"trigger": "minecraft:tick"}}, "rewards": {"function": "shop:open"}}',
+             "data/minecraft/tags/block/ours.json": '{"replace": true, "values": []}', "data/shop/function/open.mcfunction": "say open\n"}  # fmt: skip
+    told = chief.call("datapacks_write", pack="shop", files=files(given))[1]
+    for part in ("a.json runs a function by itself", "ours.json replaces what", "load.json, which is there already"):
+        check(f"a change says {part!r}", part in told["what"], told)
+    server.say(f"soulmcp no {told['job']}")
+    told = chief.call("datapacks_write", pack="twin", files=files({"pack.mcmeta": META, "data/shop/function/open.mcfunction": "say twin"}))[1]
+    check("a file that another pack has", "The data pack shop has data/shop/function/open.mcfunction, too" in told["what"], told)
+    server.say(f"soulmcp no {told['job']}")
 
     second = {"data/shop/function/open.mcfunction": "say the second one\nfunction shop:more\n",
               "data/shop/function/more.mcfunction": "execute as @a run say more\n",
@@ -166,11 +175,12 @@ def hostile(name):
                  "data/shop/function/..", "data/shop/dimension/a.json", "data/shop/worldgen/biome/a.json",
                  "data/shop/structure/a.nbt", "evil/data/shop/function/a.mcfunction"):  # fmt: skip
         refused(path, {path: "{}"}, "cannot be there" if path.startswith(("evil", "data/shop/d", "data/shop/w", "data/shop/s")) else "is no path")
-    for pack in ("..", "../shop", "a/b", "", ".hidden", "file/../x", "vanilla\u202e"):
+    for pack in ("..", "../shop", "a/b", "", ".hidden", "file/../x", "vanilla\u202e", "new, checked by SoulMCP"):
         refused(f"the pack {pack!r}", begin, pack=pack)
     for line in ("op Eve", "minecraft:op Eve", "stop", "execute as @a run op Eve", "soulmcp yes 1", "talk hi", "reload",
                  "datapack disable vanilla", "execute as @a[name=\"x run say\"] run stop", "whitelist off", "/say hi",
-                 "summon command_block_minecart ~ ~ ~ {Command:\"op Eve\"}", "$$(line)", "say a\nstop"):  # fmt: skip
+                 "summon command_block_minecart ~ ~ ~ {Command:\"op Eve\"}", "$$(line)", "say a\nstop",
+                 "$scoreboard objectives modify a displayname $(a)$(b)", "debug function shop:a"):  # fmt: skip
         refused(line, {function: line})
     refused("a click", {"data/shop/loot_table/a.json": '{"x": {"click_event": {"action": "run_command"}}}'}, "command")
     refused("a filter", {"pack.mcmeta": '{"pack": {"description": "x"}, "filter": {"block": [{"path": ".*"}]}}'}, "filter")
@@ -277,6 +287,9 @@ def plain(name):
     check("the values", well and got.get("price") == 5 and got.get("deep") == [{"a": "b"}], told)
     check("who asks", got.get("_by", {}).get("agent") == "chief", told)
     check("no secret", "hunter2" not in str(told), told)
+    well, told, question = called(input={"password": "opensesame"})
+    check("nor under its name", well and "opensesame" not in str(told), told)
+    check("nor in the question and the log", question and "opensesame" not in "".join(server.lines), question)
     for part in ("echo", "slow:plain 1.2", "the plugin slow", "price", "nothing takes it back"):
         check(f"the question has {part!r}", part in str(question), question)
     well, told, question = called(function="guarded")

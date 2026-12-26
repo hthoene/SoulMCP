@@ -300,6 +300,9 @@ fn people_answer_the_questions_of_agents() {
     let player = Somebody::player(Arc::clone(&state)).without(&kick);
     let said = says(&player, "/soulmcp yes 2");
     assert!(said.contains("yourself to agree"), "{said}");
+    for function in ["command.run", "undo.run"] {
+        assert!(soulmcp_core::doors::asks_each_time(function), "{function}");
+    }
     assert!(says(&console, "/soulmcp yes 2 always").contains("60 minutes"));
     assert!(says(&console, "/soulmcp yes 3").contains("may go on"));
     assert_eq!(state.gate.jobs.questions().len(), 0);

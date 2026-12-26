@@ -125,6 +125,16 @@ pub(crate) fn counts(functions: &Functions, plugin: &str) -> Option<bool> {
     decided.or_else(|| (functions.new == NewPlugins::Count).then_some(true))
 }
 
+/// Whether [`Functions::off`] closes all functions of a plugin, and with them the plugin.
+pub(crate) fn is_off(functions: &Functions, plugin: &str) -> bool {
+    let all = format!("{plugin}.");
+    functions.off.iter().any(|off| {
+        let off = off.strip_prefix(FUNCTION).unwrap_or(off);
+        let start = off.strip_suffix('*');
+        start.is_some_and(|start| all.starts_with(start))
+    })
+}
+
 fn text(key: &'static str, arg: impl Into<String>) -> Text {
     let args = vec![arg.into()];
     Text { key, args }
