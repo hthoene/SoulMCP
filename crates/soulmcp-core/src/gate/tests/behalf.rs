@@ -73,7 +73,9 @@ impl Server {
 
 #[test]
 fn an_agent_builds_for_a_player_only_while_they_trust_it() {
-    let server = building("behalf");
+    let mut server = building("behalf");
+    // The answer itself, however busy the machine is, and not the number of a job.
+    server.gate.quick = Duration::from_secs(60);
     let ask = |input: &Value| server.says("edit_build", input);
     let anna = json!({ "for": "anna" });
     while_working(&server, || {
@@ -183,7 +185,9 @@ fn a_key_with_an_area_calls_nothing_that_would_pass_over_it() {
 
 #[test]
 fn small_builds_together_stay_within_the_hour() {
-    let server = building("hour");
+    let mut server = building("hour");
+    // The answer itself, however busy the machine is, and not the number of a job.
+    server.gate.quick = Duration::from_secs(60);
     let limits = |a_call, an_hour| {
         Change::Limits(OwnLimits {
             blocks_a_call: Some(a_call),
