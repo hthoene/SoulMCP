@@ -138,7 +138,7 @@ class Server:
 
     def run(self, console=False, wait=START_SECONDS):
         """Starts the program, again after a stop, with everything as it was left."""
-        self.lines, self.has_ended = [], False
+        self.lines, self.ended = [], None
         self.news = threading.Condition()
         lock = self.claim()
         self.process = subprocess.Popen(
@@ -170,8 +170,8 @@ class Server:
                     self.lines.append(line)
                     self.news.notify_all()
         with self.news:
-            # Another one may run by now.
-            self.has_ended |= process is self.process
+            # Another one may run by now, or be about to.
+            self.ended = process
             self.news.notify_all()
 
     def wait_for(self, pattern, seconds, start=0):
@@ -182,7 +182,7 @@ class Server:
 
         with self.news:
             # Nothing more comes of a server that has ended.
-            self.news.wait_for(lambda: find() or self.has_ended, seconds)
+            self.news.wait_for(lambda: find() or self.ended is self.process, seconds)
             if line := find():
                 return line
         self.process.kill()

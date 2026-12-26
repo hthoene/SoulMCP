@@ -303,7 +303,7 @@ def histories(name):
     family.server.process.kill()
     family.server.process.wait()
     # Its last lines are read, or they would count for the next one.
-    until(5, lambda: family.server.has_ended)
+    until(5, lambda: family.server.ended is family.server.process)
     family.server.go_on()
     loaded("cellar")
     edit("//undo", "cellar", none)
