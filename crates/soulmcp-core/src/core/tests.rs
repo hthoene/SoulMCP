@@ -185,8 +185,17 @@ fn what_the_console_has_set_only_the_console_loosens() {
             ..key::OwnLimits::default()
         })
     };
+    let area = |x| Change::Area(Area::new("a", [0; 3], [x, 9, 9]));
+    let blocks = |most| {
+        Change::Limits(key::OwnLimits {
+            blocks_an_hour: most,
+            ..key::OwnLimits::default()
+        })
+    };
     let steps = [
         (Change::Pause, Change::Resume),
+        (blocks(Some(5)), blocks(Some(0))),
+        (area(9), Change::Area(None)),
         (
             Change::Confirm(Confirm::All),
             Change::Confirm(Confirm::Danger),
@@ -212,6 +221,13 @@ fn what_the_console_has_set_only_the_console_loosens() {
     }
     core.change(&id, Change::Pause, ann).unwrap();
     core.change(&id, Change::Resume, ann).unwrap();
+    // Another place is no part of the one before, and a smaller one is.
+    core.change(&id, area(9), By::Console).unwrap();
+    for other in [area(10), area(-1)] {
+        let refused = core.change(&id, other, ann).unwrap_err();
+        assert_eq!(refused.key, "key.of-console");
+    }
+    core.change(&id, area(8), ann).unwrap();
 }
 
 #[test]

@@ -10,7 +10,7 @@ pub enum Lock {
     /// Addresses, private messages and exact times of players are hidden. The right
     /// `soulmcp.see.private` opens it, too.
     Private,
-    /// Calls, jobs, pictures, backups, questions and written files are counted.
+    /// Calls, jobs, pictures, backups, questions, written files and changed blocks are counted.
     Limits,
     /// The folder of SoulMCP, with its keys and its log, does not exist for functions with files.
     OwnFolder,

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -65,11 +65,16 @@ pub fn keep(folder: &Path, number: usize, entities: &[Nbt]) -> Result<(), Stop> 
     written.map_err(|error| Stop::Failed(format!("They cannot be kept: {error}.")))
 }
 
+/// The block an entity is in.
+fn place(entity: &Nbt) -> Option<[i32; 3]> {
+    let place = entity.as_compound()?.get("Pos")?.as_list()?;
+    let along = |axis: usize| Some(block(place.get(axis)?.as_f64()?));
+    Some([along(0)?, along(1)?, along(2)?])
+}
+
 /// The chunk an entity is in.
 fn chunk(entity: &Nbt) -> Option<(i32, i32)> {
-    let place = entity.as_compound()?.get("Pos")?.as_list()?;
-    let along = |axis: usize| Some(block(place.get(axis)?.as_f64()?) >> 4);
-    Some((along(0)?, along(2)?))
+    place(entity).map(|[x, _, z]| (x >> 4, z >> 4))
 }
 
 /// The version of the data the server saves.
@@ -127,23 +132,48 @@ pub fn come_back(call: &Call<'_>, world: World, entities: Vec<Nbt>) -> Vec<Nbt> 
     left
 }
 
+/// The files with kept entities in a folder.
+fn kept(folder: &Path) -> Result<Vec<PathBuf>, Stop> {
+    let files = fs::read_dir(folder).map_err(broken)?;
+    let paths = files.map(|file| Ok(file.map_err(broken)?.path()));
+    let paths: Vec<_> = paths.collect::<Result<_, Stop>>()?;
+    let is_kept = |path: &PathBuf| path.extension().is_some_and(|end| end == "nbt");
+    Ok(paths.into_iter().filter(is_kept).collect())
+}
+
+fn read(path: &Path) -> Result<Vec<Nbt>, Stop> {
+    if fs::metadata(path).map_err(broken)?.len() > LARGEST {
+        return Err(Stop::Failed("What was kept is too large.".to_owned()));
+    }
+    let list = Compound::from_bytes(&fs::read(path).map_err(broken)?).map_err(failed)?;
+    let entities = list.get("entities").and_then(Nbt::as_list);
+    Ok(entities.unwrap_or_default().to_vec())
+}
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "it is what map_err hands over"
+)]
+fn broken(error: std::io::Error) -> Stop {
+    Stop::Failed(format!("What was kept: {error}."))
+}
+
 fn bring_back(call: &Call<'_>, undo: &Undo, data: &Value) -> Result<Option<String>, Stop> {
-    let (world, _) = in_world(call, data)?;
+    let (world, name) = in_world(call, data)?;
     let folder = call.gate.undos.folder(undo.number);
-    let broken = |error: std::io::Error| Stop::Failed(format!("What was kept: {error}."));
     let (mut came, mut left) = (0, Vec::new());
-    for file in fs::read_dir(&folder).map_err(broken)? {
-        let path = file.map_err(broken)?.path();
-        if path.extension().is_none_or(|end| end != "nbt") {
-            continue;
+    let files = kept(&folder)?;
+    if call.view.key.area.is_some() {
+        // All of them before the first one comes.
+        for path in &files {
+            for entity in read(path)? {
+                let at = place(&entity).unwrap_or([i32::MAX; 3]);
+                call.keeps_to_area(&name, at)?;
+            }
         }
-        if fs::metadata(&path).map_err(broken)?.len() > LARGEST {
-            return Err(Stop::Failed("What was kept is too large.".to_owned()));
-        }
-        let list = fs::read(&path).map_err(broken)?;
-        let list = Compound::from_bytes(&list).map_err(failed)?;
-        let entities = list.get("entities").and_then(Nbt::as_list);
-        let entities = entities.unwrap_or_default().to_vec();
+    }
+    for path in files {
+        let entities = read(&path)?;
         let many = entities.len();
         // First it is gone here: after a crash nothing they carry is there twice.
         fs::remove_file(&path).map_err(broken)?;
@@ -163,7 +193,7 @@ fn bring_back(call: &Call<'_>, undo: &Undo, data: &Value) -> Result<Option<Strin
 }
 
 fn take_away(call: &Call<'_>, _: &Undo, data: &Value) -> Result<Option<String>, Stop> {
-    let (world, _) = in_world(call, data)?;
+    let (world, name) = in_world(call, data)?;
     let ids = data["ids"].as_array().into_iter().flatten();
     let ids = ids.filter_map(|id| soulkit::uuid::read(id.as_str()?));
     let ids: Vec<_> = ids.map(soulkit_server::sdk::Uuid::from_u128).collect();
@@ -178,6 +208,7 @@ fn take_away(call: &Call<'_>, _: &Undo, data: &Value) -> Result<Option<String>, 
         y: part(1).unwrap_or_default(),
         z: part(2).unwrap_or_default(),
     };
+    call.keeps_to_area(&name, [at.x, at.y, at.z])?;
     let gone = in_chunk(call, world, at, move |_, world| {
         // What somebody has given them falls to the ground.
         world.remove_entity_list(&ids, 0).map_err(failed)

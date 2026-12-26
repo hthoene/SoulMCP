@@ -41,6 +41,13 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "scoreboard.read",
             "server.crowded",
             "server.status",
+            "soulguard.flags",
+            "soulguard.may",
+            "soulguard.place",
+            "soulplots.areas",
+            "soulplots.flags",
+            "soulplots.plot",
+            "soulplots.plots",
             "world.block",
             "world.blocks",
             "world.heights",
@@ -101,6 +108,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "server.restart",
             "server.set",
             "souledit.*",
+            "soulplots.*",
             "world.put-block",
             "worlds.delete",
             "worlds.load",
@@ -195,6 +203,21 @@ mod tests {
     use super::*;
     use crate::node::Rules;
     use crate::settings::Settings;
+
+    #[test]
+    fn plots_are_seen_by_all_and_changed_by_few() {
+        let (levels, _) = Levels::new(&Settings::parse("", "").0.levels);
+        let may = |level: &str, name: &str| {
+            let rules = Rules::new(levels.get(level).unwrap().iter().cloned());
+            rules.allow(&format!("soulmcp.fn.{name}"))
+        };
+        let all = ["none", "look", "moderate", "build", "operate", "full"];
+        let sees = [false, true, true, true, true, true];
+        assert_eq!(all.map(|level| may(level, "soulplots.plot")), sees);
+        assert_eq!(all.map(|level| may(level, "soulguard.may")), sees);
+        let changes = [false, false, false, false, true, true];
+        assert_eq!(all.map(|level| may(level, "soulplots.clear")), changes);
+    }
 
     #[test]
     fn levels_of_the_settings_build_on_others() {

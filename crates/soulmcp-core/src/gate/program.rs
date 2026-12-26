@@ -25,6 +25,7 @@ use crate::protocol::form::{Given, Reply};
 use crate::protocol::{Ask, Era, Said, legacy, modern};
 use crate::register::Function;
 use crate::told::Told;
+use crate::trust::Person;
 use crate::usage::Full;
 use crate::view::View;
 
@@ -298,7 +299,7 @@ impl Gate {
         core: &Core,
         runner: &dyn Runner,
         id: &str,
-        (function, input): (&Function, &Data),
+        (function, input, player): (&Function, &Data, Option<&Person>),
         given: &Given,
         is_gone: &dyn Fn() -> bool,
     ) -> Result<Told, String> {
@@ -310,6 +311,7 @@ impl Gate {
         let job = job.filter(|job| job.asked.id == id).ok_or(unknown)?;
         // What was cut off by a restart has no input any more.
         let is_same = job.asked.input == *input || job.asked.input == Data::Null;
+        let is_same = is_same && job.asked.player.as_ref() == player;
         if job.asked.function != function.name || !is_same {
             let why = "This answer belongs to another call, so it does not count, and nothing has \
                 happened.";

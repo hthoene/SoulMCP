@@ -243,6 +243,7 @@ struct Seen {
     kind: String,
     before: Result<Values, Missing>,
     looks: [f32; 2],
+    place: BlockPos,
     max_health: Option<f64>,
     /// Whether the place it shall go to is loaded.
     is_loaded: bool,
@@ -266,6 +267,7 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
     let (mut after, words) = wanted(input)?;
     if let Some(at) = input.position {
         is_inside(world, at)?;
+        call.keeps_to_area(&name, [at.x, at.y, at.z])?;
     }
     let (wanted, to) = (after.clone(), input.position);
     let seen = look(call, world, move |ctx, world| {
@@ -279,6 +281,7 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
             kind: Key::from_raw(kind).name()?,
             before: wanted.now(ctx, id)?,
             looks: [at.yaw, at.pitch],
+            place: super::super::places::at(at.pos),
             max_health: entity
                 .get(prop::MAX_HEALTH)
                 .ok()
@@ -297,6 +300,8 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
     if seen.kind == PLAYER {
         return Err(Stop::refused("This is a player, whom it does not change."));
     }
+    let place = seen.place;
+    call.keeps_to_area(&name, [place.x, place.y, place.z])?;
     let kind = plain(&seen.kind);
     let before = seen
         .before

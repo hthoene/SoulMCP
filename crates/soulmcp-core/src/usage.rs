@@ -1,6 +1,6 @@
 //! What a key has used of its limits, and what is known of its agent.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -50,6 +50,67 @@ impl Bucket {
     }
 }
 
+/// How long changed blocks count.
+const HOUR: Duration = Duration::from_hours(1);
+
+/// Blocks a key has changed within the last hour, a number for each minute in which it did.
+#[derive(Debug, Default)]
+struct Changed {
+    minutes: VecDeque<(Instant, u64)>,
+    /// Those that calls may still change which run now.
+    held: u64,
+}
+
+impl Changed {
+    fn add(&mut self, blocks: u64, now: Instant) {
+        match self.minutes.back_mut() {
+            _ if blocks == 0 => {}
+            Some((at, sum)) if now.saturating_duration_since(*at) < MINUTE => {
+                *sum = sum.saturating_add(blocks);
+            }
+            _ => self.minutes.push_back((now, blocks)),
+        }
+    }
+
+    /// All that count now.
+    fn sum(&mut self, now: Instant) -> u64 {
+        // The last blocks of a minute came up to a minute after its first ones.
+        let is_over = |at: Instant| now.saturating_duration_since(at) >= HOUR + MINUTE;
+        while self.minutes.front().is_some_and(|(at, _)| is_over(*at)) {
+            self.minutes.pop_front();
+        }
+        let all = self.minutes.iter().map(|(_, sum)| *sum);
+        all.fold(self.held, u64::saturating_add)
+    }
+}
+
+/// Blocks a call may change. When it is dropped, those count that it has changed.
+#[derive(Debug)]
+pub struct Blocks<'a> {
+    usage: &'a Usage,
+    /// The most.
+    pub most: u64,
+    /// Whether that is the rest of an hour, and not the limit of a call.
+    pub is_rest: bool,
+    held: u64,
+    changed: u64,
+}
+
+impl Blocks<'_> {
+    /// Says how many it has changed. Before that it counts as if it had changed all it may.
+    pub const fn are(&mut self, blocks: u64) {
+        self.changed = blocks;
+    }
+}
+
+impl Drop for Blocks<'_> {
+    fn drop(&mut self) {
+        let mut used = self.usage.used();
+        used.changed.held = used.changed.held.saturating_sub(self.held);
+        used.changed.add(self.changed, Instant::now());
+    }
+}
+
 #[derive(Debug, Default)]
 struct Used {
     calls: Bucket,
@@ -69,6 +130,7 @@ struct Used {
     questions: Bucket,
     /// Bytes of files that were written on a day, by its number since 1970.
     written: (u64, u64),
+    changed: Changed,
     seen: Option<Seen>,
     client: Option<String>,
     /// Whether that program shows questions.
@@ -131,6 +193,8 @@ pub enum Full {
     AllJobs(usize),
     /// So many megabytes of files were written today.
     Written(u32),
+    /// So many blocks were changed within an hour, or may be by calls that run: again after this time.
+    Blocks(u32, Duration),
 }
 
 impl Full {
@@ -161,6 +225,11 @@ impl Full {
             ),
             Self::Written(most) => format!(
                 "You have written {most} MB of files today, and may not write more. Nothing has happened."
+            ),
+            Self::Blocks(most, time) => format!(
+                "Your key has changed the {most} blocks it may within an hour, or builds of yours \
+                 that run may still. Nothing has happened; try again in {} minutes.",
+                time.as_secs().div_ceil(60).max(1)
             ),
             Self::AllJobs(most) => format!(
                 "{most} jobs of all agents have not ended. Nothing has happened; try again later."
@@ -313,6 +382,47 @@ impl Usage {
         }
         used.written = (day, all);
         Ok(())
+    }
+
+    /// How many blocks the key may still change within this hour; `None` for any number.
+    pub fn blocks_left(&self, own: OwnLimits, limits: &Limits, now: Instant) -> Option<u64> {
+        let most = own.blocks_an_hour.unwrap_or(limits.blocks_an_hour);
+        let sum = self.used().changed.sum(now);
+        (most > 0).then(|| u64::from(most).saturating_sub(sum))
+    }
+
+    /// Takes the blocks a call may change. `None` if there is no limit.
+    pub fn blocks(
+        &self,
+        own: OwnLimits,
+        limits: &Limits,
+        now: Instant,
+    ) -> Result<Option<Blocks<'_>>, Full> {
+        let a_call = own.blocks_a_call.unwrap_or(limits.blocks_a_call);
+        let an_hour = own.blocks_an_hour.unwrap_or(limits.blocks_an_hour);
+        // 0 is no limit.
+        let bound = |most: u32| (most > 0).then(|| u64::from(most));
+        let mut used = self.used();
+        let sum = used.changed.sum(now);
+        let left = bound(an_hour).map(|most| most.saturating_sub(sum));
+        if left == Some(0) {
+            let oldest = used.changed.minutes.front();
+            let since = oldest.map(|(at, _)| now.saturating_duration_since(*at));
+            let again = since.map_or(MINUTE, |since| (HOUR + MINUTE).saturating_sub(since));
+            return Err(Full::Blocks(an_hour, again));
+        }
+        let Some(most) = [bound(a_call), left].into_iter().flatten().min() else {
+            return Ok(None);
+        };
+        let held = left.map_or(0, |_| most);
+        used.changed.held += held;
+        Ok(Some(Blocks {
+            usage: self,
+            most,
+            is_rest: left == Some(most),
+            held,
+            changed: most,
+        }))
     }
 
     /// Counts a call over a limit. Whether it is the first one for a while, which has a line in the
@@ -524,6 +634,42 @@ mod tests {
         assert_eq!(all(&settings, own(Some(64))), 24);
         settings.listen.connections = 1;
         assert_eq!(all(&settings, own(None)), 1);
+    }
+
+    #[test]
+    fn many_small_builds_change_no_more_than_an_hour_allows() {
+        let (usage, start) = (Usage::default(), Instant::now());
+        let limits = Limits {
+            blocks_a_call: 40,
+            blocks_an_hour: 100,
+            ..Limits::default()
+        };
+        let own = OwnLimits::default();
+        let take = |now| usage.blocks(own, &limits, now).map(Option::unwrap);
+        // What runs counts in full, so that several at once do not pass it either.
+        let (one, two, mut rest) = (take(start), take(start), take(start).unwrap());
+        assert_eq!((rest.most, rest.is_rest), (20, true));
+        let full = take(start).unwrap_err();
+        assert!(matches!(full, Full::Blocks(100, _)), "{full:?}");
+        rest.are(0);
+        drop(rest);
+        assert_eq!(usage.blocks_left(own, &limits, start), Some(20));
+        // Nobody has said how many they were.
+        drop((one, two));
+        assert_eq!(usage.blocks_left(own, &limits, start), Some(20));
+        let mut small = take(start).unwrap();
+        small.are(5);
+        drop(small);
+        assert_eq!(take(start).unwrap().most, 15);
+        assert!(take(start + HOUR).is_err());
+        let later = start + HOUR + 2 * MINUTE;
+        assert_eq!(take(later).unwrap().most, 40);
+        let free = OwnLimits {
+            blocks_a_call: Some(0),
+            blocks_an_hour: Some(0),
+            ..own
+        };
+        assert!(usage.blocks(free, &limits, start).unwrap().is_none());
     }
 
     #[test]

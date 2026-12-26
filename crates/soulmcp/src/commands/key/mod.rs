@@ -15,7 +15,7 @@ use crate::state::{Client, State, whole_key};
 use crate::{Command, SoulMcp};
 
 soulkit::area! {
-    Command: allow, ask_program, confirm, create, deny, level, limit, list, lock, pause, remove, renew, reset, resume,
+    Command: allow, area, ask_program, confirm, create, deny, level, limit, list, lock, pause, remove, renew, reset, resume,
     rights, unlock, view
 }
 
@@ -39,7 +39,7 @@ fn change(
 }
 
 /// The name of a key.
-fn name(state: &State, id: &str) -> Message {
+pub(super) fn name(state: &State, id: &str) -> Message {
     let keys = state.core.keys();
     let name = keys.get(id).map_or(id, |key| key.name.as_str());
     Message::text(name).tone(Tone::Accent)

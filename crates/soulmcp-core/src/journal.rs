@@ -94,6 +94,9 @@ pub struct Line<'a> {
     /// The number with which it can be taken back.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub undo: Option<u64>,
+    /// The player it was done for.
+    #[serde(rename = "for", skip_serializing_if = "Option::is_none")]
+    pub player: Option<&'a str>,
     /// The person who has answered it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub person: Option<&'a str>,
@@ -106,6 +109,28 @@ pub struct Line<'a> {
     /// The locks that are lifted for the key. The gate fills it in.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lifted: Vec<&'static str>,
+}
+
+impl<'a> Line<'a> {
+    /// A line about a function and a key with this name and id, and nothing beside.
+    pub const fn new(what: What, (key, id): (&'a str, &'a str), function: &'a str) -> Self {
+        Self {
+            what,
+            key,
+            id,
+            from: None,
+            function,
+            input: None,
+            job: None,
+            about: None,
+            undo: None,
+            player: None,
+            person: None,
+            ms: None,
+            why: None,
+            lifted: Vec::new(),
+        }
+    }
 }
 
 /// An input as people and the log see it: without secrets, and never longer than a line should be.
@@ -513,6 +538,7 @@ mod tests {
             job: None,
             about: None,
             undo: None,
+            player: None,
             person: None,
             ms: None,
             why: None,

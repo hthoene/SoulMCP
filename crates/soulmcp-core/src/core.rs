@@ -12,6 +12,7 @@ use soulkit::config::Current;
 use soulkit::files::Problem;
 use soulkit::message::{Message, Text};
 
+use crate::area::Area;
 use crate::key::{self, Confirm, Held, Key, Listing, OwnLimits};
 use crate::keys::{Keys, MOST_KEYS};
 use crate::level::{FULL, Levels};
@@ -76,6 +77,8 @@ pub enum Change {
     Listing(Listing),
     /// Other limits.
     Limits(OwnLimits),
+    /// The only place it may build in, or none.
+    Area(Option<Area>),
     /// Lifts locks. Only the console can.
     Lift(Vec<Lock>),
     /// Puts locks back in force, whatever has opened them.
@@ -322,6 +325,7 @@ impl Core {
             level: FULL.to_owned(),
             rights: Vec::new(),
             worlds: None,
+            area: None,
             ceiling: None,
             by: None,
             held: BTreeSet::new(),
@@ -395,6 +399,7 @@ impl Core {
             level: String::new(),
             rights: Vec::new(),
             worlds: None,
+            area: None,
             ceiling: None,
             by: None,
             held: BTreeSet::new(),
@@ -461,18 +466,7 @@ impl Core {
         // has set only the console loosens: at a key of its own everything, at one of a player what
         // it has bounded there.
         let settings = self.settings.get();
-        let looser = match &change {
-            Change::Resume if key.is_paused => Some(Held::Pause),
-            Change::Confirm(confirm) if confirm.strictness() < key.asks().strictness() => {
-                Some(Held::Confirm)
-            }
-            Change::Limits(limits) if limits.is_wider_than(key.limits(), &settings) => {
-                Some(Held::Limits)
-            }
-            Change::Right(entry) if entry.allows() => Some(Held::Rights),
-            Change::Reset(_) | Change::Level(_) => Some(Held::Rights),
-            _ => None,
-        };
+        let looser = loosens(&change, key, &settings);
         let is_held = |held: &Held| key.held.contains(held);
         let sees_private = |key: &Key| Rights::of(key, &self.decided().levels).sees_private();
         if let (By::Player { .. }, Some(looser)) = (by, looser)
@@ -497,6 +491,7 @@ impl Core {
                     let is_bound = OwnLimits::default().is_wider_than(*limits, &settings);
                     (Some(Held::Limits), is_bound)
                 }
+                Change::Area(area) => (Some(Held::Area), area.is_some()),
                 Change::Right(entry) => (
                     Some(Held::Rights),
                     !entry.allows() || is_held(&Held::Rights),
@@ -532,6 +527,7 @@ impl Core {
                 key.limits = limits;
                 key.lifted.remove(&Lock::Limits);
             }
+            Change::Area(area) => key.area = area,
             Change::Confirm(confirm) => {
                 if confirm == Confirm::Never && !matches!(by, By::Console) {
                     return Err(text("key.only-console", "never"));
@@ -682,6 +678,31 @@ impl Rights {
     }
 }
 
+/// What of a key a change loosens, if it does.
+fn loosens(change: &Change, key: &Key, settings: &Settings) -> Option<Held> {
+    match change {
+        Change::Resume if key.is_paused => Some(Held::Pause),
+        Change::Confirm(confirm) if confirm.strictness() < key.asks().strictness() => {
+            Some(Held::Confirm)
+        }
+        Change::Limits(limits) if limits.is_wider_than(key.limits(), settings) => {
+            Some(Held::Limits)
+        }
+        // Another place is looser, too, unless it is a part of the one before.
+        Change::Area(area)
+            if key
+                .area
+                .as_ref()
+                .is_some_and(|before| !area.as_ref().is_some_and(|area| before.holds(area))) =>
+        {
+            Some(Held::Area)
+        }
+        Change::Right(entry) if entry.allows() => Some(Held::Rights),
+        Change::Reset(_) | Change::Level(_) => Some(Held::Rights),
+        _ => None,
+    }
+}
+
 /// What is wrong with a setting that its rule cannot see.
 fn wrong_setting(key: String, what: Text) -> Problem {
     let mut problem = Problem::of("config.toml", Message::from(what));
@@ -697,7 +718,8 @@ pub fn random<const N: usize>() -> Result<[u8; N], Text> {
     Ok(bytes)
 }
 
-fn random_id() -> Result<String, Text> {
+/// An id of eight letters that nobody can guess.
+pub fn random_id() -> Result<String, Text> {
     // Without letters that look like others.
     const LETTERS: &[u8; 32] = b"abcdefghjkmnpqrstuvwxyz023456789";
     let bytes: [u8; ID_LETTERS] = random()?;

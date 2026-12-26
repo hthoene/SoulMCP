@@ -17,7 +17,7 @@ use super::super::places::{find, plain};
 use super::super::tick::{failed, look};
 use super::super::undo::{self, keep};
 use super::super::{Own, Reply};
-use super::{PLAYER, all, within};
+use super::{PLAYER, all, place, within};
 
 const REGISTRY: &str = "minecraft:entity_type";
 const FURTHEST: u32 = 256;
@@ -58,6 +58,8 @@ record! {
         kinds: BTreeMap<String, u32>,
         /// Those that fit, but have a name or are tame, and stayed.
         spared: u32,
+        /// Those that fit, but are outside of the area of your key, and stayed.
+        outside: u32 = 0,
         /// The number with which undo.run brings them back with all they carried.
         undo: Option<u64>,
     }
@@ -73,6 +75,7 @@ struct Plan {
     /// Those of them that somebody has named or tamed.
     dear: Vec<Uuid>,
     spared: usize,
+    outside: usize,
 }
 
 /// The kinds a word means.
@@ -138,6 +141,9 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
     };
     let player = Key::of(PLAYER).map(Key::raw).unwrap_or_default();
     found.retain(|one| one.kind != player);
+    let all = found.len();
+    found.retain(|one| call.is_in_area(&name, place(one)));
+    let outside = all - found.len();
     if found.len() > MOST {
         return Err(Stop::Refused(format!(
             "These are {} entities, and {MOST} are the most for one call. Take a smaller radius.",
@@ -151,7 +157,9 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
         found.retain(|one| !is_dear(one.uuid));
     }
     if found.is_empty() {
-        return Err(Stop::Refused(if spared > 0 {
+        return Err(Stop::Refused(if outside > 0 && spared == 0 {
+            format!("All {outside} that fit are outside of the area of your key.")
+        } else if spared > 0 {
             format!("Only {spared} with a name or tame ones fit, which stay without also-named.")
         } else {
             "Nothing fits. Only loaded chunks have entities; entities.list shows them.".to_owned()
@@ -164,6 +172,7 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
         going: found.iter().map(|one| (one.uuid, name_of(one))).collect(),
         dear: if input.also_named { dear } else { Vec::new() },
         spared,
+        outside,
     })
 }
 
@@ -333,6 +342,7 @@ impl Own for Remove {
             removed: u32::try_from(gone.len()).unwrap_or(u32::MAX),
             kinds: counted(&gone),
             spared: u32::try_from(plan.spared).unwrap_or(u32::MAX),
+            outside: u32::try_from(plan.outside).unwrap_or(u32::MAX),
             undo: Some(number),
         };
         Ok(answer.into())

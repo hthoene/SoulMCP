@@ -12,6 +12,7 @@
 //! | [`protocol`] | the messages of MCP |
 //! | [`doors`] | how an agent sees its functions, and finds others |
 //! | [`usage`], [`guard`], [`net`] | limits, wrong keys, addresses |
+//! | [`area`], [`trust`] | where a key may build, and for which players |
 //! | [`jobs`], [`journal`], [`told`] | questions to people, the log, what an agent is told |
 //! | [`events`] | what has happened lately, for agents that wait |
 //! | [`undo`] | what can be taken back |
@@ -23,6 +24,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod area;
 pub mod backups;
 pub mod chat;
 pub mod core;
@@ -52,6 +54,7 @@ pub mod settings;
 mod share;
 pub mod time;
 pub mod told;
+pub mod trust;
 pub mod undo;
 pub mod usage;
 pub mod view;

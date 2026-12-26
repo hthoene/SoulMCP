@@ -3,9 +3,12 @@
 
 usage: SOULEDIT=<souledit.soul> SOULGUARD=<soulguard.soul> SOULPLOTS=<soulplots.soul> building.py [trial]...
 
-Without a word all of them, side by side: builds, alone (SoulEdit without the other two), stops. Builds the
-package of SoulMCP first; SKIP_BUILD=1 uses the one in dist/. By starting the servers you accept Minecraft's
-EULA (https://aka.ms/MinecraftEULA).
+Without a word all of them, side by side: builds, alone (SoulEdit without the other two), stops, trusts and plots (on
+behalf of players), bounds (an area, blocks an hour, biomes and entities). A package can also be the .wasm of
+a plugin; LAYER can name a folder with another WebAssembly layer than the server's own. RIGHTS names the
+folder of a plugin that lets players claim, clear and flag plots, such as the example `rights` of SoulPlots;
+without it plots stops where it needs one. Builds the package of SoulMCP first; SKIP_BUILD=1 uses the one in
+dist/. By starting the servers you accept Minecraft's EULA (https://aka.ms/MinecraftEULA).
 """
 
 import json
@@ -15,10 +18,13 @@ import re
 import sys
 import time
 
+import tester
 from agents import Place, until
 from project import TARGET
 from server import build, trials
 
+# The UUID of a player of this name on a server without accounts.
+ANNA = "a376cd7d-8191-3fea-9624-ff04d642fcff"
 NOBODY = "00000000-0000-0000-0000-000000000001"
 # Of Anna, up to y 99, and one that has neither owner nor member.
 REGIONS = """regions:
@@ -34,7 +40,12 @@ AREA = '[worlds.world]\nplot.size = 20\nworld.gamemode = "none"\n'
 GROUND = -60
 
 
-def begin(name, beside, settings=""):
+# A build that takes seconds, for a server whose limits let it.
+HUGE = "[api]\nmax-changed-blocks-of-agents = -1\n"
+FREE = "blocks-a-call = 0\nblocks-an-hour = 0\n"
+
+
+def begin(name, beside, settings="", limits="", plots=None):
     """A server with these plugins beside SoulMCP, and what they start with."""
     own = TARGET / "server" / f"building-{name}-files"
     own.mkdir(parents=True, exist_ok=True)
@@ -42,21 +53,31 @@ def begin(name, beside, settings=""):
         "souledit/config.toml": settings,
         "soulguard/worlds/world/regions.yml": REGIONS,
         "soulplots/worlds.toml": AREA,
-        "soulplots/plots.log": json.dumps({"plots": PLOTS}),
+        "soulplots/plots.log": json.dumps({"plots": plots or PLOTS}),
     }
-    files = {"plugins": []}
+    files, homes = {"plugins": []}, {}
     for word in beside:
         package = pathlib.Path(os.environ.get(word, ""))
         if not package.is_file():
             sys.exit(f"{word} has to name a package\n{__doc__}")
-        files["plugins"].append(package.resolve())
+        homes[word] = "plugins/wasm" if package.suffix == ".wasm" else "plugins"
+        files.setdefault(homes[word], []).append(package.resolve())
+    if "plugins/wasm" in files and "LAYER" in os.environ:
+        files["plugins/wasm"] += pathlib.Path(os.environ["LAYER"]).iterdir()
+    if "SOULPLOTS" in beside and "RIGHTS" in os.environ:
+        files["plugins"].append(pathlib.Path(os.environ["RIGHTS"]).resolve())
+    if "plugins/wasm" in files:
+        # In the sandbox SoulEdit hears whose a place is only if the admin lets it.
+        (own / "permissions.toml").write_text('[grants]\nsouledit = ["plugins.call.soulguard", "plugins.call.soulplots"]\n')
+        files["plugins/wasm"].append(own / "permissions.toml")
     for path, text in texts.items():
         if text and path.split("/")[0].upper() in beside:
             (own / path).parent.mkdir(parents=True, exist_ok=True)
             (own / path).write_text(text)
-            files.setdefault(str(pathlib.PurePath("plugins", path).parent), []).append(own / path)
+            home = homes[path.split("/")[0].upper()]
+            files.setdefault(str(pathlib.PurePath(home, path).parent), []).append(own / path)
     server = Place()
-    server.begin(f"building-{name}", files, "[limits]\ncalls-a-minute = 1000\n")
+    server.begin(f"building-{name}", files, f"[limits]\ncalls-a-minute = 1000\n{limits}")
     server.expect("SoulEdit offers functions", "soulmcp functions souledit", r"souledit\.build . change")
     return server
 
@@ -221,7 +242,7 @@ def alone(name):
 
 def stops(name):
     """`/soulmcp stop` in the middle of a very large build, and jobs that are cancelled."""
-    server = begin(name, ["SOULEDIT"], "[api]\nmax-changed-blocks-of-agents = -1\n")
+    server = begin(name, ["SOULEDIT"], HUGE, FREE)
     ann = Builder(server, "ann")
     low, high = up(2000, 2000), up(2399, 2399, 300)
     huge = {"world": "world", "name": "cube", "steps": [box(low, high, "50%stone,50%dirt")]}
@@ -265,8 +286,250 @@ def stops(name):
     return server
 
 
+def running(server, agent, **more):
+    """The number of a job that builds for several seconds."""
+    steps = [box(up(2000, 2000), up(2399, 2399, 300), "50%stone,50%dirt")]
+    well, told = agent.call("souledit_build", world="world", name="cube", steps=steps, **more)
+    server.check("a job after five seconds", well and told.get("state") == "running", told)
+    return told["job"]
+
+
+def ended(server, agent, what, job, pattern):
+    """That the job ends soon, and why."""
+    start = time.monotonic()
+    _, told = agent.call("jobs_wait", job=job, seconds=20)
+    took = time.monotonic() - start
+    server.check(f"{what} ({took:.1f} s)", took < 5 and re.search(pattern, str(told.get("why"))), told)
+
+
+def trusts(name):
+    """An agent builds on behalf of players: as they could themselves, and only while they want it."""
+    server = begin(name, ["SOULEDIT", "SOULGUARD"], HUGE, FREE)
+    helper, other = Builder(server, "helper"), Builder(server, "other")
+    program, check, expect = tester.build(), server.check, server.expect
+    players = {who: tester.Player(program, server, who) for who in ("anna", "Ben")}
+    for who, player in players.items():
+        check(f"{who} is there", player.hears("health", seconds=30), player.heard[-5:])
+        expect(f"{who} is an operator", f"op {who}", "operator|Made")
+    anna, ben = players["anna"], players["Ben"]
+    path = {"world": "world", "name": "path", "steps": [box(up(195, 205), up(234, 205), "gravel")]}
+    line = (up(195, 205), up(234, 205))
+
+    def trust(player, key="helper"):
+        start = len(player.heard)
+        player.send(f"/soulmcp trust {key}")
+        told = player.hears("chat", "To agree, type", start) or ""
+        player.send(told.split("type ")[-1].strip())
+        check(f"{player.name} trusts {key}", player.hears("chat", "on your behalf now", start), player.heard[start:])
+
+    helper.refused("nobody has asked it to", "build", "no player anna in the game lets you", **path, **{"for": "anna"})
+    # In her name, by a command: it does not know what only her chat shows.
+    anna.send("/soulmcp trust helper")
+    check("she is asked", anna.hears("chat", "To agree, type"), anna.heard[-5:])
+    for line_ in ("trust helper yes", "trust helper"):
+        server.say(f"execute as anna run soulmcp {line_}")
+    expect("the console cannot say yes", "soulmcp trust helper abcdefgh", "Only a player in the game")
+    expect("nobody trusts it yet", "soulmcp trust", "No agent builds on behalf")
+    trust(anna)
+    expect("the console sees it", "soulmcp trust", "helper builds on behalf of anna")
+    other.refused("a key she does not trust", "build", "no player anna", **path, **{"for": "anna"})
+    # The yard has no owner, so no player may build there either.
+    helper.call("builds in her region", "build", lambda told: told["changed"] == 30
+                and [one["name"] for one in told["owned"]] == ["yard"], **path, **{"for": "Anna"})  # fmt: skip
+    helper.has("it is there", *line, {"gravel": 30, "air": 10})
+    helper.call("not in its own list", "builds", lambda told: told["builds"] == [], world="world")
+    start = len(anna.heard)
+    anna.send("//undo")
+    check("her own undo", anna.hears("chat", "", start), anna.heard[start:])
+    check("takes it back", until(5, lambda: helper.counts(*line) == {"air": 40}), helper.counts(*line))
+
+    helper.call("again", "build", lambda told: told["changed"] == 30, **path, **{"for": "anna"})
+    helper.call("the agent takes it back for her", "undo", lambda told: told["changed"] == 30, world="world", **{"for": "anna"})
+    trust(ben)
+    # Ben could build there with the command, since he is an operator. The agent has nothing of that.
+    helper.call("not more than a guest for Ben", "build", lambda told: told["changed"] == 20
+                and {one["name"] for one in told["owned"]} == {"home", "yard"}, **path, **{"for": "Ben"})  # fmt: skip
+    helper.refused("nor with a yes", "build", "only what they may change themself", **path, **{"for": "Ben", "include-owned": True})
+    helper.refused("not the work of Ben for anna", "undo", "", world="world", **{"for": "anna"})
+
+    job = running(server, helper.agent, **{"for": "anna"})
+    expect("the console ends it", "soulmcp trust helper no", "does not build on behalf of")
+    ended(server, helper.agent, "the build ends", job, "does not trust you")
+    trust(anna)
+    job = running(server, helper.agent, **{"for": "anna"})
+    anna.leave()
+    ended(server, helper.agent, "it ends when she leaves", job, "left the game|not in the game|stopped")
+    helper.refused("and nothing begins any more", "build", "no player anna", **path, **{"for": "anna"})
+    anna = tester.Player(program, server, "anna")
+    check("she comes back", anna.hears("health", seconds=30), anna.heard[-5:])
+    helper.refused("it does not come back with her", "build", "no player anna", **path, **{"for": "anna"})
+    anna.leave()
+    log = "".join(file.read_text() for file in (server.folder / "plugins/soulmcp/log").glob("*.jsonl"))
+    lines = [json.loads(line) for line in log.splitlines()]
+    named = [one for one in lines if one.get("for") == "anna" and one["key"] == "helper" and one["what"] == "done"]
+    check("the log names both", len(named) >= 3, lines[-5:])
+    said = [one["why"] for one in lines if one["function"] == "trust"]
+    check("and who trusts whom", len(said) == 6 and said[-1].startswith("does not build on behalf of anna"), said)
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
+def plots(name):
+    """On behalf of a player in a world of plots: their own plots and nothing else, although they are an operator."""
+    own = {"world;3;3": {"lots": {"3;3": {"owner": ANNA, "joins": ""}}}, "world;1;3": {"lots": {"1;3": {"owner": NOBODY, "joins": ""}}}}
+    server = begin(name, ["SOULEDIT", "SOULPLOTS"], plots=PLOTS | own)
+    helper, check, expect = Builder(server, "helper"), server.check, server.expect
+    anna = tester.Player(tester.build(), server, "anna")
+    check("anna is there", anna.hears("health", seconds=30), anna.heard[-5:])
+    expect("she is an operator", "op anna", "operator")
+    expect("the agent may use the functions for plots", "soulmcp key allow helper soulplots.*", "")
+
+    def trust():
+        start = len(anna.heard)
+        anna.send("/soulmcp trust helper")
+        anna.send((anna.hears("chat", "To agree, type", start) or "").split("type ")[-1].strip())
+        check("she trusts it", anna.hears("chat", "on your behalf now", start), anna.heard[start:])
+
+    def plot(function, of="anna", **given):
+        well, told = helper.agent.call(f"soulplots_{function}", area="world", **given, **({"for": of} if of else {}))
+        return well, told
+
+    def finish(told, answer="yes"):
+        """What comes of a question, once the console has answered it."""
+        check("a person is asked", told.get("state") == "waiting for a person", told)
+        server.say(f"soulmcp {answer} {told['job']}")
+        return helper.agent.call("jobs_wait", job=told["job"], seconds=30)[1]
+
+    def owners(id_):
+        return helper.agent.call("soulplots_plot", area="world", plot=id_)[1]["plot"]["owners"]
+
+    trust()
+    known = lambda: helper.agent.call("soulplots_plot", area="world", plot="3;3")[0]  # noqa: E731
+    check("the plots are read", until(20, known), "never")
+    # Over the plots 1;3, 2;3 and 3;3, which is hers, from 58 to 77, and the roads between them.
+    line = {"world": "world", "name": "line", "steps": [box(up(4, 60), up(80, 60), "glass")]}
+    helper.call("her plot only", "build", lambda told: told["changed"] == 20 and told["left-out"] == 57, **line, **{"for": "anna"})
+    helper.has("the whole of it", up(58, 60), up(77, 60), {"glass": 20})
+
+    if "RIGHTS" not in os.environ:
+        print("no RIGHTS: what players do with plots themselves is not tried")
+        server.stop()
+        return server
+    well, told = plot("claim", plot="4;4")
+    check("a plot is claimed for her", well and owners("4;4") == ["anna"], told)
+    well, told = plot("claim", plot="1;3")
+    check("not one that is taken", not well and owners("1;3") != ["anna"], told)
+    well, told = plot("change", plot="3;3", flags={"use": "stone"})
+    check("a flag of her plot", well and told["changed"], told)
+    well, told = plot("change", plot="1;3", flags={"use": "stone"})
+    check("not of another's, although she is an operator", not well, told)
+    well, told = plot("clear", plot="1;3")
+    if well:
+        told = finish(told)
+        well = told["state"] == "done"
+    check("nor is it cleared", not well, told)
+    _, told = plot("clear", plot="3;3")
+    told = finish(told)
+    check("her own is cleared", told["state"] == "done", told)
+    there = helper.counts(up(58, 60), up(77, 60))
+    check("nothing is left on it", "glass" not in there, there)
+
+    helper.call("she builds again", "build", lambda told: told["changed"] == 20, **line, **{"for": "anna"})
+    _, told = plot("clear", plot="3;3")
+    anna.send("/soulmcp trust helper no")
+    check("she takes it back", until(5, lambda: any("No agent builds" in l for l in said(server, "soulmcp trust"))), "still there")
+    told = finish(told)
+    check("a yes comes too late", told["state"] != "done", told)
+    helper.has("what she built stays", up(58, 60), up(77, 60), {"glass": 20})
+    well, told = plot("claim", plot="5;5")
+    check("nothing begins", not well and "no player anna" in str(told), told)
+    trust()
+    _, told = plot("clear", plot="3;3")
+    anna.leave()
+    check("she has left", until(5, lambda: any("No agent builds" in l for l in said(server, "soulmcp trust"))), "still there")
+    told = finish(told)
+    check("nor does a yes help after that", told["state"] != "done", told)
+    helper.has("it still stays", up(58, 60), up(77, 60), {"glass": 20})
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
+def said(server, line):
+    """What the console says to a line."""
+    start = server.say(line)
+    time.sleep(0.3)
+    return server.lines[start:]
+
+
+def bounds(name):
+    """A key with an area and few blocks an hour, and builds with biomes and entities."""
+    server = begin(name, ["SOULEDIT"], HUGE, FREE)
+    ann = Builder(server, "ann", "build")
+    check, expect = server.check, server.expect
+    expect("land that is there", "forceload add 90 90 140 140", "force loaded")
+    line = {"world": "world", "name": "line", "steps": [box(up(100, 100), up(119, 100), "stone")]}
+
+    expect("an area", "soulmcp key area ann world 110,-64,90 140,100,140", "only within 110 -64 90 to 140 100 140 in world")
+    ann.call("builds only in it", "build", lambda told: told["changed"] == 10 and told["left-out"] == 10
+             and "outside" in told["text"], **line)  # fmt: skip
+    ann.has("nothing outside", up(100, 100), up(109, 100), {"air": 10})
+    well, told = ann.agent.call("world_put_block", world="world", position=up(109, 100), block="stone")
+    check("no single block outside", not well and "only build within" in str(told), told)
+    well, told = ann.agent.call("world_put_block", world="world", position=up(110, 101), block="stone")
+    check("one inside", well, told)
+    well, told = ann.agent.call("entities_spawn", world="world", position=up(100, 101), kind="cow")
+    check("no animal outside", not well and "only build within" in str(told), told)
+    ann.refused("nor in another world", "build", "", world="world_nether", name="x", steps=line["steps"])
+    ann.call("undo keeps to it, too", "undo", lambda told: told["changed"] == 10, world="world")
+    ann.call("a build", "build", lambda told: told["changed"] == 10, **line)
+    expect("the area moves", "soulmcp key area ann world 0,-64,0 105,100,140", "only within")
+    ann.call("what lies outside now stays", "undo", lambda told: told["changed"] == 0, world="world")
+    ann.has("it is still there", up(110, 100), up(119, 100), {"stone": 10})
+    expect("a very large area", "soulmcp key area ann world 0,-64,0 3000,300,3000", "only within")
+    job = running(server, ann.agent)
+    expect("it is made smaller", "soulmcp key area ann world 0,-64,0 200,300,200", "only within")
+    ended(server, ann.agent, "the build ends", job, "may not do this any more")
+    expect("no area", "soulmcp key area ann off", "all of its worlds again")
+
+    biome = up(130, 130)
+    where = " ".join(map(str, biome))
+    ann.call("a biome", "build", lambda told: told["changed"] > 0 or "biome" in told["text"], world="world", name="b",
+             steps=[{"shape": "box", "from": up(128, 128), "to": up(135, 135, 3), "biome": "desert"}])  # fmt: skip
+    expect("it is a desert", f"execute if biome {where} minecraft:desert", "passed")
+    ann.call("its undo", "undo", world="world")
+    expect("it is none any more", f"execute unless biome {where} minecraft:desert", "passed")
+    server.say("summon armor_stand 120.5 -60 120.5")
+    there = "execute if entity @e[type=armor_stand,x={},y=-60,z=120,dx=0,dy=1,dz=0]".format
+    expect("somebody to copy", there(120), "passed")
+    box_ = {"from": up(119, 119), "to": up(121, 121, 2)}
+    ann.call("a copy with entities", "copy", world="world", clipboard="c", origin=up(120, 120), entities=True, biomes=True, **box_)
+    ann.call("put elsewhere", "build", world="world", name="c",
+             steps=[{"clipboard": "c", "at": up(130, 120), "entities": True, "biomes": True}])  # fmt: skip
+    expect("they came along", there(130), "passed")
+    ann.call("taken back", "undo", world="world")
+    expect("they are gone", there(130).replace(" if ", " unless "), "passed")
+    expect("the first one stays", there(120), "passed")
+
+    bea = Builder(server, "bea", "build")
+    expect("few blocks an hour", "soulmcp key limit bea blocks-an-hour 45", "changed")
+    line["steps"] = [box(up(100, 110), up(119, 110), "stone")]
+    bea.call("a first build", "build", lambda told: told["changed"] == 20, **line)
+    bea.call("its undo counts", "undo", lambda told: told["changed"] == 20, world="world")
+    bea.refused("the third is too large", "redo", "only 5 blocks more", world="world")
+    line["steps"] = [box(up(100, 110), up(104, 110), "stone")]
+    bea.call("a small one fits", "build", lambda told: told["changed"] == 5, **line)
+    bea.refused("then no undo either", "undo", "the 45 blocks it may within an hour", world="world")
+    _, told = bea.agent.call("me")
+    check("it knows", told["blocks-left"] == 0 and told["limits"]["blocks-an-hour"] == 45, told)
+    server.stop()
+    check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
+    return server
+
+
 if __name__ == "__main__":
-    ALL = {trial.__name__: trial for trial in (builds, alone, stops)}
+    ALL = {trial.__name__: trial for trial in (builds, alone, stops, trusts, plots, bounds)}
     names = sys.argv[1:] or list(ALL)
     if any(name not in ALL for name in names):
         sys.exit(__doc__)

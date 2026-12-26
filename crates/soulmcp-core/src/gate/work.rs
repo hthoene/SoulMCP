@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use soulkit_api::sdk::calls::Data;
 use soulkit_api::tools::Class;
 
-use super::{Call, Gate, Run, Runner, Visitor, counts, in_words, line, now, safely};
+use super::{Call, Gate, Run, Runner, Visitor, behalf, counts, in_words, line, now, safely};
 use crate::core::Core;
 use crate::doors;
 use crate::jobs::{Asked, Job, State};
@@ -28,19 +28,7 @@ impl Call<'_> {
     /// Asked before each step of what takes longer. An error if it shall not go on: it was cancelled,
     /// nobody waits for it any more, SoulMCP stops, or the key may not do this any more.
     pub fn go_on(&self) -> Result<(), Stop> {
-        let why = if self.gate.is_over() {
-            "SoulMCP has stopped it."
-        } else if let Some(number) = self.job {
-            if self.gate.jobs.is_cancelled(number) {
-                "It was cancelled."
-            } else if !self.may_still() {
-                "Your key may not do this any more."
-            } else {
-                return Ok(());
-            }
-        } else if (self.is_gone)() {
-            "Nobody waits for it any more."
-        } else {
+        let Some(why) = self.ended_by() else {
             return Ok(());
         };
         let stays = match self.function.tool.class {
@@ -48,6 +36,27 @@ impl Call<'_> {
             _ => " What had happened by then stays.",
         };
         Err(Stop::Failed(format!("{why}{stays}")))
+    }
+
+    /// Why it shall not go on, if so.
+    pub fn ended_by(&self) -> Option<&'static str> {
+        Some(if self.gate.is_over() {
+            "SoulMCP has stopped it."
+        } else if let Some(number) = self.job {
+            if self.gate.jobs.is_cancelled(number) {
+                "It was cancelled."
+            } else if !self.is_trusted() {
+                "The player you build for has left the game or does not trust you any more."
+            } else if !self.may_still() {
+                "Your key may not do this any more."
+            } else {
+                return None;
+            }
+        } else if (self.is_gone)() {
+            "Nobody waits for it any more."
+        } else {
+            return None;
+        })
     }
 
     /// Whether [`go_on`](Self::go_on) has nothing against it.
@@ -61,8 +70,10 @@ impl Call<'_> {
             return false;
         };
         let has_it = view.function(&self.function.name).is_some();
-        let same_worlds = view.key.worlds == self.view.key.worlds;
-        has_it && same_worlds && counts(&view.key).is_ok() && view.lacks(self.function).is_none()
+        // Another area counts for what begins from now on.
+        let same_places =
+            view.key.worlds == self.view.key.worlds && view.key.area == self.view.key.area;
+        has_it && same_places && counts(&view.key).is_ok() && view.lacks(self.function).is_none()
     }
 
     /// Says how far it is, for the agent: the share that is done, if that is known, and what it is
@@ -141,9 +152,10 @@ impl Gate {
             id: id.clone(),
             key: run.view.key.name.clone(),
             function: function.name.clone(),
+            player: run.player.cloned(),
             input: run.input,
             shown: run.shown.clone(),
-            question,
+            question: behalf::about(question, run.player),
         };
         let (job, is_new) = self
             .jobs
@@ -175,6 +187,7 @@ impl Gate {
                 input: Some(run.shown),
                 job: Some(job.number),
                 about: Some(&about),
+                player: run.player.map(|player| player.name.as_str()),
                 ..line(What::Begins, run.view, run.visitor, &function.name)
             };
             let _ = self.write(core, runner, &line);
@@ -196,7 +209,9 @@ impl Gate {
         if person.is_some() {
             self.job_changed(job.number);
         }
-        let told = if let (Some(view), Some(function)) = (&view, function) {
+        let player = job.asked.player.as_ref();
+        let is_trusted = player.is_none_or(|who| self.trusts.holds(&job.asked.id, who.id));
+        let told = if let (Some(view), Some(function), true) = (&view, function, is_trusted) {
             let usage = self.usage(&job.asked.id);
             let from = usage
                 .seen()
@@ -211,6 +226,7 @@ impl Gate {
                 visitor: &visitor,
                 usage: &usage,
                 input: job.asked.input.clone(),
+                player: job.asked.player.as_ref(),
                 shown: &job.asked.shown,
                 is_preview: false,
                 job: Some(job),
@@ -219,7 +235,12 @@ impl Gate {
             };
             self.run(core, runner, function, &run)
         } else {
-            let why = "your key may not do this any more, so nothing has happened";
+            let why = if is_trusted {
+                "your key may not do this any more, so nothing has happened"
+            } else {
+                "the player it was for has left the game or does not trust you any more, so \
+                 nothing has happened"
+            };
             self.write_job(core, runner, job, person, why);
             Told::error(match person {
                 Some(_) => format!("A person has agreed, but {why}."),
@@ -255,19 +276,9 @@ impl Gate {
             let key = text("key");
             // From now on it has ended, for the next start.
             let ended = Line {
-                what: What::Failed,
-                key: &key,
-                id: &id,
-                from: None,
-                function: &function,
-                input: None,
                 job: Some(number),
-                about: None,
-                undo: None,
-                person: None,
-                ms: None,
                 why: Some(why),
-                lifted: Vec::new(),
+                ..Line::new(What::Failed, (&key, &id), &function)
             };
             let _ = self.write(core, runner, &ended);
             let at = time::parse(&text("time")).unwrap_or_default();
@@ -281,6 +292,7 @@ impl Gate {
                     id,
                     key,
                     function,
+                    player: None,
                     input: Data::Null,
                     shown: Shown::of(&line["input"]),
                 };

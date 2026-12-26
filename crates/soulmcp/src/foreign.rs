@@ -289,11 +289,7 @@ mod tests {
     #[test]
     fn whoever_does_not_hear_the_answer_does_not_know() {
         let foreign = Foreign::new(|| {});
-        let by = || By {
-            agent: None,
-            confirmed: false,
-            preview: false,
-        };
+        let by = || By::agent(None);
         // Nothing was called.
         let gone = foreign.call("shop", "price", data!({}), by());
         assert!(matches!(gone, Err(Fault::Missing(_))), "{gone:?}");

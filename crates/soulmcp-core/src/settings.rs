@@ -191,6 +191,12 @@ settings! {
         backup_minutes: u32 = 10 => Whole(0, 1440),
         /// Megabytes of files a key writes in a day, plugins it installs included.
         files_mb_a_day: u32 = 100 => Whole(0, 1_000_000),
+        /// Blocks a single call changes, such as a build. Plugins can have a lower limit of their
+        /// own, as SoulEdit has.
+        blocks_a_call: u32 = 5_000_000 => Whole(0, 4_000_000_000),
+        /// Blocks a key changes within an hour, those of undo and redo included. While a build runs, all
+        /// it may change counts. Not kept over a restart of the server.
+        blocks_an_hour: u32 = 50_000_000 => Whole(0, 4_000_000_000),
         /// Wrong keys from an address within a minute until it is shut out for 10 minutes. A right
         /// key opens all the same. Addresses of this machine are never shut out; they only get a 429.
         wrong_keys: u32 = 10 => Whole(1, 1000),

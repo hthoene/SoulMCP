@@ -132,6 +132,7 @@ One key for each agent. Nothing else opens SoulMCP.
 | Compared | in constant time |
 | Shown | exactly once. In the game as a button that copies it, never as readable text in the chat; on the console as a file `new-key.txt` (mode 0600) that is deleted after 10 minutes, because consoles are written to the log |
 | Has | name, level, rights (section 6), confirmation (section 7), limits (section 8); if wanted an end date, allowed addresses, allowed worlds, an area |
+| Area | `/soulmcp key area <key> <world> <corner> <corner>`, `off` for none: it changes blocks, biomes and entities only there. What lies outside is left out, and the answer says so. This holds for undo and redo, too. A function of another plugin that changes something at a place and cannot keep to an area is refused. Moving, widening or removing the area needs what widening the rights of the key needs; one the console has set only the console loosens. A new area, also a wider one, ends the running jobs of the key. It bounds no commands and no files |
 | Paused | `/soulmcp key pause`; the next request gets "403", also one whose body was still on its way, and running work of the key is cancelled |
 | Withdrawn | `/soulmcp key remove`; final, at once |
 | Renewed | `/soulmcp key renew`; new secret, same rights; the old one stays valid for an hour if wanted. If not, requests and streams with it end, its jobs, their results and its questions to people end, and what somebody has agreed to with `always` is forgotten: whoever has the new secret asked for none of it |
@@ -186,10 +187,10 @@ Nobody wants to tick a hundred boxes. A key starts with a level and then gets mo
 
 | Level | May | May not |
 |---|---|---|
-| `look` | read the state, performance, players, worlds, blocks and what is written on them, pictures, plugins, log (without addresses) | change anything, files, secrets |
+| `look` | read the state, performance, players, worlds, blocks and what is written on them, pictures, plugins, whose a region or plot is, log (without addresses) | change anything, files, secrets |
 | `moderate` | `look`, and taking back its own work, chat, messages, kick, ban, whitelist, teleport, advancements, look into inventories | build, settings, commands |
-| `build` | `look`, and taking back its own work, single blocks, entities, SoulEdit, structures, plots, regions, time and weather, in the worlds of the key | players, settings, commands |
-| `operate` | `moderate` and `build`, and scoreboard, boss bars, settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name, pages of plugins | passwords on pages, files, free commands, rights of players, installing plugins |
+| `build` | `look`, and taking back its own work, single blocks, entities, SoulEdit, structures, time and weather, in the worlds of the key | players, settings, commands, changing plots |
+| `operate` | `moderate` and `build`, and plots, scoreboard, boss bars, settings, backups, schedule, restart, worlds, plugins on and off, commands that are allowed by name, pages of plugins | passwords on pages, files, free commands, rights of players, installing plugins |
 | `full` | every function, also those that plugins add later | what the locks of section 7.3 keep back, until each is lifted; free commands, until they are switched on |
 | `none` | only what concerns the key itself (`me`, `jobs.list`, `jobs.wait`, `jobs.cancel`); the rights are given one by one | |
 
@@ -373,7 +374,7 @@ Functions of the class danger and all bulk edits take `preview: true`. Then noth
 
 ### 8.1 Log
 
-Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash, all of them together to 4 kB, of a refused call to 1 kB), the lifted locks of the key, who confirmed, result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Calls over the limit of 8.4 share one line a minute, with their number and without arguments. Kept 90 days, at most 1 GB: a day is split into files, `<date>.2.jsonl` and so on, and while the log is written the oldest file goes when the next one begins. So no agent can fill the disk. Nor does one push out what the others have done: why something was refused has at most 300 bytes, and from 20 MB a day on (`log.key-mb-a-day`, never more than a twentieth of the whole log; `log-mb-a-day` for a single key) the lines of a key are short ones for the rest of that day, with the hash of the input in its place. `/soulmcp log <key>` searches back up to 256 MB, so that it does not push the trace of another one out of sight either.
+Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, address, function, arguments (secrets blanked, long ones shortened with their length and hash, all of them together to 4 kB, of a refused call to 1 kB), the lifted locks of the key, who confirmed, the player on whose behalf it was (`for`), result, duration, number of the undo. For **change** and **danger** a line is written *before* it happens, so that a crash hides nothing. Calls over the limit of 8.4 share one line a minute, with their number and without arguments. Who lets which agent build on their behalf, and how that ended, are lines of the function `trust`. Kept 90 days, at most 1 GB: a day is split into files, `<date>.2.jsonl` and so on, and while the log is written the oldest file goes when the next one begins. So no agent can fill the disk. Nor does one push out what the others have done: why something was refused has at most 300 bytes, and from 20 MB a day on (`log.key-mb-a-day`, never more than a twentieth of the whole log; `log-mb-a-day` for a single key) the lines of a key are short ones for the rest of that day, with the hash of the input in its place. `/soulmcp log <key>` searches back up to 256 MB, so that it does not push the trace of another one out of sight either.
 
 `/soulmcp log [key] [page]` shows it in the game. Agents with `soulmcp.fn.audit.read` can read it; no function deletes or changes it.
 
@@ -415,7 +416,7 @@ It does not take back what happened before; for that there is 8.2.
 | Calls at the same time | 4 | |
 | Jobs at the same time | 4 | work that takes long goes on beside the calls |
 | Backups | one in 10 minutes | the server keeps only some; `limits.backup-minutes`, the same for all keys |
-| Changed blocks | 5,000,000 a call, 50,000,000 an hour | besides SoulEdit's own limits |
+| Changed blocks | 5,000,000 a call, 50,000,000 an hour | `limits.blocks-a-call`, `limits.blocks-an-hour`, besides SoulEdit's own limits. Undo and redo count as well, and while a build runs, all it may change counts, so that many at once do not pass the limit. The hour is counted in minutes and in memory only: **a restart of the server begins anew**, since writing it down all the time would cost more than it gives. A version of SoulEdit that does not count for us keeps only its own limit |
 | Pictures | 20 a minute, one at a time for the server | |
 | Files | 1 MB a call, 100 MB a day written | `limits.files-mb-a-day`; plugins count, too |
 | Waiting questions to people | 5 | nobody shall click away a hundred questions |
@@ -427,7 +428,7 @@ It does not take back what happened before; for that there is 8.2.
 | Lines in the log | 20 MB a day, then short ones | `log.key-mb-a-day` |
 | Share of the tick | 2 ms for all agents together | more work waits for the next tick |
 
-All are settings, for all and, except those of other requests, connections, wrong keys, the tick and backups, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. `/soulmcp key unlock <key> limits` lifts for one key all that count what it does (7.3). That for blocks comes with the functions that use it.
+All are settings, for all and, except those of other requests, connections, wrong keys, the tick and backups, for each key (the connections follow from the calls); 0 switches one off, except for wrong keys. `/soulmcp key unlock <key> limits` lifts for one key all that count what it does (7.3).
 
 ## 9. Text written by strangers
 
@@ -647,8 +648,8 @@ Each of these comes from the plugin itself, through the interface of section 16.
 | Plugin | Functions | Today | Step |
 |---|---|---|---|
 | **SoulEdit** | `look`, `build` (shapes, drawings of layers and clipboards in steps that one undo takes back), `undo`, `redo`, `builds`, `copy`, `schematics`, `load`, `save` | yes, in SoulEdit after 0.2.1 | S3 |
-| **SoulGuard** | regions at a place, list, get, create, change, delete, flags and their meaning, "may this player do this here?" | ours | S5 |
-| **SoulPlots** | plots at a place, list, get, claim, trust, clear, merge, flags | ours | S5 |
+| **SoulGuard** | `place` (regions at a place), `may` ("may this player do this here?"), `flags` and their meaning; regions are changed on its pages | yes, in SoulGuard after 0.3.0 | S5 |
+| **SoulPlots** | `areas`, `plot`, `plots`, `flags`; `claim`, `change` (members, flags, name), `merge`, `clear`, `delete`, `unlink`. Work on the ground of a plot cannot be stopped once it has begun | yes, in SoulPlots after 0.1.0 | S5 |
 | **SoulWorlds** | create, load, copy, delete worlds, inventories per group | ours, as soon as it exists | S6 |
 | **Structures of the game** | save, place, list | yes | S5 |
 
@@ -766,8 +767,17 @@ A build is one job with one undo. Before: `world.heights` finds the place, `prev
 
 | | |
 |---|---|
-| **For a player** (`for: "Steve"`, who has to be online and have allowed this key, `/soulmcp trust <key>`); not there yet | everything as if they built it: limits, regions, plots, their undo |
-| **As the agent itself** | only in the `worlds` of the key; an `area` for a key is not there yet. What belongs to somebody, a region with owners or a claimed plot, is **left out**; with `include-owned: true` it is a danger and asks a person, who sees whose it is |
+| **For a player** (`for: "Steve"`, who has to be online and have allowed this key, `/soulmcp trust <key>`) | everything as if they built it: limits, regions, plots, their undo. The key's own rights, worlds, area and limits hold as well |
+| **As the agent itself** | only in the `worlds` of the key, and in its `area` if it has one. What belongs to somebody, a region with owners or a claimed plot, is **left out**; with `include-owned: true` it is a danger and asks a person, who sees whose it is |
+
+**On a player's behalf**, in full:
+
+- **Only the player themself gives it.** `/soulmcp trust <key>` shows them, in their chat alone, a line with a code to type; it counts once and for a minute. So a sign or another plugin that runs the first command in their name gives nothing, nor does an agent, another player or the console. They need the right `soulmcp.trust` (operators have it).
+- **It is never more than the player has,** and less for operators: what only a right over other people's land allows them, such as a bypass, does not count, and `include-owned` is refused.
+- **It is for building only:** the functions that say they can act for a player (`heeds`, 16.2). No commands, no messages, nothing else in their name. With SoulPlots and the right to its functions that includes claiming a plot, which may cost the player something, and clearing one of their own.
+- **It ends** when they leave the game, with `/soulmcp trust <key> no` by them or the console, with a new secret and with the key, and at a restart. It does not come back with the player.
+- **Whoever ends it ends what runs,** as far as the plugin can stop it: a build stops after its step, and what is built can be undone by the player. Work of SoulPlots on the ground of a plot goes on to its end. A yes to a question from before comes too late.
+- **Everybody concerned sees it:** `/soulmcp trust` lists the player's own, and all of them on the console and for whoever may list keys. An agent sees in `me` who trusts it. It is not told whether somebody else is there or has only not allowed it.
 
 ## 16. Functions of other plugins
 
@@ -834,6 +844,7 @@ In **Java** or another language the plugin offers `describe` and its functions t
 | **A question in the single case** | A function can answer "this needs a person: …" instead of doing it, for example because the place belongs to somebody. SoulMCP asks and calls it again with `confirmed`. |
 | **Before doing it** | Only a function that says it can has a preview; no other gets a call that asks for one, since it would carry it out. |
 | **Worlds** | A function marks the fields that name a world (version 1.2 of the agreement). SoulMCP puts the id in place of the name, and a world the key may not touch does not exist. |
+| **Player, area, blocks** | A function lists in `heeds` which of these it keeps to (version 1.4 of the agreement). SoulMCP sends only those; one that needs an area or a player goes to no function that would pass over it, but is refused. A function that knows players has the field `for`, which SoulMCP adds. How many blocks have changed the plugin says at the end of its order; if it does not say so, all it was allowed count. An older plugin works on with an older or newer SoulMCP, without what one of them does not know. |
 | **Class** | The plugin says it. **If it says nothing, it is danger.** The operator can raise it in the settings, and lower it, too. |
 | **Reload** | Functions disappear with the plugin and return with it, for the agent within a second. A call that runs meanwhile gets "the plugin is gone". |
 | **Wrong descriptions** | The function is left out and the console names the plugin, the field and the reason. The others of the plugin stay. |
@@ -871,7 +882,7 @@ SoulMCP reads `<plugin>:panel` itself, the interface that `docs/panel.md` of Sou
 |---|---|---|
 | `/soulmcp` | `soulmcp.status` | listening or not, agents of the last hour, waiting questions |
 | `/soulmcp key create <name> <level> [client] [unlocked]` | `soulmcp.key.create`; `unlocked` the console alone | makes a key and shows the line for the client |
-| `/soulmcp key list`, `pause`, `resume`, `renew`, `remove`, `rights`, `allow`, `deny`, `reset`, `confirm`, `limit` | `soulmcp.key.<word>` | section 5 and 6 |
+| `/soulmcp key list`, `pause`, `resume`, `renew`, `remove`, `rights`, `allow`, `deny`, `reset`, `confirm`, `limit`, `area` | `soulmcp.key.<word>` | section 5 and 6 |
 | `/soulmcp key ask-program <key> <on\|off>` | `soulmcp.key.ask-program`; `on` the console alone | also asks in the program of the agent (7.2) |
 | `/soulmcp key unlock <key> <lock\|all>` | the console alone | lifts locks (7.3) |
 | `/soulmcp key lock <key> <lock\|all>` | `soulmcp.key.lock` | puts them back |
@@ -881,7 +892,7 @@ SoulMCP reads `<plugin>:panel` itself, the interface that `docs/panel.md` of Sou
 | `/soulmcp undo <number>` | `soulmcp.undo` | |
 | `/soulmcp stop`, `/soulmcp start` | `soulmcp.stop`, `soulmcp.start` | section 8.3 |
 | `/soulmcp functions [group]` | `soulmcp.functions` | all with class, node, plugin |
-| `/soulmcp trust <key> [no]` | `soulmcp.trust` | lets this agent build on one's behalf, until one leaves the game |
+| `/soulmcp trust [key] [no]` | `soulmcp.trust` | lets this agent build on one's behalf, until one leaves the game (section 15); without a key, who trusts whom |
 | `/soulmcp allow-plugin <id> [no]` | `soulmcp.functions.change` | section 16.3 |
 | `/soulmcp reload`, `version` | `soulmcp.reload`, `soulmcp.version` | |
 
@@ -1060,6 +1071,14 @@ A run took 25 to 42 calls, 40,000 to 50,000 tokens and about a minute; five call
 | **P11** `/soulmcp stop` in the middle of a huge build | by `scripts/building.py`, without a model | nothing more happens a second later, the build is listed as stopped, and undo takes it back |
 
 `scripts/building.py` checks that an undo brings back the same number of every kind of block, and that owned places stay as they are. The runs told us what was missing in the texts of SoulEdit, which now have it: the way a door faces, corners of stairs, water beside a build, reading a house before changing it, and that builds have an undo of their own. Still missing: a preview that names what would be replaced. `world.view`, which shows a build at an angle, came after these runs.
+
+**For a player, in an area, with few blocks** (2026-12-26, Soulshale beta 39, trial builds, by `scripts/building.py` with a tester in the game and without a model) [T]: SoulEdit native and as WASM, SoulGuard and SoulPlots native.
+
+- For an operator who agreed, the agent built in their own region and plot and nowhere else, and their `//undo` took it back. A plot was claimed for them, given a flag and cleared; at the plot of somebody else all three were refused.
+- A running build ended when the player took it back and when they left. A yes to an open question did nothing after that, and nothing new began, also once the player was back. A command run in the player's name by the console gave nothing.
+- A smaller area ended a running build; undo left alone what lay outside the new one. An undo counted, and the build after it was too large for the hour.
+- The versions before this one work with it both ways: an older SoulMCP builds as before, and an older SoulEdit is refused to a key with an area.
+- **Not tried:** SoulGuard and SoulPlots as WASM, a server with many players, and a model that builds for a player.
 
 **Pages of plugins,** tried on 2026-12-25 with small and middle-sized models, once each, on a server with the example shop of SoulPanel and SoulGuard, level `operate`:
 

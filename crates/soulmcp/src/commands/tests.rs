@@ -94,6 +94,24 @@ fn a_key_of_the_console_goes_through_all_that_can_happen_to_it() {
         ("/soulmcp key resume helper", "goes on"),
         ("/soulmcp key level helper full", "level full"),
         ("/soulmcp key limit helper calls-a-minute 5", "changed"),
+        (
+            "/soulmcp key limit helper blocks-an-hour 90000000",
+            "changed",
+        ),
+        ("/soulmcp key area helper world", "two opposite corners"),
+        (
+            "/soulmcp key area helper world 9,70,9 0,60,0",
+            "only within 0 60 0 to 9 70 9 in world",
+        ),
+        ("/soulmcp key rights helper", "only within 0 60 0"),
+        ("/soulmcp key area helper off", "all of its worlds again"),
+        ("/soulmcp trust helper", "Only a player in the game"),
+        (
+            "/soulmcp trust helper abcdefgh",
+            "Only a player in the game",
+        ),
+        ("/soulmcp trust helper no", "on behalf of nobody"),
+        ("/soulmcp trust", "No agent builds on behalf"),
         ("/soulmcp key remove helper", "removed"),
         ("/soulmcp key rights helper", "There is no key helper"),
     ];
@@ -155,6 +173,46 @@ fn a_player_gives_only_what_they_have() {
 }
 
 #[test]
+fn only_a_player_who_has_read_the_question_lets_an_agent_build_for_them() {
+    let state = state("trust");
+    let console = Somebody::console(Arc::clone(&state));
+    says(&console, "/soulmcp key create helper look");
+    let id = state.core.keys().find("helper").unwrap().to_owned();
+    let player = Somebody::player(Arc::clone(&state));
+    let asked = says(&player, "/soulmcp trust helper");
+    assert!(
+        asked.contains("no commands") && asked.contains("To agree, type /soulmcp trust helper ")
+    );
+    // A sign they click knows no code, and a wrong one ends the question.
+    for wrong in ["yes", "abcdefgh"] {
+        let said = says(&player, &format!("/soulmcp trust helper {wrong}"));
+        assert!(said.contains("does not count"), "{said}");
+    }
+    assert_eq!(state.gate.trusts.all().len(), 0);
+    let who = match Caller::sender(&player) {
+        Sender::Player(id) => id,
+        _ => 0,
+    };
+    let code = "code".to_owned();
+    state
+        .gate
+        .trusts
+        .offer(&id, who, code, std::time::Instant::now());
+    let said = says(&player, "/soulmcp trust helper code");
+    assert!(said.contains("on your behalf now"), "{said}");
+    assert!(state.gate.trusts.holds(&id, who));
+    assert!(says(&console, "/soulmcp key rights helper").contains("Builds on behalf of"));
+    // Everybody sees their own, and the console ends it for all.
+    let other = Somebody::player(Arc::clone(&state)).without("soulmcp.key.list");
+    assert!(says(&other, "/soulmcp trust").contains("end it"));
+    assert!(says(&console, "/soulmcp trust").contains("end it"));
+    assert!(says(&console, "/soulmcp trust helper no").contains("not build on behalf"));
+    assert_eq!(state.gate.trusts.all().len(), 0);
+    let log = says(&console, "/soulmcp log helper");
+    assert_eq!(log.matches("trust · changed").count(), 2, "{log}");
+}
+
+#[test]
 fn a_plugin_is_allowed_and_shut_out() {
     let state = state("plugins");
     let price = Tool::read("price", "What it costs.");
@@ -185,6 +243,7 @@ fn asks(state: &State, input: &str) {
         id,
         key: "helper".to_owned(),
         function: "players.kick".to_owned(),
+        player: None,
         input: Data::Fields([("why".to_owned(), Data::from(input))].into()),
         shown: Shown::of(&serde_json::json!({ "why": input })),
         question: Question::from("Kick")

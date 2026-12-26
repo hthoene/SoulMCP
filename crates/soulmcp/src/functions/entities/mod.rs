@@ -60,6 +60,11 @@ fn within(one: &EntityInfo, around: BlockPos, radius: f64) -> bool {
     far <= radius * radius
 }
 
+/// The block an entity is in.
+fn place(one: &EntityInfo) -> [i32; 3] {
+    [one.pos.x, one.pos.y, one.pos.z].map(super::places::block)
+}
+
 /// The id of an entity as agents write it.
 fn id_of(text: &str) -> Result<Uuid, Stop> {
     let id = soulkit::uuid::read(text.trim()).map(Uuid::from_u128);

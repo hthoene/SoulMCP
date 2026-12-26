@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use soulkit_api::tools::{Class, Tool, json as data};
+use soulkit_api::tools::{Bound, Class, FOR, Tool, json as data};
 
 use crate::key::{Confirm, Listing};
 use crate::register::Function;
@@ -183,12 +183,19 @@ fn text(function: &Function, view: &View) -> String {
     text
 }
 
-/// What a function takes, with the wish for a preview if it knows that.
+/// What a function takes, with the wish for a preview and the player it is for if it knows them.
 fn input(function: &Function) -> Value {
     let mut schema = data::from_data(function.tool.input.data().clone());
     if function.tool.preview {
         schema["properties"][PREVIEW] = json!({
             "type": "boolean", "description": "Only say what would happen, and do nothing.",
+        });
+    }
+    if crate::gate::heeds(&function.tool, &Bound::Player) {
+        schema["properties"][FOR] = json!({
+            "type": "string",
+            "description": "The player on whose behalf you do it, if they asked you to and trust your \
+                key: then only what they may.",
         });
     }
     schema

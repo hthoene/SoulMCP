@@ -145,13 +145,22 @@ pub fn swap(
         how: undo::block(name, at, &before, &new.block),
         kept_bytes: (held > 0).then(|| u64::try_from(held).unwrap_or(u64::MAX)),
     })?;
+    let mut blocks = call.blocks()?;
+    if let Some(blocks) = &mut blocks {
+        blocks.are(0);
+    }
     if held > 0 {
         let written = fs::write(kept.folder().join(BLOCK_DATA), &before.data);
         written.map_err(|error| Stop::Failed(format!("Nothing has happened: {error}.")))?;
     }
     let folder = kept.folder();
     match put(call, world, at, before, new) {
-        Ok(now) => Ok((kept.has_happened(), now)),
+        Ok(now) => {
+            if let Some(blocks) = &mut blocks {
+                blocks.are(1);
+            }
+            Ok((kept.has_happened(), now))
+        }
         Err(why) => {
             // An entry with something in its folder counts as one that has happened.
             let _ = fs::remove_file(folder.join(BLOCK_DATA));
@@ -226,6 +235,7 @@ impl Own for PutBlock {
         let (world, name) = find(call, input.world.as_deref())?;
         let at = input.position;
         is_inside(world, at)?;
+        call.keeps_to_area(&name, [at.x, at.y, at.z])?;
         let new = wanted(input)?;
         let text = format!(
             "Put {} at {} {} {} in {name}.",
@@ -249,6 +259,7 @@ impl Own for PutBlock {
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
         let (world, name) = find(call, input.world.as_deref())?;
         let (at, new) = (input.position, wanted(&input)?);
+        call.keeps_to_area(&name, [at.x, at.y, at.z])?;
         let before = seen(call, world, at)?;
         let was = plain(&before.block);
         if before.block == new.block && new.data.is_empty() {

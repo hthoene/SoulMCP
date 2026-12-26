@@ -189,8 +189,12 @@ With [SoulEdit](https://github.com/hthoene/SoulEdit) on the server, a version af
 
 - **One build, one undo.** Say "take it back", and the agent undoes its last build. It has a history of its own; `//undo` of players and that of agents never touch each other.
 - **What belongs to somebody is left out:** regions with owners or members of SoulGuard, and plots of SoulPlots. The agent says how much and whose. If you want just that place changed, say so: then SoulMCP asks a person, who sees whose it is.
+- **SoulEdit as WASM** hears whose a place is only with `/wasm grant souledit plugins.call.soulguard`, and the same with `soulplots`. Without it everything in a world with such a plugin is left out.
 - **A region without owners counts as the server's,** so agents may build there. Give the spawn an owner if they shall not: `/rg addowner spawn <name>`.
-- **How much:** 5,000,000 blocks for each build, `api.max-changed-blocks-of-agents` in the settings of SoulEdit.
+- **For a player:** *"Build a fence around my plot, for Steve."* Steve types `/soulmcp trust helper` in the game and agrees. Then the agent builds as Steve could: in their regions and plots, with their limits, and `//undo` of Steve takes it back. An operator lends no more than any player has. It ends when Steve leaves or types `/soulmcp trust helper no`; you end it with the same line, and `/soulmcp trust` shows who trusts whom. Operators may do this; for all players give them the right `soulmcp.trust`.
+- **Plots for a player:** the level `operate` can claim, change and clear plots, `build` only looks at them. For a key of the level `build`: `/soulmcp key allow helper soulplots.*`. A cleared plot does not come back.
+- **How much:** 5,000,000 blocks for each build and 50,000,000 within an hour, with undo and redo: `blocks-a-call` and `blocks-an-hour` in `[limits]` of the settings, `/soulmcp key limit helper blocks-an-hour 1000000` for one key. The hour begins anew when the server restarts. SoulEdit has a limit of its own for each build, `api.max-changed-blocks-of-agents`.
+- **Only in one place:** `/soulmcp key area helper world 0,-64,0 200,320,200` with two opposite corners. The agent leaves out what lies outside and says so. `off` in place of the world lifts it. It does not bound commands or files, which the level `build` does not have.
 - **Only in some worlds:** `/soulmcp key deny helper soulmcp.world.<world>`. No building at all: `/soulmcp key deny helper souledit.*`.
 - **Stop it in the middle:** `/soulmcp stop` ends the build within a moment. What was built until then can be undone after `/soulmcp start`.
 

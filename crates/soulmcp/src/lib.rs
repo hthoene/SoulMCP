@@ -12,6 +12,7 @@ mod heard;
 #[cfg(test)]
 mod reference;
 mod state;
+mod visits;
 
 use std::sync::Arc;
 
@@ -55,6 +56,7 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         functions::operator::listen(load)?;
         functions::chat::listen(load)?;
         functions::happening::listen(load, &state)?;
+        visits::listen(load, &state)?;
         state.connect(foreign.clone(), Arc::clone(kit.texts()));
         Ok(Self { state, foreign })
     }

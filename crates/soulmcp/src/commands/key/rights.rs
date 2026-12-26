@@ -53,6 +53,15 @@ pub const COMMAND: Command = Command::new(&["key rights"], "soulmcp.key.rights",
     if let Some(worlds) = &view.key.worlds {
         lines.push(Message::new("key.worlds").arg(worlds.join(", ")));
     }
+    if let Some(area) = &view.key.area {
+        lines.push(Message::new("key.area").arg(area.to_string()));
+    }
+    let trusts = call.own().gate.trusts.all().into_iter();
+    let trusts = trusts.filter(|(own, _)| *own == id).map(|(_, who)| who.name);
+    let trusts: Vec<_> = trusts.collect();
+    if !trusts.is_empty() {
+        lines.push(Message::new("key.trusted-by").arg(trusts.join(", ")));
+    }
     Ok(lines.into())
 })
 .within(&SOULMCP)
