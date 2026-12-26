@@ -9,7 +9,6 @@ use soulkit::uuid;
 use soulmcp_core::core::By;
 use soulmcp_core::node::Entry;
 
-use crate::heard::is_line_remote;
 use crate::{Command, SoulMcp};
 
 soulkit::area! { Command: allow_plugin, functions, log, reload, start, status, stop, test, trust, undo, version }
@@ -31,9 +30,12 @@ enum From {
 
 impl From {
     fn of(caller: &dyn Caller<SoulMcp>) -> Self {
-        // An older server tells only what comes over RCON or the control socket.
-        let is_typed = caller.attended().unwrap_or_else(|| !is_line_remote());
-        if is_typed { Self::Here } else { Self::Afar }
+        // Only what the server says for certain counts as typed.
+        if caller.attended() == Some(true) {
+            Self::Here
+        } else {
+            Self::Afar
+        }
     }
 
     /// What the console is called in the log.

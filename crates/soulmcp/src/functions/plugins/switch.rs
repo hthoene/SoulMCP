@@ -39,7 +39,7 @@ pub struct Disable;
 
 /// The plugins that run and say that they need this one.
 fn needed_by(plugin: &PluginInfo) -> Result<Vec<String>, Stop> {
-    let running: Vec<_> = known()?.unwrap_or_default();
+    let running: Vec<_> = known()?;
     let runs = |id: &str, of| {
         let mut running = running.iter();
         running.any(|one| one.id == id && form(one) == of && one.state == PluginState::Running)

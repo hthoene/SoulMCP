@@ -55,9 +55,7 @@ fn plan(input: &Input) -> Result<(Package, Question), Stop> {
         return Err(no_plugin("this is no file".to_owned()));
     }
     let package = look(&mut content, Form::Java).map_err(|why| no_plugin(why.why()))?;
-    let known = known()?;
-    let mut known = known.iter().flatten();
-    let runs = known.any(|one| {
+    let runs = known()?.iter().any(|one| {
         form(one) == Form::Java && one.id == package.id && one.state == PluginState::Running
     });
     if runs {

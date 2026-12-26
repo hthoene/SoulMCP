@@ -18,13 +18,9 @@ const PATIENCE: Duration = Duration::from_mins(2);
 /// Letters of an id or a name.
 const MOST_NAME: usize = 100;
 
-/// All plugins the server knows, whether they run or not. `None` on a server that does not tell.
-pub fn known() -> Result<Option<Vec<PluginInfo>>, Stop> {
-    match plugins::all() {
-        Ok(all) => Ok(Some(all)),
-        Err(error) if error.code() == ErrorCode::Unsupported => Ok(None),
-        Err(error) => Err(failed(error)),
-    }
+/// All plugins the server knows, whether they run or not.
+pub fn known() -> Result<Vec<PluginInfo>, Stop> {
+    plugins::all().map_err(failed)
 }
 
 /// What a plugin is made for.
@@ -43,9 +39,7 @@ pub fn named(name: &str) -> String {
 
 /// The one plugin an agent means by its key, id or name.
 pub fn find(wanted: &str) -> Result<PluginInfo, Stop> {
-    let all = known()?.ok_or_else(|| {
-        Stop::refused("This server is too old: it lets no plugin switch another one.")
-    })?;
+    let all = known()?;
     if let Some(one) = all.iter().find(|one| one.key == wanted) {
         return Ok(one.clone());
     }
@@ -124,9 +118,9 @@ fn refused(error: Error) -> Stop {
             "The server does not allow it: commands.blocked in its soulshale.toml has the command for \
              that.",
         ),
-        ErrorCode::Unsupported => Stop::refused(
-            "This server cannot do that: it is too old, or nothing on it runs plugins in Java.",
-        ),
+        ErrorCode::Unsupported => {
+            Stop::refused("The server cannot do that: nothing on it runs plugins in Java.")
+        }
         _ => failed(error),
     }
 }

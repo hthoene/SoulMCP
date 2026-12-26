@@ -177,17 +177,16 @@ fn what_nobody_has_typed_at_the_console_lifts_nothing() {
     let state = state("untyped");
     let mut console = Somebody::console(Arc::clone(&state));
     says(&console, "/soulmcp key create helper look");
-    console.attended = Some(false);
-    let said = says(&console, "/soulmcp key unlock helper all");
-    assert!(said.contains("not by RCON"), "{said}");
-    let said = says(&console, "/soulmcp key level helper full");
-    assert!(said.contains("not by RCON"), "{said}");
-    // An older server does not tell it.
-    for attended in [Some(true), None] {
+    for attended in [Some(false), None] {
         console.attended = attended;
-        let said = says(&console, "/soulmcp key unlock helper secrets");
-        assert!(said.contains("secrets is lifted for helper"), "{said}");
+        let said = says(&console, "/soulmcp key unlock helper all");
+        assert!(said.contains("not by RCON"), "{said}");
+        let said = says(&console, "/soulmcp key level helper full");
+        assert!(said.contains("not by RCON"), "{said}");
     }
+    console.attended = Some(true);
+    let said = says(&console, "/soulmcp key unlock helper secrets");
+    assert!(said.contains("secrets is lifted for helper"), "{said}");
 }
 
 #[test]
