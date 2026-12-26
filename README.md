@@ -132,6 +132,7 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 | use functions of other plugins | there, for plugins that [offer some](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md) |
 | take back what it has done | there, for most of what it changes |
 | run commands of the server and its plugins, under its own name | there, for [each command you allow](docs/guide.md#commands) |
+| write data packs, and switch them on and off | there, with the level `full` and [free commands](docs/guide.md#data-packs) |
 | build | there, with [SoulEdit](docs/guide.md#building) |
 | plan tasks | planned |
 

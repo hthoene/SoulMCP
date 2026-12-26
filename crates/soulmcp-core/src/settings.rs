@@ -119,6 +119,10 @@ settings! {
         /// Other classes than the functions give themselves: { "shop.price" = "read" }.
         /// read changes nothing, change can be undone, danger asks a person first.
         class: BTreeMap<String, Class> = BTreeMap::new() => Table(ClassWord, 1000),
+        /// Whether agents may call what plugins offer each other, not agents: plugins.api-list and
+        /// plugins.api-call, which only the level full has. SoulMCP cannot tell what such a function does,
+        /// so a person is asked each time.
+        interfaces: bool = false => Switch,
         /// From so many functions on that a key may use, every agent gets the short list and
         /// searches for the others, also Claude Code, which otherwise gets all: it reads the
         /// descriptions only when it needs them, but the names always, and those of 500 functions

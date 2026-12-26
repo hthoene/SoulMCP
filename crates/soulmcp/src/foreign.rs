@@ -20,6 +20,8 @@ mod news;
 pub mod pages;
 mod run;
 
+pub use run::cleaned;
+
 /// How long a call may take. The server ends each with an answer after 30 seconds; this is for a
 /// server that is too busy to do so.
 const PATIENCE: Duration = Duration::from_secs(40);

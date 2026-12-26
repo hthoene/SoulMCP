@@ -96,6 +96,7 @@ struct Decided {
     register: Arc<Register>,
     /// Whether any command may be run with the right for it.
     is_free: bool,
+    is_plain: bool,
 }
 
 /// All that decides.
@@ -231,6 +232,7 @@ impl Core {
             off: Rules::new(off),
             register: Arc::new(register),
             is_free: settings.commands.free,
+            is_plain: settings.functions.interfaces,
         });
         *self.decided.write().unwrap_or_else(PoisonError::into_inner) = decided;
         drop(sources);
@@ -345,14 +347,14 @@ impl Core {
             made: 0,
         });
         let decided = self.decided();
-        let rights = Rights::of(&key, &decided.levels, decided.is_free);
+        let rights = rights_of(&key, &decided);
         let nothing_is_off = Rules::default();
         View::new(key, rights, Arc::clone(&decided.register), &nothing_is_off)
     }
 
     fn view_of(&self, key: Arc<Key>) -> View {
         let decided = self.decided();
-        let rights = Rights::of(&key, &decided.levels, decided.is_free);
+        let rights = rights_of(&key, &decided);
         View::new(key, rights, Arc::clone(&decided.register), &decided.off)
     }
 
@@ -682,7 +684,7 @@ impl Rights {
 }
 
 fn rights_of(key: &Key, decided: &Decided) -> Rights {
-    Rights::of(key, &decided.levels, decided.is_free)
+    Rights::of(key, &decided.levels, decided.is_free, decided.is_plain)
 }
 
 /// What of a key a change loosens, if it does.

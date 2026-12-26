@@ -26,7 +26,7 @@ use crate::journal::{Journal, Line, Shown, What};
 use crate::key::{Confirm, Hash, Key, hash, split};
 use crate::lock::Lock;
 use crate::protocol::form::{self, Given};
-use crate::protocol::{Ask, Era, Said, VERSIONS, Wish, Wrong, code, legacy};
+use crate::protocol::{Ask, Era, Said, VERSIONS, Wish, Wrong, code, legacy, modern};
 use crate::register::{Function, Register};
 use crate::search::search;
 use crate::settings::{Listen, Settings};
@@ -41,6 +41,7 @@ mod beside;
 mod happened;
 mod listen;
 mod program;
+mod tasks;
 mod work;
 
 pub use behalf::heeds;
@@ -624,6 +625,11 @@ impl Gate {
                     Ok(told) => told,
                     Err(text) => return failed(ask.wrong(200, code::PARAMS, text)),
                 };
+                // While a person is asked, the agent has to tell its user so: that stays its answer.
+                let task = told.job.filter(|_| told.asks.is_none() && ask.knows_tasks);
+                if let Some(task) = task.and_then(|job| self.becomes_task(&view, visitor, job)) {
+                    return Some(Answer::new(200, Some(ask.result(task, &self.ours))));
+                }
                 let asks = told.asks.filter(|_| ask.shows_questions);
                 match asks.and_then(|job| self.ask_program(core, whose, &ask, job, way)) {
                     None => told.result(),
@@ -1448,7 +1454,10 @@ fn discover(view: &View) -> Map<String, Value> {
     let tells = json!({ "listChanged": true });
     let mut capabilities = json!({ "tools": tells, "prompts": tells, "resources": tells });
     if view.function(WAIT).is_some() {
-        capabilities["extensions"] = json!({ "io.modelcontextprotocol/events": tells });
+        capabilities["extensions"]["io.modelcontextprotocol/events"] = tells;
+    }
+    if tasks::has_them(view) {
+        capabilities["extensions"][modern::TASKS] = json!({});
     }
     let mut result = fields(json!({
         "supportedVersions": VERSIONS,

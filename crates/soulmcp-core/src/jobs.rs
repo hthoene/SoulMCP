@@ -16,7 +16,7 @@ use crate::usage::Full;
 /// Jobs that are kept at most.
 const MOST: usize = 64;
 /// How long a result waits for its agent.
-const KEPT: Duration = Duration::from_secs(3600);
+pub const KEPT: Duration = Duration::from_secs(3600);
 
 /// A call that a person is asked about, or that takes long.
 #[derive(Clone, Debug, PartialEq)]

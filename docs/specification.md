@@ -329,7 +329,7 @@ Some things are kept from every key, also from one with the level `full`. Each o
 | `limits` | calls, other requests, jobs, pictures, backups, questions and megabytes of files are counted (8.4) | none of them is | now |
 | `own-folder` | the folder of SoulMCP (keys, log, settings) does not exist for file functions | it is a folder like others: the agent can change its own rights and the log | now |
 | `outside` | files outside the server's folder are refused, except in `files.roots` | any path the server's user can reach | now |
-| `loaded-worlds` | files of loaded worlds can be read, not written | they can be written; the answer says each time that the server may overwrite them. Data packs (`datapacks/` in a world) are only read by the server and need no lifting | now |
+| `loaded-worlds` | files of loaded worlds can be read, not written | they can be written; the answer says each time that the server may overwrite them. Data packs (`datapacks/` in a world) are only read by the server: files in them can be deleted without lifting, and written with `datapacks.write` alone (12.8) | now |
 | `server-settings` | `commands.blocked`, `plugins.pins` and `plugins.openbukkit.pins` in Soulshale's settings stay as they are: `config.set` refuses them, and so do writing a version of the file in which one differs, and moving or deleting the file. The same holds for settings that open another way to the console (RCON, the control socket, the management server, the remote place of backups), let somebody in who only says who they are (`online-mode`, `[proxy]`), give commands more rights or say where backups go, and for secrets | they can be changed in the files | now |
 
 - **Lifting:** `/soulmcp key unlock <key> <lock>`, or `all`. The console says for each in one or two sentences what that means. **Putting back:** `/soulmcp key lock <key> <lock>`, or `all`.
@@ -389,6 +389,7 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 |---|---|---|
 | Blocks through SoulEdit | SoulEdit keeps the edit for the calling plugin [R]; for a build on behalf of a player also their `//undo` | as long as SoulEdit keeps it |
 | Files, settings, plugins | the old version is kept in `undo/`; what was new goes there when it is taken back, so that this can be taken back, too. A moved file moves back | 30 days, 20 GB together with deleted worlds; the oldest go first. Nothing is written over something else that lies there by now |
+| Data packs | the version from before is kept whole and comes back, and all packs are loaded anew. One that was switched on or off is switched back to its place in the order | asks each time, as `datapacks.write` does |
 | Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
 | Ban, whitelist, rights, time, weather, game rules | the old value is put back | |
 | Pages of plugins | the values from before, by the versions they have after the change; what was made goes, what was removed is made again, and only entries that were really added go out of a list | what has changed since is not overwritten: then nothing happens. Passwords do not come back, nor what a button has done. If nobody knows whether a change has happened, it cannot be taken back |
@@ -678,7 +679,18 @@ Each of these comes from the plugin itself, through the interface of section 16.
 | `advancements.list`, `advancements.grant` | what a player in the game has, has begun and lacks, with a part of the id to search for. Gives or takes one; the game may tell everybody in the chat. Those of the game are named by their ids only: the server does not give their titles to plugins (G19) | r, c | yes | S5 |
 | `game.lookup` | names and properties of blocks, items, entities, biomes, enchantments of this version with their tags; how an item is made; which enchantments fit on it. With what data packs and plugins have added. Names in other languages are missing: the server does not give them to plugins | r | yes, except languages | S2 |
 | `datapacks.list` | those that are on in the order they count, and those that lie in the folder and are off | r | yes | S5 |
-| `datapacks.write`, `datapacks.switch` | writes files of a pack, checks them, switches it on | d | writing yes, switching (a) | S6 |
+| `datapacks.write` | up to 100 files of a pack in the folder in one call, which count together or not at all: `pack.mcmeta`, functions, tags, loot tables, recipes, advancements, predicates, item modifiers. The server reads them at once; if it cannot, the old version comes back and the answer has what the server says. A new pack is on at once | d | yes, through `/reload` | S6 |
+| `datapacks.switch` | switches a pack of the folder on, also before another one, or off. On only if all in it is what `datapacks.write` could have written | d | yes, through `/datapack` | S6 |
+
+**A pack must not become a way past the rules.** Its functions run as the server, with nobody to ask, so what an agent brings in is looked at first:
+
+- **Rights as for free commands:** only in `full`, only with `commands.free = true`, and only for a key that may run `function`, `datapack` and `reload`, may touch all worlds and has no area. Without `commands.free` neither function exists. A person is asked **each time**, there is no `always` for it. The question names the files, how many functions come, which of them run by themselves, and what a reload does to others: all packs are read as they lie there, the functions of `#minecraft:load` run again, plugins hear of it.
+- **Each line of a function** has to be a command of the game that this key may run and about which nobody would be asked. So no `op`, `stop`, `reload`, `datapack`, nothing of `confirm.commands`, `commands.blocked` or what the key is denied; no command of a plugin, of Soulshale or `/soulmcp`. What stands behind `run` counts the same. A line with `$`, which is only whole when it runs, is possible for a few harmless commands. What only could hide a command is refused as well: `command` or a backslash in a line or in JSON, characters nobody sees. That refuses a harmless line now and then.
+- **Only what the server checks at a reload.** Dimensions, biomes, enchantments and all else that counts from the next start on, `filter` and `overlays` in `pack.mcmeta`, structures and zip files stay with people: a mistake there shows only when the server does not start any more, and Soulshale has no call that checks it before (G27).
+- **No broken pack is left.** The new version takes the place of the old one in one step, from a folder of ours, and what is on trial stands in a file until the server has read it. If the server dies in between, SoulMCP puts the old version back at the next start, before the server reads its packs; a pack that was only being switched on goes to `datapacks-set-aside/`. If only a part cannot be read, such as one function, the whole change goes.
+- `files.write` and `files.move` bring nothing into a folder `datapacks` and nothing out of it. A pack with a link in it, with more than 5,000 files or 64 MB is not changed.
+
+What stays open: a function may call one of another pack, which a person has put there, and what that does nobody looks at; words for it are refused. Whoever loads packs at the same moment by hand can be taken for us, since the server does not say whose reload has ended (G27).
 
 ### 12.9 Operation
 
@@ -705,7 +717,7 @@ Each of these comes from the plugin itself, through the interface of section 16.
 | `events.wait` | waits for something to happen; without kinds it lists them | r | S3 |
 | `undo.list`, `undo.run` | the agent's own work | r, c | S2 |
 | `audit.read` | the log | r | S3 |
-| `plugins.api_list`, `plugins.api_call` | functions plugins offer to each other, without a description for agents | r, d | S6 |
+| `plugins.api-list`, `plugins.api-call` | functions plugins offer to each other, without a description for agents (16.4) | r, d | S6 |
 
 These are about 75 of our own and about 40 from our plugins.
 
@@ -715,7 +727,13 @@ Up to 0.1.0-beta.40 there is no command under the name of an agent, no measureme
 
 ## 13. Long work and events
 
-**Long work.** A call answers within 50 seconds. What takes longer than 5 seconds returns a job with its number: `{"job": 41, "what": "Back up all worlds", "state": "running", "done": 0.3, "doing": "saving north"}`. `jobs.list` shows all of the key, `jobs.cancel(41)` stops one after the step it is in, or takes back a question to a person. `jobs.wait(41)` answers when it ends, at the latest after 50 seconds. That works with every client. Clients that know MCP's extension "Tasks" get it in that form [R: Claude Code does]. A job goes on when the connection breaks and belongs to the key; its result is kept for an hour. At a restart, unfinished jobs are reported as interrupted. Long work of other plugins is in the same list.
+**Long work.** A call answers within 50 seconds. What takes longer than 5 seconds returns a job with its number: `{"job": 41, "what": "Back up all worlds", "state": "running", "done": 0.3, "doing": "saving north"}`. `jobs.list` shows all of the key, `jobs.cancel(41)` stops one after the step it is in, or takes back a question to a person. `jobs.wait(41)` answers when it ends, at the latest after 50 seconds. That works with every client. Clients that know MCP's extension "Tasks" get it in that form, see below. A job goes on when the connection breaks and belongs to the key; its result is kept for an hour. At a restart, unfinished jobs are reported as interrupted. Long work of other plugins is in the same list.
+
+**The same as MCP's extension "Tasks"** (`io.modelcontextprotocol/tasks`, stable with version 2026-07-28): a program that says it knows tasks gets a call that becomes a job as a task, follows it itself with `tasks/get` and shows how far it is, and its agent does something else meanwhile. `tasks/cancel` is `jobs.cancel`. It is a second front to the same list and nothing of its own: the same limits, log and rights, a result for an hour, the same id after a restart, useless with another key. Only for keys that have `jobs.wait` and `jobs.cancel`. Claude Code knows them from 2.1.304 on, as a beta; the documentation of Codex says nothing of them. That is read, not tried: our own test client has tried them on a real server, Claude Code not yet.
+
+- **A call that waits for a person is no task** but answers with its job as before: the agent has to tell its user that somebody has to agree. If a task has to ask on its way, its message says so.
+- Our tasks never ask the program anything, so `tasks/update` does nothing. Older versions of MCP had other tasks, which nobody used; there it stays with the jobs.
+- **Who can use it:** Claude Code from 2.1.304 on, as a public beta. Of Codex (0.166) its documentation says nothing about it. For everybody else nothing changes.
 
 **Events.** `events.wait(kinds, after, seconds)` answers as soon as something of these kinds happens, or after at most 50 seconds, with a mark to go on from without missing anything.
 
@@ -858,7 +876,13 @@ In **Java** or another language the plugin offers `describe` and its functions t
 
 ### 16.4 Plugins that know nothing of SoulMCP
 
-Their commands work through `command.run`. Their functions for other plugins can be listed and called with `plugins.api_list` and `plugins.api_call` by keys with `full`; Soulshale gives only their names today, no fields (gap G10).
+Their commands work through `command.run`. Their functions for other plugins can be listed and called with `plugins.api-list` and `plugins.api-call`; Soulshale gives only their names today, no fields (gap G10). Nobody has made these functions for agents, so:
+
+- **Off by default.** With `functions.interfaces = true` keys with `full` have both, and `/soulmcp key deny` takes them from one.
+- **A person reads each call:** plugin, interface with its version, function, the values, and that nothing takes it back. There is no `always`. The values may have 4,000 letters, so that somebody can read them.
+- **Not reachable:** the interfaces of SoulMCP and SoulPanel, which decide about keys, locks and sessions, those of the forms `:tools` and `:panel`, which have a way with rights of its own, and plugins whose functions the owner has switched off. The list does not show them.
+- Such a function knows nothing of worlds and areas, so a key that is bound to some has neither.
+- It gets the name of the agent in `_by`, as functions for agents do. Called once and never again: after an unclear end the agent is told to look first. The answer counts as text of strangers, and what is secret or private in it is hidden.
 
 ### 16.5 Pages
 
@@ -908,7 +932,7 @@ An agent cannot run `/soulmcp` through `command.run` or the schedule, whatever i
 |---|---|
 | `[listen]` | `address` ("127.0.0.1"), `port` (25590), `allow-plain` (false), `origins` ([]), `trusted-proxies` ([]), `connections` (32), `strangers` (8) |
 | `[listen.tls]` | `certificate` (""), `key` (""), `handshakes-a-second` (20) |
-| `[functions]` | `off` ([]), `new` ("allow" or "ask"; "allow"), `class` (table of changed classes) |
+| `[functions]` | `off` ([]), `new` ("allow" or "ask"; "allow"), `class` (table of changed classes), `interfaces` (false) |
 | `[messages]`, `[colors]` | the common entries of all our plugins (SoulKit, docs/chat-design.md) |
 | `[levels.<name>]` | `based-on`, `rights` |
 | `[commands]` | `free` (false), `nested` (the commands that run others) |
@@ -1124,7 +1148,7 @@ The runs showed that values nobody has set filled the answers, that a new object
 | **S4 Seeing and searching** | `world.view`, search, entities, write files, pre-generation | building well |
 | **S5 Our other plugins** | SoulGuard, SoulPlots, scoreboard, schedule, restore backups, rights of players | big servers |
 | **S6 Deep access** | install plugins, data packs, SoulWorlds, functions of plugins without a description | developers |
-| **S7 Further clients** | OAuth for ChatGPT in the browser, Tasks in MCP's own form (Events are there since S3) | |
+| **S7 Further clients** | OAuth for ChatGPT in the browser. Tasks in MCP's own form are there, Events since S3 | |
 
 Rights, log, stop and the extension interface are complete in S1, because every later function hangs on them. Nothing of S1 is thrown away.
 
@@ -1161,6 +1185,7 @@ Own work under Apache-2.0, as our other plugins. No code, text or schema of the 
 Public pages, read on 2026-12-24.
 
 - MCP 2026-07-28: modelcontextprotocol.io/specification/2026-07-28 (transports, versioning, tools, resources, prompts, authorization, security best practices, subscriptions, multi round-trip requests), its pages on extensions (Tasks, Events, Skills) and on client best practices; github.com/modelcontextprotocol/conformance (README)
+- Tasks, read on 2026-12-26: github.com/modelcontextprotocol/ext-tasks; the part on tasks in code.claude.com/docs/en/mcp; the documentation of Codex on MCP
 - Clients: code.claude.com/docs/en/mcp; Claude's help pages on custom connectors; the documentation of Codex, ChatGPT connectors, Gemini CLI, Cursor and VS Code on MCP
 - Anthropic's documentation on tool search and the number of tools
 - READMEs of the projects in section 2; licences as GitHub shows them

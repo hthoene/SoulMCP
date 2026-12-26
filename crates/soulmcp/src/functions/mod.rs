@@ -10,7 +10,7 @@ mod bossbars;
 pub mod chat;
 pub mod command;
 mod config;
-mod datapacks;
+pub mod datapacks;
 mod entities;
 mod events;
 mod files;

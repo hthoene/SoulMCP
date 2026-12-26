@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use soulkit_server::sdk::slots::Permission;
 use soulkit_server::sdk::{
-    Error, ErrorCode, NewProgram, Owner, ProgramOutput, Text, World, scheduler, translations,
+    Error, ErrorCode, NewProgram, OpenProgram, Owner, ProgramOutput, Text, World, scheduler,
+    translations,
 };
 use soulmcp_core::gate::Call;
 use soulmcp_core::told::Stop;
@@ -52,6 +53,26 @@ fn refused(error: Error) -> Stop {
     }
 }
 
+/// A line that has ended, and what still comes of it.
+pub struct Ended {
+    /// How it ended.
+    pub ran: Ran,
+    /// What it said, as the server has sent it.
+    pub said: Vec<Text>,
+    news: Receiver<News>,
+    _program: OpenProgram,
+}
+
+impl Ended {
+    /// Waits so long at most for a message that comes after the end of the line.
+    pub fn later(&self, time: Duration) -> Option<Text> {
+        match self.news.recv_timeout(time) {
+            Ok(News::Said(ProgramOutput::Message { text, .. })) => Some(text),
+            _ => None,
+        }
+    }
+}
+
 /// Runs a line without its slash in a world, and waits until it has ended. `holds` answers which
 /// permissions it has while it runs, from any thread.
 pub fn run(
@@ -61,6 +82,17 @@ pub fn run(
     level: u8,
     holds: impl Fn(&str) -> Permission + Send + Sync + 'static,
 ) -> Result<Ran, Stop> {
+    begin(call, world, line, level, holds).map(|ended| ended.ran)
+}
+
+/// The same for a line whose work goes on after its end.
+pub fn begin(
+    call: &Call<'_>,
+    world: World,
+    line: &str,
+    level: u8,
+    holds: impl Fn(&str) -> Permission + Send + Sync + 'static,
+) -> Result<Ended, Stop> {
     // In an empty server that pauses no command would run.
     let _awake = Awake::hold()?;
     let (sender, news) = channel();
@@ -141,9 +173,15 @@ pub fn run(
             }
         }
     }
+    let said = texts.clone();
     let texts: Vec<_> = texts.into_iter().map(plain).collect();
     ran.says = texts.join("\n");
-    Ok(ran)
+    Ok(Ended {
+        ran,
+        said,
+        news,
+        _program: program,
+    })
 }
 
 /// A message in words.

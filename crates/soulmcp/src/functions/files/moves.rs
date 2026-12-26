@@ -40,7 +40,9 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<(Place, Place), Stop> {
     let from = rules.there(&input.from, false).map_err(wrong)?;
     rules.may_move(&from).map_err(wrong)?;
     let to = rules.find(&input.to, false).map_err(wrong)?;
-    rules.may_change(&to).map_err(wrong)?;
+    // Out of a pack undo.run could not bring it back.
+    rules.may_fill(&from).map_err(wrong)?;
+    rules.may_fill(&to).map_err(wrong)?;
     if to.about.is_some() {
         return Err(Stop::Refused(format!(
             "There is something at {} already. Give the whole new path with its name.",

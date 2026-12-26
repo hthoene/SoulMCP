@@ -9,6 +9,10 @@ use crate::node::{Entry, FUNCTION, PRIVATE, Rules, WORLD, above};
 
 /// What functions that run commands begin with.
 const RUNS: &str = "soulmcp.fn.command.";
+/// Functions that need any command to be free: what a data pack does the server does.
+const FREE: [&str; 2] = ["soulmcp.fn.datapacks.switch", "soulmcp.fn.datapacks.write"];
+/// Functions that are there only while the owner has opened the plain interfaces of plugins.
+const PLAIN: [&str; 2] = ["soulmcp.fn.plugins.api-call", "soulmcp.fn.plugins.api-list"];
 
 /// Who has the last word about a right, and what it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +27,8 @@ pub enum Answer {
     Ceiling,
     /// It runs commands, and the key may run none.
     NoCommand,
+    /// It is there only while this setting is on.
+    Setting(&'static str),
 }
 
 impl Answer {
@@ -43,12 +49,15 @@ pub struct Rights {
     is_private_open: bool,
     /// Whether the settings let it run any command, if it has the right.
     is_free: bool,
+    /// Whether the settings open the plain interfaces of plugins.
+    is_plain: bool,
 }
 
 impl Rights {
     /// Those of a key. A level that does not exist allows nothing.
-    /// `is_free` is [`Commands::free`](crate::settings::Commands::free) of the settings.
-    pub fn of(key: &Key, levels: &Levels, is_free: bool) -> Self {
+    /// `is_free` is [`Commands::free`](crate::settings::Commands::free) of the settings, and
+    /// `is_plain` [`Functions::interfaces`](crate::settings::Functions::interfaces).
+    pub fn of(key: &Key, levels: &Levels, is_free: bool, is_plain: bool) -> Self {
         let level = levels.get(&key.level).unwrap_or_default();
         let world = |world: &String| Entry::parse(&format!("{WORLD}{world}")).ok();
         let worlds = key.worlds.as_ref();
@@ -61,6 +70,7 @@ impl Rights {
             worlds: worlds.map(|worlds| Rules::new(worlds.iter().filter_map(world))),
             is_private_open: key.lifted.contains(&Lock::Private),
             is_free,
+            is_plain,
         }
     }
 
@@ -77,6 +87,12 @@ impl Rights {
                     Answer::Ceiling
                 } else if node.starts_with(RUNS) && !self.runs_commands(self.is_free) {
                     Answer::NoCommand
+                } else if FREE.contains(&node) && !self.is_free {
+                    Answer::Setting("commands.free")
+                } else if FREE.contains(&node) && !self.runs_commands(true) {
+                    Answer::NoCommand
+                } else if PLAIN.contains(&node) && !self.is_plain {
+                    Answer::Setting("functions.interfaces")
                 } else {
                     Answer::Yes(entry.clone())
                 }

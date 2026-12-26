@@ -19,6 +19,7 @@ use std::sync::Arc;
 use soulkit::command::App;
 use soulkit_server::sdk::{self, data_dir, prelude::*, warn};
 use soulkit_server::{Act, Kit};
+use soulmcp_core::packs::Trial;
 
 use crate::foreign::Foreign;
 use crate::state::State;
@@ -42,6 +43,11 @@ struct SoulMcpPlugin {
 
 impl ConcurrentPlugin for SoulMcpPlugin {
     fn load(load: &mut Load<Self, sdk::Concurrent>) -> Result<Self> {
+        match Trial::recover(&data_dir()?) {
+            Ok(None) => {}
+            Ok(Some(what)) => warn!("{what}"),
+            Err(error) => warn!("a data pack an agent was changing cannot be put back: {error}"),
+        }
         let (state, problems) = State::open(&data_dir()?);
         let state = Arc::new(state);
         let own = Arc::clone(&state);
@@ -54,6 +60,7 @@ impl ConcurrentPlugin for SoulMcpPlugin {
         heard::listen(load)?;
         functions::plugins::begin();
         functions::operator::listen(load)?;
+        functions::datapacks::reload::listen(load)?;
         functions::chat::listen(load)?;
         functions::happening::listen(load, &state)?;
         visits::listen(load, &state)?;

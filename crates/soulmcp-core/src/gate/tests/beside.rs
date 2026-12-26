@@ -287,3 +287,89 @@ fn a_key_hears_how_its_job_goes_on() {
     let news = other.poll(JOBS, &first);
     assert_eq!(news["result"]["events"], json!([]));
 }
+
+impl Server {
+    /// Asks as a program that knows tasks.
+    fn with_tasks(&self, visitor: &Visitor, method: &str, name: &str, params: &Value) -> Value {
+        let mut params = params.clone();
+        params["_meta"] = json!({
+            "io.modelcontextprotocol/protocolVersion": modern::VERSION,
+            "io.modelcontextprotocol/clientCapabilities": { "extensions": { modern::TASKS: {} } },
+        });
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let head = |header: &str| match header {
+            "mcp-protocol-version" => Some(modern::VERSION),
+            "mcp-method" => Some(method),
+            "mcp-name" => Some(name),
+            _ => None,
+        };
+        let (kept, _) = mpsc::channel();
+        let body = body.to_string();
+        let way = &mut Kept(kept);
+        let answer = self.gate.answer(
+            &self.core,
+            &self.runner,
+            visitor,
+            head,
+            body.as_bytes(),
+            way,
+        );
+        answer.unwrap().message.unwrap()
+    }
+}
+
+#[test]
+fn a_long_call_goes_on_as_a_task_of_its_key() {
+    let mut server = server("tasks");
+    for right in ["jobs.wait", "jobs.cancel"] {
+        server.right(right);
+    }
+    server.gate.quick = Duration::from_millis(300);
+    while_working(&server, || {
+        let own = server.visitor();
+        let call = json!({ "name": "sample_digs", "arguments": { "number": 3 } });
+        let begun = server.with_tasks(&own, "tools/call", "sample_digs", &call);
+        let task = &begun["result"];
+        assert_eq!(
+            (&task["resultType"], &task["status"]),
+            (&json!("task"), &json!("working"))
+        );
+        let id = task["taskId"].as_str().unwrap();
+        let about = json!({ "taskId": id });
+        let get = |visitor: &Visitor| server.with_tasks(visitor, "tasks/get", id, &about);
+        let now = get(&own);
+        assert_eq!(now["result"]["statusMessage"], "half way down, 50 %");
+        // Another key has nothing of it, and a program that does not know tasks is sent none.
+        let hash = crate::key::hash("another");
+        let other = server.core.create("other", "full", hash, 0, By::Console);
+        let id_of_other = other.unwrap();
+        let other = Visitor {
+            id: id_of_other,
+            hash,
+            ..server.visitor()
+        };
+        assert_eq!(get(&other)["error"]["code"], code::PARAMS);
+        let plain = server.modern("tasks/get", id, &about);
+        assert_eq!(plain["error"]["code"], code::CANNOT);
+        let plain = server.modern("tools/call", "sample_digs", &call);
+        assert_eq!(plain["result"]["structuredContent"]["job"], 1);
+
+        server.with_tasks(&own, "tasks/cancel", id, &about);
+        server.end_of(1);
+        let end = get(&own);
+        assert_eq!(end["result"]["status"], "cancelled");
+        assert!(
+            end["result"]["ttlMs"].as_u64().unwrap() >= 3_600_000,
+            "{end}"
+        );
+        // One that is quick is no task, and one that ends has the answer of the call.
+        let call = json!({ "name": "sample_digs", "arguments": { "number": 4 } });
+        let begun = server.with_tasks(&own, "tools/call", "sample_digs", &call);
+        let id = begun["result"]["taskId"].as_str().unwrap();
+        server.runner.is_over.store(true, Ordering::Release);
+        server.end_of(2);
+        let end = server.with_tasks(&own, "tasks/get", id, &json!({ "taskId": id }));
+        assert_eq!(end["result"]["status"], "completed");
+        assert_eq!(end["result"]["result"]["structuredContent"]["number"], 1);
+    });
+}

@@ -130,10 +130,19 @@ impl Commands {
     /// Whether a line runs other commands, whatever its own name: by what it is, or since it puts
     /// one somewhere from where it runs later, into a command block or behind a click.
     pub fn runs_others(&self, command: &Command, line: &str, settings: &Settings) -> bool {
+        self.is_nested(command, settings) || self.puts_one(command, line)
+    }
+
+    /// Whether a command runs others by what it is.
+    pub fn is_nested(&self, command: &Command, settings: &Settings) -> bool {
+        self.is_among(command, &settings.nested)
+    }
+
+    /// Whether a line can put a command somewhere from where it runs later.
+    pub fn puts_one(&self, command: &Command, line: &str) -> bool {
         let is_talk = command.owner.is_none() && TALK.contains(&&*Self::own_name(command));
         // Texts of the game can write any letter as an escape, so one of those may be hiding it.
-        let holds_one = line.contains('\\') || line.to_lowercase().contains("command");
-        self.is_among(command, &settings.nested) || holds_one && !is_talk
+        !is_talk && (line.contains('\\') || line.to_lowercase().contains("command"))
     }
 
     /// Whether a line does something about which a person is always asked: `whitelist off` counts for

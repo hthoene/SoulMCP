@@ -49,6 +49,8 @@ class Agent:
         """With a certificate it `trusts`, the connection is encrypted."""
         self.port, self.key, self.version, self.trusts = port, key, version, trusts
         self.line = None
+        # What its program says it can do.
+        self.can = {}
 
     def connection(self):
         if not self.trusts:
@@ -62,9 +64,9 @@ class Agent:
         head = {"Authorization": f"Bearer {self.key}", "Content-Type": "application/json"}
         head |= {"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": self.version}
         if self.version == NEW:
-            params["_meta"] = {f"{META}protocolVersion": NEW, f"{META}clientCapabilities": {}}
+            params["_meta"] = {f"{META}protocolVersion": NEW, f"{META}clientCapabilities": self.can}
             head["Mcp-Method"] = method
-            if named := params.get("name") or params.get("uri"):
+            if named := params.get("name") or params.get("uri") or params.get("taskId"):
                 head["Mcp-Name"] = named
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
         line = self.connection()
@@ -1686,8 +1688,8 @@ def files(name):
     refused("no folder of a world", "files_delete", "world", path="world")
     refused("not out by a link", "files_write", "leads out", path="plugins/Shop/away/new.txt", text="a")
     check("nothing is there", not (own / "new.txt").exists(), "it is")
-    call("a data pack", "files_write", lambda told: told.get("is-new"), path="world/datapacks/a/pack.mcmeta", text='{"pack": {}}')
-    refused("no broken JSON", "files_write", "no JSON", path="world/datapacks/a/b.json", text='{"pack": {}')
+    refused("no data pack", "files_write", "datapacks.write", path="world/datapacks/a/pack.mcmeta", text='{"pack": {}}')
+    refused("no broken JSON", "files_write", "no JSON", path="plugins/Shop/b.json", text='{"pack": {}')
     moved = call("moves", "files_move", **{"from": "plugins/Shop"}, to="old/Shop")
     check("it is there", (server.folder / "old/Shop/config.yml").exists() and not config.exists(), "it is not")
     call("and back", "undo_run", number=moved["undo"])

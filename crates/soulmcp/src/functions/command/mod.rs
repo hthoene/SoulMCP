@@ -32,7 +32,7 @@ pub fn known() -> Result<Commands, Stop> {
 }
 
 /// The command of a line, if the key may run it, and how.
-fn allowed(call: &Call<'_>, commands: &Commands, line: &str) -> Result<(Command, May), Stop> {
+pub fn allowed(call: &Call<'_>, commands: &Commands, line: &str) -> Result<(Command, May), Stop> {
     let first = line.split_whitespace().next().unwrap_or_default();
     let shown = hide::line(first, 64);
     let command = commands.of_line(line).ok_or_else(|| {

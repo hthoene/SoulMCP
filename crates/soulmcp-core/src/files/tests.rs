@@ -59,6 +59,7 @@ fn server(name: &str) -> (PathBuf, Rules) {
         writes_loaded: false,
         sees_secrets: false,
         reads_logs: false,
+        fills_packs: false,
     };
     (all, rules)
 }

@@ -4,6 +4,7 @@ use soulkit::arguments;
 use soulkit::command::kind::Choice;
 use soulkit::command::{Optional, Required};
 use soulkit::message::Message;
+use soulmcp_core::doors::asks_each_time;
 use soulmcp_core::jobs::Job;
 use soulmcp_core::told::Told;
 
@@ -21,6 +22,10 @@ arguments! {
 
 pub const COMMAND: Command = Command::new(&["yes"], CONFIRM, |given, call| {
     let Input { number: job, always } = Input::read(given)?;
+    if always.is_some() && asks_each_time(&job.asked.function) {
+        let line = Message::new("question.no-always").arg(job.asked.function.as_str());
+        return Err(line.arg(job.number).into());
+    }
     let (state, person) = (take(call, &job, true)?, person(call));
     let mut line = Message::new("question.agreed").arg(job.asked.key.as_str());
     if always.is_some() {

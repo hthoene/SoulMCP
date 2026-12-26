@@ -230,7 +230,7 @@ The text for people is cleaned. The agent's own words ("because …") stand belo
 
 **After a restart** the numbers go on behind the last one, which stands in `log/last-job`, so none comes twice even if its lines are gone. What had begun and has no end in the log is reported to its key as cut off, for a day: it may have happened in part. A question without an answer has done nothing. This is read before the first agent can connect, from the last 64 MB of the last seven days.
 
-In S7 the same list gets MCP's Tasks as a second front.
+MCP's Tasks are a second front to the same list (`gate/tasks.rs`): the id is the number of the job and a hash over the key, so nothing about them is kept.
 
 **Events** (`events.rs`, `gate/happened.rs`). A ring of 1,000 entries, 1 MB at most, each with a running number that also goes up over a restart. Whoever tells one never waits for a reader. For each kind it is known up to which number something is gone, so an agent hears exactly when it has missed something of its own kinds. What a key may not read is hidden when it asks and not when it happens, since each key sees something else. `Call::wait_events` and `events/poll` read the same ring.
 
@@ -312,6 +312,7 @@ Grid, numbers and the frame are drawn with a small font of our own. One picture 
 - **Stop:** one atomic value, read before each request and each step of a job, set without any lock; the state is kept in a file. Connections are shut down from outside.
 - **Files** (`soulmcp-core/src/files/`, without a server): a path is followed step by step, each folder opened in the one before and held open (`openat` with `O_NOFOLLOW` through `rustix`; on Windows by handles that keep others from renaming the folder). Links are read and followed by our own steps, so each stays below its root. `Place` is where this ends: every later step works in the folder that was looked at, never by a path. Whether something belongs to a world or to SoulMCP is decided by the number of the folder on its disk, so other names for it change nothing.
 - **One way to change files** (`files/put.rs`, `functions/files/change.rs`): something goes into the folder of an undo entry, something comes, or both, and nothing else is there. What comes is first whole in `plugins/soulmcp/incoming/`, then beside its place, then renamed. Writing, deleting, installing and taking back all go through it, one at a time. `scripts/agents.py files` kills the server meanwhile.
+- **Data packs** (`packs.rs` in the core, `functions/datapacks/`): the core says what a path in a pack is, looks at each line of a function (`Bounds`) and gives a pack another version (`Trial`). Its file `datapack-trial.json` is written before anything moves and goes once the server has read the pack; `Trial::recover` in `load`, which runs before the server looks for packs, takes back what is still in it. `reload.rs` runs `/reload` or `/datapack` as the agent and waits for `ResourcesReloaded` or the message of the failure, which can come before or after the end of the line; the log, followed only meanwhile, says which functions and tags were left out. Folders move only on one disk: if the world lies on another one than `plugins/soulmcp`, nothing is written. `scripts/packs.py` tries it, `killed` kills the server meanwhile.
 - **Hidden values** (`files/mask.rs`): the text is hidden line by line from the beginning of the file, since a section or a name above decides. Written back, a line with a mark has to be one of the old lines as it was shown, and is checked again in its new place.
 - **Crash:** at the start jobs that began and did not end are found in the log and reported to the key as interrupted (section 7).
 
@@ -352,6 +353,7 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | `scripts/model.py` | by hand: a server and a small client through which a real model gets a task of a player |
 | `scripts/extensions.py` | SoulMCP and the example `shop` in its three builds: found, rights, resource, prompt, event, price, preview, refusal, question and yes, work that goes on, listed and cancelled, reload, shut out and let in |
 | `scripts/orders.py` | commands under the name of the agent with no, few and all rights, free commands, `lag`, live lines of the console with hostile ones among them, plugins off and on |
+| `scripts/packs.py` | data packs that are new, changed, broken, hostile, switched and taken back, and a server killed before it has read one; functions between plugins; long calls as tasks |
 | `scripts/hears.py` | events, resources and prompts with players: told while they wait, hidden words, a right that goes meanwhile, a question and its yes, and the extension of MCP for events |
 | `scripts/agents.py` | a real server as agents see it: both forms of the protocol, a right taken away while connected, lockout, emergency stop, question to a person, also one answered in the program (`in_program`); a world deleted and brought back, also with the server killed meanwhile; players who are told, moved, sent away, banned and let in, and what is kept of the chat (`scripts/tester.py` plays them). A folder has one server at a time: two take each other's journal away, and the save at the stop fails with "No such file or directory" |
 | Conformance suite | by hand when the protocol part changes. It sends no key, so a proxy in front adds one. What asks for the suite's own example functions, prompts or resources does not apply |
@@ -396,7 +398,7 @@ flowchart LR
 | **MC13** Pictures at an angle, search, entities | | MC9 | S4 |
 | **MC14** SoulGuard, SoulPlots | one package in each repository | MC11 as a model | S5 |
 | **MC15** Displays, game data, single entities; spawn points with G24, deleting messages with G25 | 12.8 | MC9 | S5 |
-| **MC16** Installing, data packs, foreign interfaces, OAuth, Tasks | | MC10, MC17 | S6, S7 |
+| **MC16** Installing, data packs, foreign interfaces, Tasks: done. OAuth | | MC10, MC17 | S6, S7 |
 
 ### The decision for the broad build
 
@@ -475,6 +477,7 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 | **G23** | why `set_block_with_data` answers `false`: it also does for data with `id`, `x`, `y` or `z`, which reading the same block gives, and for data that are not whole | `world.put-block` and its undo | low; known now, only the text is missing | text ready |
 | **G24** | reading and setting where a player comes back to life | `players.spawn-point` | middle | text ready |
 | **G25** | the signature of a chat message in its event, which `Players.delete_chat` needs | `chat.delete` | low | text ready |
+| **G27** | check a data pack without switching it on, start-only registries included; switch and reload by a call whose caller hears how it ended | `datapacks.write` for dimensions, biomes and the like; today `/reload` and `/datapack` run as the agent and the next `ResourcesReloaded` counts as ours | middle | text ready |
 
 Events to agents (MC12) needed nothing new. What came with (b) are the lines of the log, `log.warned` and `log.written` (R99).
 

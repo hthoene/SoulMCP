@@ -1,5 +1,6 @@
 //! Plugins: which there are, switching them on and off, and putting new ones in.
 
+mod api;
 mod fetch;
 mod install;
 mod known;
@@ -18,6 +19,8 @@ use soulmcp_core::files::{Dir, Kind};
 use super::Entry;
 
 pub const GROUP: &[Entry] = &[
+    Entry::of::<api::Run>(),
+    Entry::of::<api::List>(),
     Entry::of::<switch::Disable>(),
     Entry::of::<switch::Enable>(),
     Entry::of::<install::Install>(),

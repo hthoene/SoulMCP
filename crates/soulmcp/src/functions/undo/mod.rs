@@ -10,6 +10,7 @@ mod bans;
 mod block;
 mod bossbar;
 mod changed;
+mod datapack;
 mod entities;
 mod files;
 mod list;
@@ -60,6 +61,7 @@ const WAYS: &[Way] = &[
     block::WAY,
     bossbar::WAY,
     changed::WAY,
+    datapack::WAY,
     entities::REMOVED,
     entities::SPAWNED,
     files::WAY,

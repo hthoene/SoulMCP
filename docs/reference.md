@@ -435,6 +435,7 @@ Functions for agents.
 | `new` | `"all"` | Whether functions of a plugin that is not in the list below count at once ("all"), or wait for /soulmcp allow-plugin ("ask"). A key needs the right for them in any case. |
 | `plugins` | `{}` | Plugins whose functions count or not: { shop = true, casino = false }. /soulmcp allow-plugin changes this. |
 | `class` | `{}` | Other classes than the functions give themselves: { "shop.price" = "read" }. read changes nothing, change can be undone, danger asks a person first. |
+| `interfaces` | `false` | Whether agents may call what plugins offer each other, not agents: plugins.api-list and plugins.api-call, which only the level full has. SoulMCP cannot tell what such a function does, so a person is asked each time. |
 | `short-from` | `500` | From so many functions on that a key may use, every agent gets the short list and searches for the others, also Claude Code, which otherwise gets all: it reads the descriptions only when it needs them, but the names always, and those of 500 functions are as long as the whole short list. An agent that is connected keeps what it has until there are twice as many. 0 means never. /soulmcp key view decides for one key. |
 
 ### `[confirm]`

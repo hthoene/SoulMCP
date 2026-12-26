@@ -44,6 +44,7 @@ pub mod level;
 pub mod lock;
 pub mod net;
 pub mod node;
+pub mod packs;
 pub mod pages;
 pub mod players;
 pub mod protocol;

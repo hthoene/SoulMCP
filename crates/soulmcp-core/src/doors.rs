@@ -156,6 +156,12 @@ pub fn never_asks(function: &Function) -> bool {
     function.plugin.is_none() && function.name == "jobs.cancel"
 }
 
+/// Whether nobody can agree to a function for a while: each call does something else, and nothing here
+/// knows what comes of it.
+pub fn asks_each_time(function: &str) -> bool {
+    ["datapacks.switch", "datapacks.write", "plugins.api-call"].contains(&function)
+}
+
 /// Whether a function promises agents the fields of its answer. The others may answer that a person
 /// is asked or that it takes long, which their schema does not know.
 pub const fn promises_output(tool: &Tool) -> bool {

@@ -27,6 +27,8 @@ pub mod code {
     pub const PARAMS: i32 = -32602;
     /// The head says something else than the body.
     pub const HEADER: i32 = -32020;
+    /// It needs something the program does not say that it can.
+    pub const CANNOT: i32 = -32021;
     /// This version is not spoken here.
     pub const VERSION: i32 = -32022;
     /// There is no such kind of event.
@@ -89,6 +91,12 @@ pub enum Wish {
     },
     /// The list of kinds of events.
     Kinds,
+    /// How far a call is that goes on as a task, by the id of the task.
+    Task(String),
+    /// To answer what such a task asks. Ours ask nothing.
+    UpdateTask(String),
+    /// To end such a task.
+    CancelTask(String),
     /// What has happened.
     Poll {
         /// The kind.
@@ -126,6 +134,8 @@ pub struct Ask {
     pub client: Option<String>,
     /// Whether that program shows questions to whoever sits at it.
     pub shows_questions: bool,
+    /// Whether that program takes a task as the answer to a call.
+    pub knows_tasks: bool,
     /// What somebody there has answered, if this is the call they were asked about once more.
     pub given: Option<Given>,
     /// What it wants.
@@ -149,6 +159,7 @@ pub enum Said {
 struct Read {
     client: Option<String>,
     shows_questions: bool,
+    knows_tasks: bool,
     given: Option<Given>,
     wish: Wish,
 }
@@ -258,6 +269,7 @@ impl Ask {
             era,
             client: read.client,
             shows_questions: read.shows_questions,
+            knows_tasks: read.knows_tasks,
             given: read.given,
             wish: read.wish,
         }))

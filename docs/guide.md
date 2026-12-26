@@ -197,6 +197,20 @@ An agent of the level `operate` or `full` can run commands of the server and its
 
 `/soulmcp` no agent can run, whatever its rights.
 
+### Data packs
+
+With free commands an agent of the level `full` can also write data packs and switch them on and off: *"Make a function that greets everybody, and run it at each start."* A person is asked each time.
+
+- **What a pack does, the server does.** So SoulMCP looks at each line first: only commands of the game which this key may run and about which nobody has to be asked. That refuses `op` and `stop`, all commands of plugins, and everything in which a command could hide.
+- **A mistake changes nothing.** The server reads the pack at once. If it cannot, or if it dies meanwhile, the old version is back, and the agent is told why. `undo.run` or `/soulmcp undo` bring back any earlier version for 30 days.
+- **All packs are loaded anew for it,** also what you have changed in others and not loaded yet, and the functions of `#minecraft:load` run again.
+- **Worlds, biomes, dimensions and enchantments** you put in yourself: they count from the next start on, and a mistake in them keeps the server from starting.
+- Without this: `/soulmcp key deny helper datapacks.*`.
+
+### Functions between plugins
+
+`interfaces = true` in `[functions]` of the settings lets agents of the level `full` call what plugins offer each other. Nobody has made that for agents, and SoulMCP cannot say what comes of it: read the plugin, the function and the values in the question, and say no if you do not know them. Leave it off unless a plugin's documentation tells you to use it.
+
 ## Building
 
 With [SoulEdit](https://github.com/hthoene/SoulEdit) on the server, a version after 0.2.1, agents of the levels `build` and `operate` can build. Tell them what and where: *"Build a small house of oak beside the spawn."* SoulMCP needs no setting for it.

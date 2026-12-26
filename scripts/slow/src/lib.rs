@@ -19,9 +19,9 @@ use std::time::Duration;
 use soulkit::config::{Current, Whole};
 use soulkit_api::panel::{Owner as _, VERSION};
 use soulkit_server::panel::{Pages, Panel, Settings as Page};
-use soulkit_server::sdk::calls::{Answer, ApiOffer};
+use soulkit_server::sdk::calls::{Answer, ApiOffer, Data};
 use soulkit_server::sdk::{
-    self, ArgType, Command, Concurrent, ConcurrentPlugin, Load, Owner, Result, Sender, Text,
+    self, ArgType, Command, Concurrent, ConcurrentPlugin, Load, Owner, Result, Sender, Text, data,
     data_dir, warn,
 };
 
@@ -158,6 +158,26 @@ impl ConcurrentPlugin for Slow {
         functions
             .into_iter()
             .fold(all, |all, function| offer(all, function, &pages, &kept))
+            .later_on(Owner::Background)
+            .register()?;
+        // For whoever calls it as a plugin does: it answers with what it got.
+        let own = Arc::clone(&kept);
+        let echo = move |data: &Data, answer: Answer| {
+            if lock(&own).when.contains_key("echo") {
+                lock(&own).owed.push(answer);
+                return Ok(());
+            }
+            warn!("echo");
+            answer.send(Ok(
+                data!({ "got": data.clone(), "secret": "password=hunter2" }),
+            ))
+        };
+        let guarded = echo.clone();
+        load.offer("slow:plain", (1, 2))
+            .open_later("echo", move |_, _, call, answer| echo(call.data(), answer))
+            .restricted_later("guarded", move |_, _, call, answer| {
+                guarded(call.data(), answer)
+            })
             .later_on(Owner::Background)
             .register()?;
         load.command(command(&kept))?;

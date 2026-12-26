@@ -201,6 +201,8 @@ fn server(name: &str) -> Server {
             .private()
             .of::<Input, Input>(),
         Tool::read("hidden.reads", "Nobody may see this.").of::<Input, Input>(),
+        Tool::read("jobs.wait", "It waits for a job."),
+        Tool::change("jobs.cancel", "It ends a job."),
     ];
     core.offer(vec![Source::new(None, tools)]);
     let id = core
@@ -973,6 +975,7 @@ fn a_stream_tells_of_changes_and_ends_with_the_key() {
         era: Era::Modern,
         client: None,
         shows_questions: false,
+        knows_tasks: false,
         given: None,
         wish: Wish::Listen(HEARS.to_vec()),
     };
