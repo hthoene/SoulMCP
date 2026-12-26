@@ -15,10 +15,10 @@ soulmcp-core = { path = "crates/soulmcp-core" }
 soulmcp-http = { path = "crates/soulmcp-http" }
 soulmcp-look = { path = "crates/soulmcp-look" }
 # What all plugins share. It brings the SDK of Soulshale along.
-soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955", default-features = false }
-soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955" }
-soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955" }
-soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "90e997bf461de327f472bc4eb3dc01d8cd387955" }
+soulkit = { git = "https://github.com/hthoene/SoulKit", rev = "3b966595c6e79df76a1ea5b5a3c8837b7cb94928", default-features = false }
+soulkit-server = { git = "https://github.com/hthoene/SoulKit", rev = "3b966595c6e79df76a1ea5b5a3c8837b7cb94928" }
+soulkit-api = { git = "https://github.com/hthoene/SoulKit", rev = "3b966595c6e79df76a1ea5b5a3c8837b7cb94928" }
+soulkit-web = { git = "https://github.com/hthoene/SoulKit", rev = "3b966595c6e79df76a1ea5b5a3c8837b7cb94928" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # The file with the keys. SoulKit reads settings with it as well.
