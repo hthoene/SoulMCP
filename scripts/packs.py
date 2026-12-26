@@ -287,11 +287,11 @@ def plain(name):
     check("the values", well and got.get("price") == 5 and got.get("deep") == [{"a": "b"}], told)
     check("who asks", got.get("_by", {}).get("agent") == "chief", told)
     check("no secret", "hunter2" not in str(told), told)
+    for part in ("echo", "slow:plain 1.2", "the plugin slow", "price", "nothing takes it back"):
+        check(f"the question has {part!r}", part in str(question), question)
     well, told, question = called(input={"password": "opensesame"})
     check("nor under its name", well and "opensesame" not in str(told), told)
     check("nor in the question and the log", question and "opensesame" not in "".join(server.lines), question)
-    for part in ("echo", "slow:plain 1.2", "the plugin slow", "price", "nothing takes it back"):
-        check(f"the question has {part!r}", part in str(question), question)
     well, told, question = called(function="guarded")
     check("a restricted one says so", well and "it trusts" in str(question), (told, question))
     for what, given in {"slow:panel": {"name": "slow:panel", "function": "read"}, "ours": {"name": "soulmcp", "function": "x"},
