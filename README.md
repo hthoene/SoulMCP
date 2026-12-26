@@ -127,10 +127,11 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 | make a backup, restart the server, change its settings until the next restart | there |
 | look up recipes, enchantments, blocks and items | there |
 | find and correct mistakes in files and settings | there, with the level `full` |
-| install a plugin or a new version | there, with the level `full`. It counts from the next restart on |
+| install a plugin or a new version | there, with the level `full`. It counts from the next restart on; a new one for Paper or Spigot can be loaded at once |
+| switch plugins on and off, and say why one does not run | there |
 | use functions of other plugins | there, for plugins that [offer some](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md) |
 | take back what it has done | there, for most of what it changes |
-| run any command, switch plugins on and off, load them without a restart | waits for Soulshale |
+| run any command | waits for Soulshale |
 | build, plan tasks | planned |
 
 [All functions](docs/reference.md#functions-for-agents), with the level that has them. Keys, rights, limits, the log and the emergency stop are there, too, and agents [on other machines](docs/remote.md).

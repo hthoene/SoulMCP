@@ -102,6 +102,8 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "entities.remove",
             "entities.spawn",
             "pages.*",
+            "plugins.disable",
+            "plugins.enable",
             "scoreboard.change",
             "soulmcp.page.change.*",
             "soulmcp.page.read.*",

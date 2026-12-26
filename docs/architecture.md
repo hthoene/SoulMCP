@@ -202,7 +202,7 @@ enum Answer { Yes, Off, Key, Plugin, Missing(Node) }   // who said no, for /soul
 - **Who, where, how much** (`gate/behalf.rs`; `trust.rs`, `area.rs`, `usage.rs`). Before the arguments are checked, the gate takes the field `for` out of them and looks the player up in `Trusts`, a small table in memory: key, player, and codes that wait for an answer. Nothing of it is on the disk, so a restart ends it all. `Call::ended_by` asks before each step whether the player still trusts the key, as it asks about the rights; the event of a player who leaves takes them out of the table. The area is a part of the key and so of its view. Blocks are reserved before the work and settled after it (`Blocks`, a guard: what is never settled counts in full), in 60 slots of a minute for each key.
 - **Bounds go to other plugins** in `_by` (`foreign/run.rs`), only to functions that list them in `heeds`. How far an order is, is asked without them.
 - Soulshale keeps refusing `commands.blocked` and what only the console may change. `/soulmcp` refuses the sender kind of programs.
-- **Fixed commands (a):** functions such as `plugins.switch` run one line that is put together from checked parts (a plugin's id from the list, never free text), with only the node for this line. Their text goes to the agent as text; we take nothing apart that Soulshale may word differently tomorrow.
+- **Fixed commands (a):** functions such as `server.lag` run one line that is put together from checked parts (a number, never free text), with only the node for this line. Their text goes to the agent as text; we take nothing apart that Soulshale may word differently tomorrow.
 
 ## 7. Confirmation, jobs, events
 
@@ -450,7 +450,7 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 |---|---|---|---|---|
 | **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest** | agreed |
 | **(b)** | live console lines in batches | waiting for warnings and errors | middle | agreed |
-| **G3** | list of all plugins with state and error (`plugins()` names only running native ones, without their kind); on, off, load as calls | `plugins.list` with the state of plugins in Java and WebAssembly and the reason of a failure, which it takes from the log until then; `plugins.switch`; `plugins.install` without a restart | middle | yes, large, not scheduled: on, off, on at the next start, each with a reason; loading only for Java plugins |
+| **G3** | list of all plugins with state and error; on, off, load as calls | `plugins.list`, `plugins.enable`, `plugins.disable`, `plugins.load` | middle | there: `plugins::all`, `set_enabled` and `load`, `soulshale.lifecycle` 1.3, after beta.40. An older server answers `Unsupported`: then `plugins.list` puts it together from the files, and the others refuse |
 | **G4** | named backup, list, restore as calls | the same | low once (a) is there | yes, as a part of a larger plan for backups; named ones are never rotated away |
 | **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle | yes, large, not scheduled; `lag` first, one measurement at a time |
 | **G6** | settings: catalogue, set, secret or not, needs a restart; the same for the schedule | the same | middle | yes, large, not scheduled; a secret is named without its value, several settings change in one call |

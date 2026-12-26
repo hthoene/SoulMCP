@@ -1,11 +1,11 @@
-//! Plugins: which there are, and putting new ones in.
-//!
-//! What a plugin cannot ask of the server is left out: switching one on or off, loading it without a
-//! restart, and why one has failed.
+//! Plugins: which there are, switching them on and off, and putting new ones in.
 
 mod fetch;
 mod install;
+mod known;
 mod list;
+mod load;
+mod switch;
 
 use std::fs;
 use std::path::Path;
@@ -17,7 +17,13 @@ use soulmcp_core::files::{Dir, Kind};
 
 use super::Entry;
 
-pub const GROUP: &[Entry] = &[Entry::of::<install::Install>(), Entry::of::<list::List>()];
+pub const GROUP: &[Entry] = &[
+    Entry::of::<switch::Disable>(),
+    Entry::of::<switch::Enable>(),
+    Entry::of::<install::Install>(),
+    Entry::of::<list::List>(),
+    Entry::of::<load::Load>(),
+];
 
 /// When we were loaded, as every other plugin was: a file from later counts only after a restart.
 static LOADED: LazyLock<u128> = LazyLock::new(|| {

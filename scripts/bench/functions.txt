@@ -38,7 +38,6 @@ advancements.grant | change | Gives a player an advancement or takes it away. | 
 datapacks.list | read | The data packs of the server and whether they are on. | | {"datapacks":[{"name":"vanilla","on":true}]}
 datapacks.write | danger | Writes a file of a data pack and checks it. | pack!:s=The pack.; path!:s=The file in it.; text!:s=Its content. | {"written":"$path","problems":[]}
 datapacks.switch | danger | Switches a data pack on or off for the whole server. | pack!:s=The pack.; on!:b=Whether it shall be on. | {"pack":"$pack","on":"$on"}
-plugins.switch | danger | Switches a plugin on or off, or loads it anew. | plugin!:s=Its name.; action!:on/off/reload=What to do. | {"plugin":"$plugin","action":"$action"}
 plugins.api-list | read | What plugins offer to each other, for functions that have no description for you. | plugin:s=Only of this plugin. | {"interfaces":[]}
 backups.list | read | The backups there are, with time and size. | | {"backups":[{"name":"2026-12-24-0400","size-mb":812},{"name":"2026-12-23-0400","size-mb":809}]}
 backups.restore | danger | Puts a backup in the place of the worlds, at the next start. The state before is kept. | name!:s=The backup.; world:s=Only this world. | {"restores":"$name","at":"the next start"}

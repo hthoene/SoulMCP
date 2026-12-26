@@ -54,7 +54,7 @@ restore a backup | backups.restore
 restart server countdown | server.restart
 reboot | server.restart
 list plugins | plugins.list
-reload a plugin | plugins.switch
+reload a plugin | plugins.enable, plugins.disable
 server settings view distance | config.read, config.set, server.set
 ender chest contents | players.inventory
 give item to player | players.items
@@ -101,7 +101,7 @@ the server freezes every few seconds | server.lag, server.crowded, server.status
 is the whitelist switched on | players.whitelist
 what broke at 3 am | log.read
 make a snapshot of the worlds | backups.create
-turn off a plugin | plugins.switch
+turn off a plugin | plugins.disable
 increase the render distance | server.set, config.set
 what does Kai carry | players.inventory
 make it night in the world | worlds.set

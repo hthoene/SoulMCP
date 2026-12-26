@@ -685,9 +685,10 @@ Each of these comes from the plugin itself, through the interface of section 16.
 | `config.set` | changes one in its file, keeping everything else there, and says that it counts from the next start and that `server.set` changes a few at once; what only the console may change stays refused until the lock `server-settings` is lifted | d | yes through the file | S3 |
 | `files.list`, `files.read`, `files.search` | the search looks through all text files below a folder, as the key may see them | r | yes | S3 |
 | `files.write`, `files.move`, `files.delete` | write a whole file or change a passage; move or rename; delete a file or a folder. What was there is kept first (10.1, 8.2); three locks (7.3) | d | yes | S4 |
-| `plugins.list` | all plugins with version, kind, file and state: `running`, `off`, `failed` with the last line of the log about it, `after-restart`, and `unknown` for those in Java and WebAssembly, whose state the server does not tell a plugin | r | yes, except that state (G3) | S3 |
-| `plugins.switch` | on, off, reload | d | waits for Soulshale (G3, agreed) | later |
-| `plugins.install` | from an address on a site of `plugins.sites`, or a file that is on the server already. It checks that it is a plugin, that it runs on this system and that Soulshale's pins let it pass, says what it needs and uses and its SHA-256, and puts it in place of the version before, which is kept. A yes counts for exactly this file. **It counts from the next restart on,** which the answer says; loading without one waits for Soulshale | d | yes | S6 |
+| `plugins.list` | all plugins with version, kind, file and state, as the server tells them: `running`, `off`, `failed` with the reason or else the last line of the log about it, `after-restart`, `starting`. A server before `soulshale.lifecycle` 1.3 tells it only of native ones; those in Java and WebAssembly are `unknown` there | r | yes | S3 |
+| `plugins.enable`, `plugins.disable` | on and off, also after a restart. The question names what needs the plugin; a plugin in Java takes those along. Never SoulMCP itself. In `operate` and `full` | d | yes | S6 |
+| `plugins.load` | a new plugin for Paper or Spigot whose file is in `plugins/`, without a restart. A yes counts for exactly this file. In `full` only, as `plugins.install` | d | yes | S6 |
+| `plugins.install` | from an address on a site of `plugins.sites`, or a file that is on the server already. It checks that it is a plugin, that it runs on this system and that Soulshale's pins let it pass, says what it needs and uses and its SHA-256, and puts it in place of the version before, which is kept. A yes counts for exactly this file. **It counts from the next restart on,** which the answer says; `plugins.load` loads a new one for Paper or Spigot before | d | yes | S6 |
 | `backups.create` | a backup of all loaded worlds at once, as a job; it says what is in it and what is not, how long it stays, and whether it has failed. The server keeps `backup.keep` of them and deletes the oldest: if that is one this key has not made, a person is asked, with its name. Nobody can stop one, and Soulshale tells neither the share that is done nor why one fails (G15) | c | yes | S2 |
 | `backups.list`, `backups.restore` | restoring replaces whole worlds at the next start, as Soulshale does it, and keeps the old state as `before-restore` [R]; an area comes back through SoulEdit's `/restore` | r, d | (a) | S5 |
 | `schedule.*` | lists, adds, removes regular tasks | r, d | (a) | S5 |
@@ -709,8 +710,8 @@ These are about 75 of our own and about 40 from our plugins.
 
 | | Without both | Needs (a) | Needs (b) |
 |---|---|---|---|
-| Looking | state, tick times, crowded chunks, players, worlds, blocks, map, log file, files, plugins, settings in the files | what the ticks spend their time on, backups, whether plugins in Java and WebAssembly run | |
-| Changing | building and our plugins, players, chat, whitelist, bans, worlds, inventories, scoreboard, files, settings from the next start on, plugins from the next restart on, backup, restart | any command, settings through Soulshale, plugins on and off and without a restart, schedule, restore | |
+| Looking | state, tick times, crowded chunks, players, worlds, blocks, map, log file, files, plugins, settings in the files | what the ticks spend their time on, backups | |
+| Changing | building and our plugins, players, chat, whitelist, bans, worlds, inventories, scoreboard, files, settings from the next start on, plugins on and off, new ones from the next restart on, backup, restart | any command, settings through Soulshale, schedule, restore | |
 | Waiting | players, chat, work, backup, restart, functions of plugins | | warnings and errors in the log |
 
 So the trial and most of S2 to S4 do not wait. There is no substitute meanwhile: no agent as console, no RCON, no control socket.
