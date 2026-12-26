@@ -88,7 +88,8 @@ def begin(name, beside, settings="", limits="", plots=None, grants=GRANTS):
             files.setdefault(str(pathlib.PurePath(home, path).parent), []).append(own / path)
     server = Place()
     server.begin(f"building-{name}", files, f"[limits]\ncalls-a-minute = 1000\n{limits}")
-    server.expect("SoulEdit offers functions", "soulmcp functions souledit", r"souledit\.build . change")
+    if "SOULEDIT" in beside:
+        server.expect("SoulEdit offers functions", "soulmcp functions souledit", r"souledit\.build . change")
     return server
 
 
@@ -477,7 +478,9 @@ def grants(name):
     """As WebAssembly without the consent of an admin: nothing is built in the places of others, and the
     agent reads what is missing."""
     kinds = {word: pathlib.Path(os.environ.get(word, "")).suffix == ".wasm" for word in ("SOULEDIT", "SOULGUARD", "SOULPLOTS")}
-    server = begin(name, list(kinds), grants={})
+    # The whole world has plots, and hers holds the region home.
+    own = {"world;8;8": {"lots": {"8;8": {"owner": ANNA, "joins": ""}}}}
+    server = begin(name, list(kinds), plots=PLOTS | own, grants={})
     helper, check, expect = Builder(server, "helper"), server.check, server.expect
     anna = tester.Player(tester.build(), server, "anna")
     check("anna is there", anna.hears("health", seconds=30), anna.heard[-5:])
@@ -525,7 +528,7 @@ def grants(name):
         return all(well for well, _ in told) or time.sleep(1)
 
     check("with them it builds", until(30, both), "it does not")
-    helper.has("in her region and where nobody has one", *lands["path"][1:], {"gravel": 30, "air": 10})
+    helper.has("in her plot with her region, and not beside it", *lands["path"][1:], {"gravel": 18, "air": 22})
     there = helper.counts(*lands["line"][1:])
     check("and not in the plot of somebody else", there.get("glass", 0) == 0, there)
     server.stop()

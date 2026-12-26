@@ -47,8 +47,12 @@ def crowd(name):
     plugins = [pathlib.Path(os.environ[word]).resolve() for word in ("SOULEDIT", "SOULGUARD")]
     files = {"plugins": plugins, "plugins/soulguard/worlds/world": [own / "regions.yml"]}
     server = Place()
-    server.begin(name, files, "[limits]\ncalls-a-minute = 0\nrequests-a-minute = 0\n")
+    free = "".join(f"{word} = 0\n" for word in ("calls-a-minute", "requests-a-minute", "calls-at-once", "jobs-at-once"))
+    server.begin(name, files, f"connections = {PLAYERS * 4}\n[limits]\n{free}")
     check, expect = server.check, server.expect
+    agents = [server.agent(f"key{number}", "build") for number in range(KEYS)]
+    eye = server.agent("eye", "look")
+    # With room for all of them.
     properties = server.folder / "server.properties"
     properties.write_text(f"{properties.read_text()}max-players=200\n")
     server.stop()
@@ -56,13 +60,25 @@ def crowd(name):
     expect("SoulEdit offers functions", "soulmcp functions souledit", r"souledit\.build . change")
     expect("land that is there", f"forceload add {FIRST - WIDE} 0 {FIRST + WIDE * (PLAYERS + 1)} 15", "force loaded")
     program = tester.build()
-    agents = [server.agent(f"key{number}", "build") for number in range(KEYS)]
-    eye = server.agent("eye", "look")
     threads = ThreadPoolExecutor(PLAYERS)
 
-    players = list(threads.map(lambda one: tester.Player(program, server, one), who))
-    missing = [one.name for one in players if not one.hears("health", seconds=40)]
+    def comes(at):
+        """A player, and how many logins it took: some break off if many come at once."""
+        for tries in range(1, 6):
+            player = tester.Player(program, server, who[at])
+            until(30, lambda: player.process.poll() is not None or player.hears("health", seconds=0.1))  # noqa: B023
+            if player.process.poll() is None:
+                break
+            time.sleep(1)
+        return player, tries
+
+    came = list(threads.map(comes, range(PLAYERS)))
+    players = [player for player, _ in came]
+    missing = [one.name for one in players if one.process.poll() is not None or not one.hears("health")]
     check(f"{PLAYERS} players are there", not missing, missing)
+    report("     logins that broke off:", sum(tries - 1 for _, tries in came))
+    why = [line for line in (server.folder / "players.log").read_text().splitlines() if "note: run with" not in line]
+    report("     why:", why[:6])
     # Operators may use the commands. Their agents get nothing else of it.
     for one in who:
         server.say(f"op {one}")
@@ -94,6 +110,10 @@ def crowd(name):
     time.sleep(5)
     report("     without builds:", ticks())
 
+    def wool(at):
+        """Another colour than the neighbours have, so that a build would change something there."""
+        return ["white_wool", "red_wool", "blue_wool"][at % 3]
+
     def x(at):
         return FIRST + WIDE * at
 
@@ -101,7 +121,7 @@ def crowd(name):
         """One build for a player, over their region and half of those beside it, on a layer of its own."""
         at, step, layer = work
         y = GROUND + step * BUILDS + layer
-        box = {"shape": "box", "from": [x(at) - 5, y, 0], "to": [x(at) + 14, y, 9], "pattern": "stone"}
+        box = {"shape": "box", "from": [x(at) - 5, y, 0], "to": [x(at) + 14, y, 9], "pattern": wool(at)}
         start = time.monotonic()
         well, told = agents[keys[at][step]].call(
             "souledit_build", world="world", name=f"{at}-{y}", steps=[box], **{"for": who[at]}
@@ -130,21 +150,21 @@ def crowd(name):
 
     layers = TRUSTS * BUILDS
 
-    def stones(at):
+    def blocks(at):
         corners = {"from": [x(at), GROUND, 0], "to": [x(at) + WIDE - 1, GROUND + layers - 1, 9]}
-        return eye.call("world_blocks", **corners)[1]["counts"].get("stone", 0)
+        return eye.call("world_blocks", **corners)[1]["counts"].get(wool(at), 0)
 
     many = [at for at in range(PLAYERS) if at not in few]
-    there = {at: stones(at) for at in many}
+    there = {at: blocks(at) for at in many}
     check("all of it is there", set(there.values()) == {100 * layers}, there)
-    before = {at: stones(at) for at in few}
+    before = {at: blocks(at) for at in few}
 
     # Half of them take theirs back, all at once.
     back = [at for at in many if at % 2]
     for at in back:
         players[at].send(f"//undo {layers}")
-    check("//undo takes back all that was built for them", until(20, lambda: not any(map(stones, back))), {at: stones(at) for at in back})
-    kept = {at: stones(at) for at in many if at not in back} | {at: stones(at) for at in few}
+    check("//undo takes back all that was built for them", until(20, lambda: not any(map(blocks, back))), {at: blocks(at) for at in back})
+    kept = {at: blocks(at) for at in many if at not in back} | {at: blocks(at) for at in few}
     right = all(count == (before[at] if at in few else 100 * layers) for at, count in kept.items())
     check("and nothing of others", right, kept)
 

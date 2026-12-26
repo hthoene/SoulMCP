@@ -49,9 +49,11 @@ class Player:
             for line in (server.folder / "server.properties").read_text().split("\n")
             if line.startswith("server-port=")
         )
-        self.process = subprocess.Popen(
-            [program, port, name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
-        )
+        # Why a player could not come in stands in players.log.
+        with (server.folder / "players.log").open("a") as told:
+            self.process = subprocess.Popen(
+                [program, port, name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=told, text=True
+            )
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):

@@ -173,6 +173,9 @@ scripts/package.sh            # builds dist/soulmcp.soul for this machine
 scripts/server.py run         # a server with SoulMCP
 scripts/agents.py             # tries it on a real server as an agent does
 scripts/hears.py              # events, resources and prompts, with players
+scripts/places.py             # the functions of SoulGuard and SoulPlots, with their packages in SOULGUARD and SOULPLOTS
+scripts/crowd.py              # 50 players and 10 agents that build for them at the same time
+scripts/model.py              # a server for a real model, by hand
 scripts/building.py           # with SoulEdit, SoulGuard and SoulPlots, whose packages SOULEDIT, SOULGUARD and SOULPLOTS name
 scripts/extensions.py         # with examples/shop, native, as WASM and in Java (JAVA_HOME: a JDK 25)
 scripts/bench.py              # worlds in which models can be tried; writes down what they call
