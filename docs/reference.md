@@ -65,6 +65,14 @@ Says whether a key may use a function, and what decides that.
 - `function` – the name of a function, such as players.list
 - Permission: `soulmcp.key.rights`
 
+### `/soulmcp trust [key] [answer]`
+
+Lets an agent build on your behalf while you are in the game, or ends that with no. Without a key it lists who trusts whom.
+
+- `key` – the name of a key
+- `answer` – a text; put it in quotes if it contains spaces
+- Permission: `soulmcp.trust`
+
 ### `/soulmcp undo [number] [-p <page>]`
 
 Lists what agents have done and can be taken back, or takes one of it back by its number.
@@ -88,6 +96,16 @@ Allows a key more: a function, a group such as players.\*, or a right such as so
 - `key` – the name of a key
 - `right` – a function, a group such as players.\*, or a right such as soulmcp.see.private
 - Permission: `soulmcp.key.allow`
+
+### `/soulmcp key area <key> <world> [from] [to]`
+
+Lets an agent build only in one part of a world, between two corners such as 0,60,0 and 200,120,200, or everywhere again with off.
+
+- `key` – the name of a key
+- `world` – a loaded world, or off
+- `from` – coordinates x,y,z; ~ counts from your position
+- `to` – coordinates x,y,z; ~ counts from your position
+- Permission: `soulmcp.key.area`
 
 ### `/soulmcp key ask-program <key> <on>`
 
@@ -136,8 +154,8 @@ Gives a key another level. What it is allowed or denied besides stays.
 Gives a key a limit of its own; 0 means none. If its limits were lifted, all of them count again.
 
 - `key` – the name of a key
-- `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions, questions-a-minute, log-mb-a-day, files-mb-a-day
-- `most` – a whole number from 0 to 100000
+- `what` – one of: calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions, questions-a-minute, log-mb-a-day, files-mb-a-day, blocks-a-call, blocks-an-hour
+- `most` – a whole number from 0 to 4000000000
 - Permission: `soulmcp.key.limit`
 
 ### `/soulmcp key list [-p <page>]`
@@ -340,6 +358,7 @@ those they have themself.
 | `soulmcp.functions` | operators | `/soulmcp functions` |
 | `soulmcp.functions.change` | operators | `/soulmcp allow-plugin` |
 | `soulmcp.key.allow` | operators | `/soulmcp key allow` |
+| `soulmcp.key.area` | operators | `/soulmcp key area` |
 | `soulmcp.key.ask-program` | operators | `/soulmcp key ask-program` |
 | `soulmcp.key.confirm` | operators | `/soulmcp key confirm` |
 | `soulmcp.key.create` | operators | `/soulmcp key create` |
@@ -363,6 +382,7 @@ those they have themself.
 | `soulmcp.start` | operators | `/soulmcp start` |
 | `soulmcp.status` | operators | `/soulmcp status` |
 | `soulmcp.stop` | operators | `/soulmcp stop` |
+| `soulmcp.trust` | operators | `/soulmcp trust` |
 | `soulmcp.undo` | operators | `/soulmcp undo` |
 | `soulmcp.version` | operators | `/soulmcp version` |
 | `soulmcp.world.<world>` | operators | Giving a key what belongs to this world. |
@@ -436,6 +456,8 @@ Limits for each key that has none of its own (/soulmcp key limit). 0 means no li
 | `tick-ms` | `2` | Milliseconds of a tick that all agents together may take on average for looking at worlds. |
 | `backup-minutes` | `10` | Minutes between two backups an agent makes. The server keeps only some of them (backup.keep in soulshale.toml), and a new one pushes the oldest out. |
 | `files-mb-a-day` | `100` | Megabytes of files a key writes in a day, plugins it installs included. |
+| `blocks-a-call` | `5000000` | Blocks a single call changes, such as a build. Plugins can have a lower limit of their own, as SoulEdit has. |
+| `blocks-an-hour` | `50000000` | Blocks a key changes within an hour, those of undo and redo included. While a build runs, all it may change counts. Not kept over a restart of the server. |
 | `wrong-keys` | `10` | Wrong keys from an address within a minute until it is shut out for 10 minutes. A right key opens all the same. Addresses of this machine are never shut out; they only get a 429. |
 
 ### `[answers]`

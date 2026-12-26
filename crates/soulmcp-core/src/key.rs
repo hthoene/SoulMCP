@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use sha2::{Digest, Sha256};
 
+use crate::area::Area;
 use crate::lock::Lock;
 use crate::net::Net;
 use crate::node::Entry;
@@ -67,6 +68,10 @@ pub struct OwnLimits {
     pub log_mb_a_day: Option<u32>,
     /// Megabytes of files a day.
     pub files_mb_a_day: Option<u32>,
+    /// Blocks a call changes.
+    pub blocks_a_call: Option<u32>,
+    /// Blocks it changes within an hour.
+    pub blocks_an_hour: Option<u32>,
 }
 
 impl OwnLimits {
@@ -82,6 +87,8 @@ impl OwnLimits {
             questions: NONE,
             questions_a_minute: NONE,
             files_mb_a_day: NONE,
+            blocks_a_call: NONE,
+            blocks_an_hour: NONE,
             log_mb_a_day: self.log_mb_a_day,
         }
     }
@@ -98,6 +105,8 @@ impl OwnLimits {
             questions: bound(self.questions),
             questions_a_minute: bound(self.questions_a_minute),
             files_mb_a_day: bound(self.files_mb_a_day),
+            blocks_a_call: bound(self.blocks_a_call),
+            blocks_an_hour: bound(self.blocks_an_hour),
             log_mb_a_day: self.log_mb_a_day,
         }
     }
@@ -129,6 +138,12 @@ impl OwnLimits {
                 before.pictures_a_minute,
                 all.pictures_a_minute,
             ),
+            (self.blocks_a_call, before.blocks_a_call, all.blocks_a_call),
+            (
+                self.blocks_an_hour,
+                before.blocks_an_hour,
+                all.blocks_an_hour,
+            ),
             (self.questions, before.questions, all.questions),
             (
                 self.questions_a_minute,
@@ -157,6 +172,8 @@ pub enum Held {
     Limits,
     /// What it was denied, or its level.
     Rights,
+    /// Where it may build.
+    Area,
 }
 
 /// The hash of a secret.
@@ -173,6 +190,8 @@ pub struct Key {
     pub rights: Vec<Entry>,
     /// The only worlds it may touch, `event_*` for several; `None` for those of its rights.
     pub worlds: Option<Vec<String>>,
+    /// The only place it may build in; `None` for all of its worlds.
+    pub area: Option<Area>,
     /// The only functions it may have, by right: those that the player who has made it held
     /// themself. `None` for keys of the console.
     pub ceiling: Option<Vec<String>>,

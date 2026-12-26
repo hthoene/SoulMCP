@@ -31,16 +31,19 @@ use crate::register::{Function, Register};
 use crate::search::search;
 use crate::settings::{Listen, Settings};
 use crate::told::{Done, Question, Stop, Told};
+use crate::trust::{Person, Trusts};
 use crate::undo::{New, NoRoom, Undos, Whose};
 use crate::usage::{Full, Seen, Usage};
 use crate::view::{View, WAIT};
 
+mod behalf;
 mod beside;
 mod happened;
 mod listen;
 mod program;
 mod work;
 
+pub use behalf::heeds;
 pub use happened::{Heard, ToldEvent};
 pub use work::Far;
 
@@ -142,6 +145,8 @@ pub struct Call<'a> {
     pub function: &'a Function,
     /// What it is given.
     pub input: Data,
+    /// The player it is for: it may do what they may, and nothing more.
+    pub player: Option<&'a Person>,
     /// Whether nobody has to be asked any more: a person has agreed to exactly this call or to all
     /// of this function for a while, or the key never asks.
     pub is_confirmed: bool,
@@ -382,6 +387,8 @@ pub struct Gate {
     pub undos: Undos,
     /// What has happened, for agents that wait for it.
     pub events: Events,
+    /// The players who let agents build for them.
+    pub trusts: Trusts,
     guard: Guard,
     /// The questions that programs of agents show.
     programs: program::Programs,
@@ -406,6 +413,7 @@ struct Run<'a> {
     visitor: &'a Visitor,
     usage: &'a Usage,
     input: Data,
+    player: Option<&'a Person>,
     shown: &'a Shown,
     is_preview: bool,
     /// The job it is.
@@ -423,6 +431,7 @@ impl Gate {
             journal: Journal::new(folder),
             undos: Undos::open(folder),
             events: Events::new(now()),
+            trusts: Trusts::default(),
             guard: Guard::default(),
             programs: program::Programs::default(),
             usages: Mutex::default(),
@@ -779,10 +788,14 @@ impl Gate {
     ) -> Told {
         let bare = runner.shown(function, input);
         let bare = bare.as_ref().unwrap_or(input);
+        let mut given = input.clone();
+        let player = self.for_whom(&visitor.id, &function.tool, &mut given);
+        let whom = player.as_ref().ok().and_then(Option::as_ref);
         let refused = |why: String| {
             let brief = Shown::of(bare).brief();
             let line = Line {
                 input: Some(&brief),
+                player: whom.map(|player| player.name.as_str()),
                 why: Some(&why),
                 ..line(What::Refused, view, visitor, &function.name)
             };
@@ -796,7 +809,12 @@ impl Gate {
                 "Your key does not have the right {missing} for this."
             ));
         }
-        let mut given = input.clone();
+        if let Err(why) = &player {
+            return refused(why.clone());
+        }
+        if let Some(why) = behalf::passes_over(view, function) {
+            return refused(why);
+        }
         let preview = given.as_object_mut().filter(|_| tool.preview);
         let preview = preview.and_then(|given| given.remove(PREVIEW));
         let is_preview = preview == Some(Value::Bool(true));
@@ -814,7 +832,7 @@ impl Gate {
             }
         };
         if let Some(given) = again {
-            let call = (function, &checked);
+            let call = (function, &checked, whom);
             let told = self.called_again(core, runner, &visitor.id, call, given, is_gone);
             return told.unwrap_or_else(refused);
         }
@@ -824,6 +842,7 @@ impl Gate {
             visitor,
             usage,
             input: checked,
+            player: whom,
             shown: &shown,
             is_preview,
             job: None,
@@ -871,6 +890,7 @@ impl Gate {
             id: &run.visitor.id,
             function,
             input: run.input.clone(),
+            player: run.player,
             is_confirmed: run.person.is_some() || is_agreed,
             agreed: job.map(|job| &job.asked.question),
             is_preview,
@@ -938,9 +958,10 @@ impl Gate {
             id: run.visitor.id.clone(),
             key: run.view.key.name.clone(),
             function: function.name.clone(),
+            player: run.player.cloned(),
             input: run.input.clone(),
             shown: run.shown.clone(),
-            question,
+            question: behalf::about(question, run.player),
         };
         let own = run.view.key.limits();
         let most = own.questions.unwrap_or(settings.limits.questions);
@@ -975,6 +996,7 @@ impl Gate {
         run: &Run<'_>,
         question: Question,
     ) -> Told {
+        let question = behalf::about(question, run.player);
         let question = Question {
             text: format!(
                 "Something has changed since the last yes. {}",
@@ -1001,6 +1023,7 @@ impl Gate {
         };
         let line = Line {
             job: Some(number),
+            player: run.player.map(|player| player.name.as_str()),
             person: run.person,
             why: Some(&why),
             ..line(What::Refused, run.view, run.visitor, &function.name)
@@ -1017,6 +1040,7 @@ impl Gate {
             input: Some(run.shown),
             job: Some(job.number),
             about: Some(&about),
+            player: run.player.map(|player| player.name.as_str()),
             ..line(What::Asks, run.view, run.visitor, &job.asked.function)
         };
         let _ = self.write(core, runner, &line);
@@ -1048,6 +1072,7 @@ impl Gate {
             visitor: &visitor,
             usage: &Usage::default(),
             input,
+            player: None,
             shown: &shown,
             is_preview: false,
             job: None,
@@ -1065,6 +1090,7 @@ impl Gate {
             input: Some(run.shown),
             job: run.job.map(|job| job.number),
             about: about.as_deref(),
+            player: run.player.map(|player| player.name.as_str()),
             person: run.person,
             ..line(what, run.view, run.visitor, &function.name)
         };
@@ -1170,19 +1196,13 @@ impl Gate {
     ) {
         let key = core.key(id).map(|key| key.name.clone());
         let line = Line {
-            what: What::Changed,
-            key: key.as_deref().unwrap_or_default(),
-            id,
-            from: None,
-            function: command,
-            input: None,
-            job: None,
-            about: None,
-            undo: None,
             person: Some(person),
-            ms: None,
             why: Some(what),
-            lifted: Vec::new(),
+            ..Line::new(
+                What::Changed,
+                (key.as_deref().unwrap_or_default(), id),
+                command,
+            )
         };
         let _ = self.write(core, runner, &line);
     }
@@ -1195,20 +1215,13 @@ impl Gate {
         person: Option<&str>,
         why: &str,
     ) {
+        let asked = &job.asked;
         let line = Line {
-            what: What::Declined,
-            key: &job.asked.key,
-            id: &job.asked.id,
-            from: None,
-            function: &job.asked.function,
-            input: None,
             job: Some(job.number),
-            about: None,
-            undo: None,
+            player: asked.player.as_ref().map(|player| player.name.as_str()),
             person,
-            ms: None,
             why: (!why.is_empty()).then_some(why),
-            lifted: Vec::new(),
+            ..Line::new(What::Declined, (&asked.key, &asked.id), &asked.function)
         };
         let _ = self.write(core, runner, &line);
     }
@@ -1241,6 +1254,8 @@ impl Gate {
         }
         self.jobs.retain(|own| own != id);
         self.events.forget(id);
+        // Whoever has trusted it trusted whoever had the old secret.
+        self.trusts.end(id, None);
     }
 
     /// One line a minute for all calls of a key that were over a limit.
@@ -1256,19 +1271,12 @@ impl Gate {
             let key = core.key(&id).map(|key| key.name.clone());
             let why = format!("{count} calls more over the limit within a minute, also of others");
             let line = Line {
-                what: What::Refused,
-                key: key.as_deref().unwrap_or_default(),
-                id: &id,
-                from: None,
-                function: &function,
-                input: None,
-                job: None,
-                about: None,
-                undo: None,
-                person: None,
-                ms: None,
                 why: Some(&why),
-                lifted: Vec::new(),
+                ..Line::new(
+                    What::Refused,
+                    (key.as_deref().unwrap_or_default(), &id),
+                    &function,
+                )
             };
             let _ = self.write(core, runner, &line);
         }
@@ -1373,19 +1381,8 @@ fn is_this_machine(name: &str) -> bool {
 
 fn line<'a>(what: What, view: &'a View, visitor: &'a Visitor, function: &'a str) -> Line<'a> {
     Line {
-        what,
-        key: &view.key.name,
-        id: &visitor.id,
         from: Some(visitor.from),
-        function,
-        input: None,
-        job: None,
-        about: None,
-        undo: None,
-        person: None,
-        ms: None,
-        why: None,
-        lifted: Vec::new(),
+        ..Line::new(what, (&view.key.name, &visitor.id), function)
     }
 }
 

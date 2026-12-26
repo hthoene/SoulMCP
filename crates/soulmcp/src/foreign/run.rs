@@ -5,13 +5,14 @@ use std::time::Duration;
 
 use serde_json::Value;
 use soulkit_api::Fault;
-use soulkit_api::tools::{Answer, By, End, Follow, json};
+use soulkit_api::tools::{Answer, Area, Bound, By, Class, End, Follow, json};
 use soulkit_server::sdk::calls::Data;
-use soulkit_server::sdk::data;
+use soulkit_server::sdk::{BlockPos, Uuid, data};
 use soulkit_server::worlds;
-use soulmcp_core::gate::Call;
+use soulmcp_core::gate::{Call, heeds};
 use soulmcp_core::hide::{clean, line};
 use soulmcp_core::told::{Done, Question, Stop};
+use soulmcp_core::usage::Blocks;
 
 use super::Foreign;
 use crate::functions::places;
@@ -80,39 +81,107 @@ fn in_worlds(call: &Call<'_>) -> Result<Data, Stop> {
     Ok(input)
 }
 
+/// The area of the key, by the id of its world. Only for a function that keeps to it: the gate has
+/// refused the others.
+fn area(call: &Call<'_>) -> Result<Option<Area>, Stop> {
+    let area = call.view.key.area.as_ref();
+    let Some(area) = area.filter(|_| heeds(&call.function.tool, &Bound::Area)) else {
+        return Ok(None);
+    };
+    let world = places::find(call, Some(&area.world)).ok();
+    let world = world.and_then(|(world, _)| world.dimension().ok());
+    let world = world.ok_or_else(|| {
+        Stop::Refused(format!(
+            "Nothing has happened: your key may only build within {area}, and that world is not \
+             there now."
+        ))
+    })?;
+    let corner = |[x, y, z]: [i32; 3]| BlockPos { x, y, z };
+    let (from, to) = (corner(area.from), corner(area.to));
+    Ok(Some(Area { world, from, to }))
+}
+
+/// The most blocks the call may change, if its function counts them.
+fn blocks<'a>(call: &'a Call<'_>) -> Result<Option<Blocks<'a>>, Stop> {
+    if !heeds(&call.function.tool, &Bound::Blocks) {
+        return Ok(None);
+    }
+    let mut blocks = call.blocks()?;
+    let is_harmless = call.is_preview || call.function.tool.class == Class::Read;
+    if let Some(blocks) = blocks.as_mut().filter(|_| is_harmless) {
+        blocks.are(0);
+    }
+    Ok(blocks)
+}
+
+/// The same with how many blocks are left, if they were the bound.
+fn with_rest(stop: Stop, blocks: Option<&Blocks<'_>>) -> Stop {
+    let Some(blocks) = blocks.filter(|blocks| blocks.is_rest) else {
+        return stop;
+    };
+    let rest = format!(
+        " Your key may change only {} blocks more for now.",
+        blocks.most
+    );
+    match stop {
+        Stop::Refused(why) => Stop::Refused(why + &rest),
+        Stop::Failed(why) => Stop::Failed(why + &rest),
+        stop => stop,
+    }
+}
+
 impl Foreign {
     /// Calls the function and waits for its end, on the thread of the call.
     pub fn run(&self, plugin: &str, call: &Call<'_>) -> Result<Done, Stop> {
+        let (input, area) = (in_worlds(call)?, area(call)?);
+        let mut blocks = blocks(call)?;
         let by = By {
-            agent: Some(call.view.key.name.clone()),
             confirmed: call.is_confirmed,
             preview: call.is_preview,
+            player: call.player.map(|player| Uuid::from_u128(player.id)),
+            area,
+            blocks: blocks.as_ref().map(|blocks| blocks.most),
+            ..By::agent(Some(call.view.key.name.clone()))
         };
-        let input = in_worlds(call)?;
-        match self.call(plugin, &call.function.tool.name, input, by.clone()) {
+        let answer = self.call(plugin, &call.function.tool.name, input, by.clone());
+        let may_have_changed = match &answer {
+            // What changes many blocks answers with an order, which says how many.
+            Ok(Answer::Ask(_) | Answer::Done(_)) => false,
+            Ok(Answer::Order(_)) => true,
+            // Nobody knows, so all it might have changed counts.
+            Err(fault) => fault.is_unclear(),
+        };
+        if let Some(blocks) = blocks.as_mut().filter(|_| !may_have_changed) {
+            blocks.are(0);
+        }
+        let answer = match answer {
             Ok(Answer::Done(data)) => Ok(done(data)),
             Ok(Answer::Ask(text)) => Err(Stop::Ask(asks(&call.function.title(), &text))),
-            Ok(Answer::Order(order)) => self.follow(plugin, call, &order, &by),
+            Ok(Answer::Order(order)) => self.follow(plugin, call, &order, &by, blocks.as_mut()),
             Err(fault) if fault.is_unclear() => Err(Stop::Unclear(why(&fault))),
             Err(fault @ (Fault::Refused(_) | Fault::Missing(_))) => Err(Stop::Refused(why(&fault))),
             Err(fault) => Err(Stop::Failed(why(&fault))),
-        }
+        };
+        answer.map_err(|stop| with_rest(stop, blocks.as_ref()))
     }
 
     /// Asks again and again how far the work is, and tells the plugin once it shall stop.
-    fn follow(&self, plugin: &str, call: &Call<'_>, order: &str, by: &By) -> Result<Done, Stop> {
+    fn follow(
+        &self,
+        plugin: &str,
+        call: &Call<'_>,
+        order: &str,
+        by: &By,
+        mut blocks: Option<&mut Blocks<'_>>,
+    ) -> Result<Done, Stop> {
         let [mut pause, most] = PAUSES;
-        // Only the function itself knows previews and agreements.
-        let by = By {
-            confirmed: false,
-            preview: false,
-            ..by.clone()
-        };
+        // Only the function itself knows previews, agreements and bounds.
+        let by = By::agent(by.agent.clone());
         let mut silent = 0;
         loop {
             self.pause(pause);
             pause = (pause * 2).min(most);
-            let wanted = call.go_on();
+            let (wanted, ended_by) = (call.go_on(), call.ended_by());
             let follow = Follow {
                 order: order.to_owned(),
                 cancel: wanted.is_err(),
@@ -143,6 +212,12 @@ impl Foreign {
             };
             silent = 0;
             let text = line(&progress.text.unwrap_or_default(), MOST);
+            // Until it has ended more may come.
+            if let (Some(_), Some(changed), Some(blocks)) =
+                (&progress.end, progress.blocks, blocks.as_mut())
+            {
+                blocks.are(changed);
+            }
             match progress.end {
                 None => call.is_at(progress.share, &text),
                 Some(End::Done) => {
@@ -152,10 +227,9 @@ impl Foreign {
                 // A word a later version may have is no success.
                 Some(_) if text.is_empty() => return wanted.and(Err(Stop::Failed(FAILED.into()))),
                 Some(_) => {
-                    return Err(Stop::Failed(format!(
-                        "{}. {FAILED}",
-                        text.trim_end_matches('.')
-                    )));
+                    let why = ended_by.map(|why| format!("{why} ")).unwrap_or_default();
+                    let text = text.trim_end_matches('.');
+                    return Err(Stop::Failed(format!("{why}{text}. {FAILED}")));
                 }
             }
         }

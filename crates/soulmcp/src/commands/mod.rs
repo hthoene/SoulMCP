@@ -12,7 +12,7 @@ use soulmcp_core::node::Entry;
 use crate::heard::is_line_remote;
 use crate::{Command, SoulMcp};
 
-soulkit::area! { Command: allow_plugin, functions, log, reload, start, status, stop, test, undo, version }
+soulkit::area! { Command: allow_plugin, functions, log, reload, start, status, stop, test, trust, undo, version }
 
 /// All commands of the plugin.
 pub const ALL: Commands<SoulMcp> = &[COMMANDS, key::COMMANDS, question::COMMANDS];

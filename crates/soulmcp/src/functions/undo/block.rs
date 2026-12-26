@@ -55,6 +55,7 @@ fn place(call: &Call<'_>, data: &Value) -> Result<(BlockPos, World, String), Sto
     let (Some(x), Some(y), Some(z)) = at else {
         return Err(Stop::Failed("The entry is broken.".to_owned()));
     };
+    call.keeps_to_area(&name, [x, y, z])?;
     Ok((BlockPos { x, y, z }, world, name))
 }
 

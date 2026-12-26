@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use soulkit::files::Problem;
 use soulkit::message::{Message, Text};
 
+use crate::area::Area;
 use crate::key::{Confirm, Hash, Held, Key, Listing, OwnLimits, from_hex, hex};
 use crate::lock::{LOCKS, Lock};
 use crate::net::Net;
@@ -32,6 +33,8 @@ const ABOUT: &str = "\
 #   level     none, look, moderate, build, operate, full, or one from config.toml
 #   rights    more or less than the level: [\"players.*\", \"-players.kick\", \"soulmcp.see.private\"]
 #   worlds    the only worlds it may touch: [\"creative\", \"event_*\"]
+#   area      the only place it may build in, both corners included:
+#             { world = \"creative\", from = [0, 60, 0], to = [200, 120, 200] }
 #   only      the only functions it may have, for keys made in the game
 #   confirm   asks a person before: danger, all, after-foreign-text, never
 #   ask-in-program  true also asks whoever sits at the program of the agent
@@ -40,10 +43,11 @@ const ABOUT: &str = "\
 #   addresses the only addresses it may come from: [\"10.0.0.5\", \"192.168.0.0/16\"]
 #   paused    true lets it rest
 #   limits    calls-a-minute, calls-at-once, jobs-at-once, pictures-a-minute, questions,
-#             questions-a-minute, log-mb-a-day, files-mb-a-day
+#             questions-a-minute, log-mb-a-day, files-mb-a-day, blocks-a-call, blocks-an-hour
 #   lifted    the locks the owner has lifted: questions, secrets, private, limits, own-folder,
 #             outside, loaded-worlds, server-settings
-#   held      what the console has set, which only it loosens: pause, confirm, limits, rights
+#   held      what the console has set, which only it loosens: pause, confirm, limits, rights,
+#             area
 ";
 
 /// The words for [`Listing`].
@@ -58,6 +62,7 @@ const HOLDS: &[(&str, Held)] = &[
     ("confirm", Held::Confirm),
     ("limits", Held::Limits),
     ("rights", Held::Rights),
+    ("area", Held::Area),
 ];
 
 /// The word of a value.
@@ -89,6 +94,8 @@ struct Written {
     rights: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     worlds: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    area: Option<WrittenArea>,
     #[serde(skip_serializing_if = "Option::is_none")]
     only: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -139,6 +146,18 @@ struct WrittenLimits {
     log_mb_a_day: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     files_mb_a_day: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocks_a_call: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocks_an_hour: Option<u32>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenArea {
+    world: String,
+    from: [i32; 3],
+    to: [i32; 3],
 }
 
 impl WrittenLimits {
@@ -168,6 +187,11 @@ impl Written {
             level: key.level.clone(),
             rights: key.rights.iter().map(ToString::to_string).collect(),
             worlds: key.worlds.clone(),
+            area: key.area.clone().map(|area| WrittenArea {
+                world: area.world,
+                from: area.from,
+                to: area.to,
+            }),
             only: key.ceiling.clone(),
             confirm: Some(word(CONFIRMS, key.confirm).to_owned()),
             ask_in_program: key.asks_program,
@@ -199,6 +223,8 @@ impl Written {
                 questions_a_minute: limits.questions_a_minute,
                 log_mb_a_day: limits.log_mb_a_day,
                 files_mb_a_day: limits.files_mb_a_day,
+                blocks_a_call: limits.blocks_a_call,
+                blocks_an_hour: limits.blocks_an_hour,
             },
         }
     }
@@ -241,12 +267,17 @@ impl Written {
         {
             return Err(not("worlds", world));
         }
+        let area = self.area.map(|own| {
+            let area = Area::new(&own.world, own.from, own.to);
+            area.ok_or_else(|| not("area", &own.world))
+        });
         Ok(Key {
             hash: read_hash("secret-sha256", &self.secret_sha256)?,
             name: self.name,
             level: self.level,
             rights: rights.collect::<Result<_, _>>()?,
             worlds: self.worlds,
+            area: area.transpose()?,
             ceiling: self.only,
             by: self.made_by,
             held: held.collect::<Result<_, _>>()?,
@@ -271,6 +302,8 @@ impl Written {
                 questions_a_minute: self.limits.questions_a_minute,
                 log_mb_a_day: self.limits.log_mb_a_day,
                 files_mb_a_day: self.limits.files_mb_a_day,
+                blocks_a_call: self.limits.blocks_a_call,
+                blocks_an_hour: self.limits.blocks_an_hour,
             },
             made: made.transpose()?.unwrap_or(0),
         })
@@ -342,14 +375,13 @@ impl Keys {
         let mut text = ABOUT.to_owned();
         // Writing into a text cannot fail.
         for (id, key) in &self.all {
-            let mut limits = None;
             let mut table = toml::Table::try_from(Written::of(key)).map_err(io::Error::other)?;
-            if let Some(own) = table.remove("limits") {
-                limits = Some(own);
-            }
+            let own = ["area", "limits"].map(|name| (name, table.remove(name)));
             let _ = write!(text, "\n[keys.{id}]\n{table}");
-            if let Some(toml::Value::Table(limits)) = limits {
-                let _ = write!(text, "[keys.{id}.limits]\n{limits}");
+            for (name, own) in own {
+                if let Some(toml::Value::Table(own)) = own {
+                    let _ = write!(text, "[keys.{id}.{name}]\n{own}");
+                }
             }
         }
         write_private(&folder.join(FILE), text.as_bytes())
@@ -441,6 +473,7 @@ mod tests {
             level: "look".to_owned(),
             rights: vec![Entry::parse("-players.*").unwrap()],
             worlds: Some(vec!["event_*".to_owned()]),
+            area: Area::new("event_1", [0, 60, 0], [9, 70, -9]),
             ceiling: Some(vec!["soulmcp.fn.me".to_owned()]),
             by: Some("ann".to_owned()),
             held: [Held::Pause, Held::Rights].into(),
@@ -455,6 +488,7 @@ mod tests {
             listing: Listing::Short,
             limits: OwnLimits {
                 calls_a_minute: Some(5),
+                blocks_an_hour: Some(4_000_000_000),
                 ..OwnLimits::default()
             },
             made: 1_700_000_000,

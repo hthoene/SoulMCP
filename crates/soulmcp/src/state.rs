@@ -165,6 +165,24 @@ impl State {
         self.use_look();
     }
 
+    /// The name of a key, or its id once it is gone.
+    pub fn key_name(&self, id: &str) -> String {
+        let key = self.core.key(id);
+        key.map_or_else(|| id.to_owned(), |key| key.name.clone())
+    }
+
+    /// Writes down that an agent builds on behalf of a player from now on, or does not any more, and
+    /// who has seen to that. Touches files.
+    pub fn note_trust(&self, key: &str, begins: bool, player: &str, by: &str) {
+        let what = if begins {
+            format!("builds on behalf of {player} now")
+        } else {
+            format!("does not build on behalf of {player} any more")
+        };
+        let gate = &self.gate;
+        gate.key_changed(&self.core, self, key, ("trust", &what), by);
+    }
+
     /// Lets jobs run in a test.
     #[cfg(test)]
     pub fn with_jobs(self: &Arc<Self>) {

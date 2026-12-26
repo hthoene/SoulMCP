@@ -10,6 +10,7 @@ use crate::gate::now;
 use crate::journal::Shown;
 use crate::share::who_gives_way;
 use crate::told::{Question, Told};
+use crate::trust::Person;
 use crate::usage::Full;
 
 /// Jobs that are kept at most.
@@ -26,6 +27,8 @@ pub struct Asked {
     pub key: String,
     /// The full name of the function.
     pub function: String,
+    /// The player it is done for.
+    pub player: Option<Person>,
     /// What the function is given: nothing is read a second time.
     pub input: Data,
     /// The same for people.
@@ -104,7 +107,9 @@ impl Inner {
     fn same(&self, asked: &Asked) -> Option<&Job> {
         self.all.values().find(|job| {
             let own = &job.asked;
-            let is_same = own.function == asked.function && own.input == asked.input;
+            let is_same = own.function == asked.function
+                && own.input == asked.input
+                && own.player == asked.player;
             own.id == asked.id && is_same && !job.has_ended()
         })
     }
@@ -431,6 +436,7 @@ mod tests {
 
     fn asked(id: &str, input: i64) -> Asked {
         Asked {
+            player: None,
             id: id.to_owned(),
             key: "helper".to_owned(),
             function: "a.b".to_owned(),

@@ -15,6 +15,7 @@ use crate::protocol::{List, modern};
 use crate::register::Source;
 use crate::undo::How;
 
+mod behalf;
 mod beside;
 mod program;
 
@@ -55,6 +56,7 @@ impl Echo {
 impl Runner for Echo {
     fn run(&self, call: Call<'_>) -> Result<Done, Stop> {
         match call.function.name.as_str() {
+            "edit.build" => behalf::build(self, &call),
             "events.wait" => {
                 let kinds = ["shop.sold".to_owned(), "jobs.changed".to_owned()];
                 let heard = call.wait_events(&kinds, None, 10, Duration::from_secs(20))?;

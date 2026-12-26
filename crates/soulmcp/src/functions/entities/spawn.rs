@@ -107,6 +107,7 @@ impl Own for Spawn {
         let (world, name) = find(call, input.world.as_deref())?;
         let at = input.position;
         is_inside(world, at)?;
+        call.keeps_to_area(&name, [at.x, at.y, at.z])?;
         let (kind, _) = kind(input)?;
         if !(1..=MOST).contains(&input.count) {
             return Err(Stop::Refused(format!(
@@ -131,6 +132,7 @@ impl Own for Spawn {
     fn run(call: &Call<'_>, input: Input) -> Result<Reply<Answer>, Stop> {
         let (world, name) = find(call, input.world.as_deref())?;
         let ((kind, key), at) = (kind(&input)?, input.position);
+        call.keeps_to_area(&name, [at.x, at.y, at.z])?;
         let title = input.name.as_deref();
         let title = title.map(|name| clean(name, "name", LETTERS)).transpose()?;
         let id = |_| {

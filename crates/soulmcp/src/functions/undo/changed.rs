@@ -51,6 +51,9 @@ fn back(call: &Call<'_>, undo: &Undo, data: &Value) -> Result<Option<String>, St
     let now = now.map_err(|missing| Stop::Refused(format!("It has no {missing} any more.")))?;
     // Where it goes is loaded for it.
     let to: BlockPos = before.to().unwrap_or_else(|| at(place));
+    for at in [at(place), to] {
+        call.keeps_to_area(&name, [at.x, at.y, at.z])?;
+    }
     let kept = call.can_undo(New {
         about: format!("Taken back: {}", undo.new.about),
         how: changed(&name, id, &now),

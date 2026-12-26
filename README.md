@@ -50,6 +50,7 @@ SoulMCP » The agent helper waits for you:
 - **Off until you want it:** without a key nothing listens, and with one only programs on the same machine reach it.
 - **Each agent has a key of its own** with a level and rights for single functions, and sees nothing else.
 - **A person agrees** before something dangerous happens, in the game or on the console. The question says what exactly would happen.
+- **Agents build** with SoulEdit, in one area if you want, and for a player who allows it with `/soulmcp trust`, exactly where that player may.
 - **Much can be taken back:** a deleted world is kept for 30 days, changed files and settings return to what they were.
 - **Everything is written down,** and `/soulmcp stop` cuts off all agents at once.
 - **Other plugins add functions** without knowing SoulMCP: [the agreement](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md).

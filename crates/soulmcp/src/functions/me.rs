@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use soulkit_api::record;
 use soulkit_api::tools::Tool;
+use soulkit_server::sdk::BlockPos;
 use soulmcp_core::gate::Call;
 use soulmcp_core::key::Confirm;
 use soulmcp_core::lock::Lock;
@@ -26,6 +27,22 @@ record! {
         questions: u32,
         /// Megabytes of files it writes in a day.
         files_mb_a_day: u32,
+        /// Blocks a call changes.
+        blocks_a_call: u32,
+        /// Blocks it changes within an hour.
+        blocks_an_hour: u32,
+    }
+}
+
+record! {
+    /// A box of blocks. Both corners belong to it.
+    pub struct Place {
+        /// The world.
+        world: String,
+        /// The lowest x, y and z.
+        from: BlockPos,
+        /// The highest ones.
+        to: BlockPos,
     }
 }
 
@@ -42,6 +59,12 @@ record! {
         asks: String,
         /// The only worlds it may touch; missing for all.
         worlds: Option<Vec<String>>,
+        /// The only place it may build in; missing for all of its worlds.
+        area: Option<Place>,
+        /// The players in the game on whose behalf it may build, with `for`.
+        builds_for: Vec<String> = Vec::new(),
+        /// Blocks it may still change within this hour; missing for any number.
+        blocks_left: Option<u64>,
         /// Whether it sees private data such as addresses of players.
         sees_private: bool,
         /// Whether it sees passwords and other secrets as they are.
@@ -52,6 +75,10 @@ record! {
 }
 
 struct Me;
+
+const fn corner([x, y, z]: [i32; 3]) -> BlockPos {
+    BlockPos { x, y, z }
+}
 
 impl Own for Me {
     type Input = ();
@@ -84,6 +111,8 @@ impl Own for Me {
             pictures_a_minute: own.pictures_a_minute.unwrap_or(all.pictures_a_minute),
             questions: own.questions.unwrap_or(all.questions),
             files_mb_a_day: own.files_mb_a_day.unwrap_or(all.files_mb_a_day),
+            blocks_a_call: own.blocks_a_call.unwrap_or(all.blocks_a_call),
+            blocks_an_hour: own.blocks_an_hour.unwrap_or(all.blocks_an_hour),
         };
         let answer = Answer {
             name: key.name.clone(),
@@ -91,6 +120,13 @@ impl Own for Me {
             functions,
             asks: asks.to_owned(),
             worlds: key.worlds.clone(),
+            area: key.area.as_ref().map(|area| Place {
+                world: area.world.clone(),
+                from: corner(area.from),
+                to: corner(area.to),
+            }),
+            builds_for: call.trusted_by().into_iter().map(|who| who.name).collect(),
+            blocks_left: call.blocks_left(),
             sees_private: view.rights.sees_private(),
             sees_secrets: view.is_lifted(Lock::Secrets),
             limits,
