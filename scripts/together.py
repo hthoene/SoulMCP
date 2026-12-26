@@ -5,7 +5,8 @@ usage: PLUGINS=<folder with the other .soul files> together.py [trial]...
 
 The folder has souledit, soulguard, soulplots, soulworlds and soulpanel. Without a word all trials: starts,
 edits (over a region and a plot, by a player and by an agent), worlds (made, cloned, deleted and brought back
-with all that belongs to them), flies (what world, region and plot say of flight and game mode), pages (a
+with all that belongs to them), histories (what SoulEdit can undo in a world that
+comes back, under its old name and others), flies (what world, region and plot say of flight and game mode), pages (a
 change on the pages of each plugin), killed (in the middle of work of several plugins), reloads (each plugin
 while the others go on), costs (tick, processor and memory without players). TOGETHER_AT_ONCE says how many servers run side by side, 3 without it. Builds the
 package of SoulMCP first; SKIP_BUILD=1 uses the one in dist/. By starting the servers you accept Minecraft's
@@ -242,7 +243,6 @@ def worlds(name):
     do("worlds restore #1 as hall", "hall is back")
     has("hall", ["yard"], ["1;1"])
     has("arena", ["fresh"], ["2;1"])
-    # The history comes back under the same name only.
     do("worlds delete arena", "arena is deleted")
     do("worlds restore arena", "arena is back")
     has("arena", ["fresh"], ["2;1"])
@@ -258,6 +258,80 @@ def worlds(name):
     well, told = family.agent.call("undo_run", number=number)
     family.check("and brings it back", well, told)
     has("twin", ["yard"], ["1;1"])
+    return family.over()
+
+
+def histories(name):
+    """The history of SoulEdit follows a world to other names, and each of its grounds has its own."""
+    family = Family(name)
+    family.ready()
+    do, passes = family.do, family.passes
+    gold, none = "if block 75 -60 5 gold_block", "unless block 75 -60 5 gold_block"
+
+    def loaded(world):
+        # It opens some ticks after a start.
+        family.expect(f"{world} is open", f"execute in minecraft:{world} run forceload add 64 0 90 30", "force loaded|[Mm]arked|No chunks")
+
+    def edit(line, world, block, pattern="125 blocks"):
+        """What the console types, and what is in the world then."""
+        do(line, pattern)
+        family.check(f"{line} in {world}: {block}", passes(f"in minecraft:{world} {block}"), "it is not so")
+
+    def build(world):
+        loaded(world)
+        do(f"//world minecraft:{world}", world)
+        do("//pos1 75,-60,5", "75")
+        do("//pos2 79,-56,9", "125")
+        edit("//set gold_block", world, gold)
+
+    def restore(number, name):
+        do(f"worlds restore #{number} as {name}", f"{name} is back")
+        loaded(name)
+
+    do("worlds create arena normal --world-type flat", "arena is ready")
+    build("arena")
+    do("worlds delete arena", "arena is deleted")
+    do("worlds create arena normal --world-type flat", "arena is ready")
+    loaded("arena")
+    do("//undo", "made in another world")
+    restore(1, "hall")
+    edit("//undo", "hall", none)
+    edit("//redo", "hall", gold)
+    # Killed right after the world has come under a third name.
+    do("worlds delete hall", "hall is deleted")
+    restore(2, "cellar")
+    family.server.process.kill()
+    family.server.process.wait()
+    # Its last lines are read, or they would count for the next one.
+    until(5, lambda: family.server.has_ended)
+    family.server.go_on()
+    loaded("cellar")
+    edit("//undo", "cellar", none)
+    edit("//redo", "cellar", gold)
+    # Under its first name, in the place of the one made there since.
+    do("worlds delete arena", "arena is deleted")
+    do("worlds delete cellar", "cellar is deleted")
+    restore(4, "arena")
+    edit("//undo", "arena", none)
+    edit("//redo", "arena", gold)
+    # Two grounds of one world: 5 is the first, 6 the second.
+    do("worlds regen arena", "arena is new")
+    loaded("arena")
+    do("//undo", "made in another world")
+    build("arena")
+    do("worlds delete arena", "arena is deleted")
+    restore(6, "hall")
+    edit("//undo", "hall", none)
+    edit("//redo", "hall", gold)
+    do("worlds delete hall", "hall is deleted")
+    restore(5, "cellar")
+    do("//undo", "made in another world")
+    ann = family.join("Ann")
+    do("op Ann", "Ann")
+    do("execute in minecraft:cellar run tp Ann 77 -50 7", "Teleported")
+    family.reads(ann, "//frb * 20 1h", "125")
+    family.check("//frb in cellar", passes(f"in minecraft:cellar {none}"), "the gold is there")
+    ann.leave()
     return family.over()
 
 
@@ -415,7 +489,7 @@ def ask_all(server, line, seconds=0.6):
 
 
 Place.ask_all = ask_all
-TRIALS = {one.__name__: one for one in (edits, worlds, flies, pages, killed, reloads, starts, costs)}
+TRIALS = {one.__name__: one for one in (edits, worlds, histories, flies, pages, killed, reloads, starts, costs)}
 
 
 def one(name):
