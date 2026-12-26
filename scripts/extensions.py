@@ -20,10 +20,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import java
 from agents import Place, until
-from project import ROOT
+from project import ROOT, WASM_WAITS
 from server import build, trials
 
-KINDS = ["native", "wasm", "java"]
+KINDS = ["native", "java"] if WASM_WAITS else ["native", "wasm", "java"]
 SHOP = ROOT / "examples/shop"
 DIAMOND = "minecraft:diamond"
 

@@ -24,6 +24,9 @@ fn set(list: u32, player: Uuid, name: &str, reason: &str, is_on: bool) -> Result
         player,
         name: Str::new(name),
         reason: Str::new(reason),
+        source: Str::EMPTY,
+        created: 0,
+        expires: 0,
     };
     // SAFETY: the record is as the interface describes it, and what its two texts point to is
     // borrowed until the call has returned. The server copies them.
