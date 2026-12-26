@@ -81,6 +81,7 @@
   "soulmcp.key.only-console-lifts": "Only the console of the server can lift locks of %s, typed there and not by RCON, a scheduled task or another plugin.",
   "soulmcp.key.pause.help": "Lets a key rest: the agent gets nothing until /soulmcp key resume.",
   "soulmcp.key.paused": "%s rests. `/soulmcp key resume` lets it go on.",
+  "soulmcp.key.place": "%s to %s in %s",
   "soulmcp.key.program-shows-none": "Its program, %s, says that it cannot show questions. So nothing changes with it.",
   "soulmcp.key.remove.help": "Removes a key for good.",
   "soulmcp.key.removed": "%s is removed.",

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use soulkit::testing::{English, Somebody, check_commands, check_random_lines, folder, type_line};
+use soulkit::testing::{
+    English, Somebody, check_commands, check_languages, check_random_lines, folder, type_line,
+};
 use soulkit_api::tools::Tool;
 use soulmcp_core::node::FUNCTION;
 use soulmcp_core::register::Source;
@@ -15,6 +17,11 @@ fn english() -> English {
         "soulmcp",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang"),
     )
+}
+
+#[test]
+fn languages_fit() {
+    check_languages(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang"));
 }
 
 /// A plugin with two functions and no key.
