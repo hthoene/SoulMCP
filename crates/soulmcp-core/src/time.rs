@@ -1,5 +1,7 @@
 //! Times as files and answers have them: `2026-12-25T10:00:00Z`.
 
+use soulkit::span;
+
 const DAY: u64 = 86_400;
 
 /// Seconds since 1970 as text.
@@ -56,16 +58,17 @@ pub fn parse(text: &str) -> Option<u64> {
     self::text(seconds).starts_with(date).then_some(seconds)
 }
 
-/// Reads a time as an agent gives it: one like those in answers, or how long ago: `90s`, `30m`, `2h`,
-/// `1d`.
+/// Reads a time as an agent gives it: one like those in answers, or how long ago: `90s`, `2h`,
+/// `1d12h`.
 pub fn back(text: &str, now: u64) -> Option<u64> {
-    let units = [('s', 1), ('m', 60), ('h', 3600), ('d', DAY)];
-    let ago = units.iter().find_map(|(unit, seconds)| {
-        let count: u64 = text.strip_suffix(*unit)?.trim().parse().ok()?;
-        count.checked_mul(*seconds)
-    });
-    ago.map(|ago| now.saturating_sub(ago))
-        .or_else(|| parse(text))
+    let mut count = text.to_owned();
+    let unit = count.pop()?;
+    // Agents write `2 h` and `+2h` as well.
+    let count = count.trim().trim_start_matches('+');
+    match span::read(&format!("{count}{unit}")) {
+        Ok(ago) => Some(now.saturating_sub(ago.as_secs())),
+        Err(_) => parse(text),
+    }
 }
 
 fn numbers(text: &str, between: char) -> Option<[u64; 3]> {
@@ -113,8 +116,13 @@ mod tests {
         assert_eq!(back("90s", 100), Some(10));
         assert_eq!(back("2h", 10_000), Some(2800));
         assert_eq!(back("1d", 5), Some(0));
+        assert_eq!(back("1h30m", 10_000), Some(4600));
+        assert_eq!(back("2w", 1_209_607), Some(7));
+        assert_eq!(back("9999999999999999999d", 5), Some(0));
+        assert_eq!(back(" 2 h", 10_000), Some(2800));
+        assert_eq!(back("+2h", 10_000), Some(2800));
         assert_eq!(back("1970-01-01T00:00:07Z", 5), Some(7));
-        for wrong in ["", "h", "2", "2w", "-2h", "9999999999999999999d"] {
+        for wrong in ["", "h", "2", "2ä", "2mo", "-2h"] {
             assert_eq!(back(wrong, 5), None, "{wrong}");
         }
     }

@@ -72,8 +72,8 @@ impl Objects for Items {
         Ok(())
     }
 
-    fn saving(&self) -> &Soon {
-        &self.saving
+    fn saving(&self) -> Option<&Soon> {
+        Some(&self.saving)
     }
 }
 

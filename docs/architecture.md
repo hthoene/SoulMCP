@@ -345,6 +345,7 @@ SoulMCP is only native. A WASM plugin has neither threads nor sockets; the layer
 | Commands (a) | every way to get from an allowed command to another one: `execute`, functions, aliases, namespaces, a command block set by it; the log names the agent |
 | `scripts/building.py` | SoulMCP with SoulEdit, SoulGuard and SoulPlots: a build in steps, preview, undo, redo, owned places left out and asked for, copies and schematics, biomes and entities, worlds of a key, its area and its blocks an hour, the emergency stop in the middle of a huge build; for a player: who can agree, their regions, plots and undo, an operator without a bypass, an end in the middle of a build and before a late yes |
 | `scripts/pages.py` | SoulMCP with the example shop of SoulPanel and SoulGuard: pages found by a word, three prices in one change, a conflict, undo, the flag of a region as SoulGuard shows it, a hostile greeting marked as foreign, regions of a closed world; killed in the middle of a change, a plugin whose pages answer late or never (`scripts/slow`), the shop as WASM and in Java, the settings of SoulEdit |
+| `scripts/together.py` | SoulMCP with SoulEdit, SoulGuard, SoulPlots, SoulWorlds and SoulPanel at once: edits over a plot and a region by a player and an agent, worlds that are cloned, deleted and brought back with what belongs to them, flight between world, region and plot, a change on the pages of each, killed while three of them work, each reloaded while the others go on, and what all cost while nobody is there |
 | `scripts/places.py` | the functions of SoulGuard and SoulPlots, native and as WASM: whose place it is, claims, flags, a preview, a question before a plot is cleared, refusals |
 | `scripts/crowd.py` | 50 players who trust three of ten keys each, and all build at the same time: only their own regions, limits and undo; ticks |
 | `scripts/model.py` | by hand: a server and a small client through which a real model gets a task of a player |
@@ -400,7 +401,7 @@ flowchart LR
 Decided on 2026-12-25, after V1 to V7 (specification 20.5): **SoulMCP is built broadly.** Six of the seven questions were answered with yes. V5, the tasks, was not, for one reason: nothing offered to delete a world, so four of five runs asked for its folder by a path they had guessed. Therefore:
 
 - `worlds.delete` comes first in MC7, as a function of its own.
-- MC5 to MC8 are built side by side on `main`, with Soulshale 0.1.0-beta.39. What needs a later Soulshale waits for its release and holds nothing else up.
+- MC5 to MC8 are built side by side on `main`. What needs a later Soulshale than the released one waits for its release and holds nothing else up; version 0.2.0 is for Soulshale 0.1.0-beta.40.
 - The check of a call before a person is asked lands before the rest of MC5, because the other packages fill it in.
 - The runs with models are repeated before the first version goes out. Done on 2026-12-25: a world was deleted in 7 of 7 runs, with the yes of a person (specification 20.5).
 

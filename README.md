@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/hthoene/SoulMCP/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulMCP?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
-  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.39%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.39 or newer"></a>
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.40%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.40 or newer"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
 </p>
@@ -57,7 +57,7 @@ SoulMCP » The agent helper waits for you:
 
 ## Start here
 
-You need a test server with [Soulshale 0.1.0-beta.39](https://github.com/hthoene/soulshale/releases) or newer, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
+You need a test server with [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.40 or newer, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
 
 **1. Install the plugin.** Download `soulmcp.soul` from the [releases](https://github.com/hthoene/SoulMCP/releases), copy it into `plugins/` and restart the server. The one file is for Linux and macOS (x86_64 and ARM64) and for Windows (x86_64). The builds for Windows and macOS have hardly been tried yet.
 
@@ -177,6 +177,7 @@ scripts/places.py             # the functions of SoulGuard and SoulPlots, with t
 scripts/crowd.py              # 50 players and 10 agents that build for them at the same time
 scripts/model.py              # a server for a real model, by hand
 scripts/building.py           # with SoulEdit, SoulGuard and SoulPlots, whose packages SOULEDIT, SOULGUARD and SOULPLOTS name
+scripts/together.py           # with all plugins of the family, whose packages are in the folder PLUGINS
 scripts/extensions.py         # with examples/shop, native, as WASM and in Java (JAVA_HOME: a JDK 25)
 scripts/bench.py              # worlds in which models can be tried; writes down what they call
 ```

@@ -194,6 +194,7 @@ impl State {
         if let Some(texts) = self.texts.get() {
             let settings = self.core.settings.get();
             texts.use_name(&settings.messages.prefix);
+            texts.use_default_language(&settings.messages.default_language);
             texts.use_palette(settings.colors.palette());
         }
     }

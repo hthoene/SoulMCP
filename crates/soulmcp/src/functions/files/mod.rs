@@ -29,7 +29,7 @@ use soulmcp_core::told::Stop;
 use soulmcp_core::worlds::{on_disk, size};
 
 use super::Entry;
-use super::places::is_loaded;
+use super::places::{is_in_use, is_loaded};
 use super::tick::failed;
 use super::worlds::extra::{self, server};
 
@@ -102,7 +102,7 @@ fn grounds(call: &Call<'_>, server: &std::path::Path) -> Result<Vec<Ground>, Sto
         let is_open = call.view.rights.may_touch(&name);
         let ground = all.entry(folder.into()).or_insert((name, true, false));
         ground.1 &= is_open;
-        ground.2 |= is_loaded(world);
+        ground.2 |= is_loaded(world) || world.dimension().is_ok_and(|id| is_in_use(&id));
     }
     let ground = |(folder, (name, is_open, is_loaded)): (PathBuf, _)| {
         Some(Ground {

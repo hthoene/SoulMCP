@@ -903,6 +903,26 @@ fn long_work_has_a_number_from_the_first_moment() {
 }
 
 #[test]
+fn the_answer_of_a_job_goes_with_the_right_to_it() {
+    let mut server = server("lost-answer");
+    server.gate.quick = Duration::from_millis(300);
+    while_working(&server, || {
+        server.call("sample_digs", &json!({ "number": 3 }));
+        server.runner.is_over.store(true, Ordering::Release);
+        assert_eq!(server.end_of(1).answer, Some(json!({ "number": 1 })));
+        let seen = || {
+            let job = server.gate.jobs.get(1).unwrap();
+            Far::of(&work::seen(job, &server.core.view(&server.id).unwrap()))
+        };
+        assert_eq!(seen().state, "done");
+        server.change(Change::Right(Entry::parse("-sample.digs").unwrap()));
+        let end = seen();
+        assert_eq!((end.state, end.answer), ("not done", None));
+        assert!(end.why.unwrap().contains("It has run"));
+    });
+}
+
+#[test]
 fn what_was_cut_off_is_told_after_the_next_start() {
     let server = server("cut-off");
     // As if the server had crashed: nobody does the work, and nobody answers.
