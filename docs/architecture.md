@@ -401,7 +401,7 @@ flowchart LR
 Decided on 2026-12-25, after V1 to V7 (specification 20.5): **SoulMCP is built broadly.** Six of the seven questions were answered with yes. V5, the tasks, was not, for one reason: nothing offered to delete a world, so four of five runs asked for its folder by a path they had guessed. Therefore:
 
 - `worlds.delete` comes first in MC7, as a function of its own.
-- MC5 to MC8 are built side by side on `main`, with Soulshale 0.1.0-beta.39. What needs a later Soulshale waits for its release and holds nothing else up.
+- MC5 to MC8 are built side by side on `main`. What needs a later Soulshale than the released one waits for its release and holds nothing else up; version 0.2.0 is for Soulshale 0.1.0-beta.40.
 - The check of a call before a person is asked lands before the rest of MC5, because the other packages fill it in.
 - The runs with models are repeated before the first version goes out. Done on 2026-12-25: a world was deleted in 7 of 7 runs, with the yes of a person (specification 20.5).
 
