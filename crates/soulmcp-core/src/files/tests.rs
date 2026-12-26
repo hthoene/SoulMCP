@@ -227,6 +227,8 @@ fn each_lock_keeps_its_files() {
 
     let log = find(&rules, "logs/latest.log");
     assert!(rules.may_read(&log).is_err() && rules.may_move(&log).is_err());
+    let packed = find(&rules, "logs/2026-12-24-1.log.gz");
+    assert!(rules.may_read(&packed).is_err());
     assert!(rules.may_move(&find(&rules, "logs")).is_err());
     let reads = Rules {
         reads_logs: true,
