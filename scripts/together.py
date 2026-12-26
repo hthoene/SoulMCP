@@ -423,8 +423,9 @@ def killed(name):
         server.process.wait(20)
         server.go_on()
         time.sleep(2)
-        said = server.ask_all("rg list -w arena")
-        family.check("the regions are there", all(f"r{one}" in said for one in range(number + 1)), said)
+        # Reading the list goes on beside the tick, and longer than a moment on a busy machine.
+        has_regions = lambda: all(f"r{one}" in server.ask_all("rg list -w arena") for one in range(number + 1))
+        family.becomes("the regions are there", has_regions)
         owned = family.owners("arena")
         family.check("the plots are there", owned == [f"{one + 1};1" for one in range(number + 1)], owned)
         well, told = family.agent.call("pages_read", plugin="soulworlds", page="settings", paths=["messages.prefix"])
