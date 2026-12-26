@@ -100,6 +100,21 @@ def hears(name):
     heard, _ = look(ear, "players.joined", seconds=20)
     check("not for the first time", heard and not heard[0][1]["first"], heard)
 
+    # Bans, by an agent and by a person.
+    look(eye, "players.banned")
+    ban = lambda: ear.call("players_ban", players=["Rex"], reason="Spam", minutes=60)
+    (kind, fields, _), _ = told_soon("an agent bans", eye, "players.banned", does=ban)
+    right = (fields["player"], fields["lifted"], fields["by"], fields["reason"]) == ("Rex", False, "ear (AI agent)", "Spam")
+    check("who, by whom and why", right and "until" in fields and "address" not in fields, fields)
+    (kind, fields, _), _ = told_soon("a person lifts it", eye, "players.banned", does=lambda: server.say("pardon Rex"))
+    check("it is lifted", fields["player"] == "Rex" and fields["lifted"], fields)
+    ban = lambda: server.say("ban-ip 198.51.100.9 Bots")
+    (kind, fields, _), _ = told_soon("an address", eye, "players.banned", does=ban)
+    check("it is hidden", fields["address"] == "<address 1>" and "player" not in fields, fields)
+    server.expect("its right goes", "soulmcp key deny eye players.bans", "")
+    well, told = eye.call("events_wait", kinds=["players.banned"], seconds=0)
+    check("no bans without the right to read them", not well and "no kind players.banned" in told, told)
+
     # A question, and what becomes of it.
     boss = server.agent("boss", "operate")
     look(boss, "jobs.changed", "server.*")

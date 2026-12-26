@@ -74,8 +74,8 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
                 let may = match player.permission_state(&node)? {
                     Permission::Allow => true,
                     Permission::Deny => false,
-                    // In the game all may use `/me`, and only operators `/say`.
-                    Permission::Undefined => command == "me" || player.has_permission(&node)?,
+                    // Nobody has settled it. In the game all may use `/me`, and only operators `/say`.
+                    _ => command == "me" || player.has_permission(&node)?,
                 };
                 if !may {
                     return Ok(());

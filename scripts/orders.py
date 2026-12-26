@@ -19,15 +19,21 @@ from concurrent.futures import ThreadPoolExecutor
 import tester
 from agents import Place, until
 from project import ROOT
-from server import build, trials
+from server import TARGET, build, trials
 
 MORE = "[limits]\nrequests-a-minute = 0\ncalls-a-minute = 0\ncalls-in-a-row = 1000\ncalls-at-once = 0\nquestions-a-minute = 0\n"
 
 
-def begun(name, settings=""):
+def begun(name, settings="", blocked=None):
     """A server with the plugin that has commands of its own, and ways to look at it."""
     server = Place()
-    server.begin(name, {"plugins": [ROOT / "dist/slow.soul"]}, settings=MORE + settings)
+    files = {"plugins": [ROOT / "dist/slow.soul"]}
+    if blocked:
+        own = TARGET / "server" / f"{name}-blocked"
+        own.mkdir(parents=True, exist_ok=True)
+        (own / "soulshale.toml").write_text(f'[commands]\nblocked = ["{blocked}"]\n')
+        files["."] = [own / "soulshale.toml"]
+    server.begin(name, files, settings=MORE + settings)
 
     def works(what, agent, line, is_right=lambda told: told["worked"], **given):
         well, told = agent.call("command_run", command=line, **given)
@@ -138,6 +144,12 @@ def runs(name):
         well, told = few.call("server_lag", seconds=1)
         check("one at a time", not well and "measures already" in told, told)
         check("the first one ends", first.result()[0], first.result())
+    server.say("soulshale lag 3")
+    time.sleep(0.5)
+    well, told = few.call("server_lag", seconds=1)
+    check("not beside one of the console", not well and "measures already" in told, told)
+    ends = until(10, lambda: few.call("server_lag", seconds=1)[0])
+    check("after it", ends, "still refused")
     well, told = none.call("server_lag", seconds=61)
     check("not too long", not well and "1 to 60" in told, told)
     return end(server)
@@ -234,9 +246,11 @@ def listens(name):
 
 def switches(name):
     """Plugins are switched off and on after a yes, and SoulMCP never."""
-    server, *_ = begun(name)
+    server, *_ = begun(name, blocked="soulshale lag")
     check = server.check
     chief = server.agent("chief", "full")
+    well, told = chief.call("server_lag", seconds=1)
+    check("no measurement where it is blocked", not well and "commands.blocked" in told, told)
     state = lambda: {one["id"]: one.get("state") for one in chief.call("plugins_list")[1]["plugins"]}  # noqa: E731
     check("all of them", state().get("slow") == "running" and "soulmcp" in state(), state())
     for called in ("soulmcp", "SoulMCP"):

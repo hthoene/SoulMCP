@@ -27,6 +27,7 @@ pub fn bans(bans: &[Ban]) -> How {
         };
         entry["reason"] = json!(ban.reason);
         entry["source"] = json!(ban.by);
+        entry["created"] = json!(ban.since.map(written));
         entry["expires"] = json!(ban.until.map(written));
         entry
     };
@@ -66,9 +67,9 @@ mod tests {
 
     #[test]
     fn a_lifted_ban_comes_back_as_it_was() {
-        let ban = |who, reason: Option<&str>, until| Ban {
+        let ban = |who, reason: Option<&str>, since, until| Ban {
             who,
-            since: None,
+            since,
             by: "Console".to_owned(),
             until,
             reason: reason.map(str::to_owned),
@@ -78,9 +79,10 @@ mod tests {
             ban(
                 Banned::Player { id, name },
                 Some("Fly \"hack\""),
+                Some(1_766_678_467),
                 Some(1_798_761_600),
             ),
-            ban(Banned::Address("198.51.100.7".to_owned()), None, None),
+            ban(Banned::Address("198.51.100.7".to_owned()), None, None, None),
         ];
         assert_eq!(read(&bans(&all).data), all);
     }

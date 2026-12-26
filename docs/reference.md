@@ -348,6 +348,7 @@ They have no right of their own: a key has each with the functions it needs. Who
 | `players.left` | A player leaves. | `players.list` |
 | `players.died` | A player dies. | `players.list` |
 | `players.advanced` | A player gets an advancement. | `advancements.list` |
+| `players.banned` | A player or an address is banned, or a ban is changed or lifted. A ban that runs out is not told. | `players.bans` |
 | `players.commanded` | A player types a command. | `log.read` |
 | `chat.said` | A player writes in the chat. | `chat.read` |
 | `log.warned` | The server or a plugin writes a warning or an error into the log. | `log.read` |

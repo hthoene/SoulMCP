@@ -1189,10 +1189,15 @@ def players(name):
                 minutes=1440)  # fmt: skip
     call("who has done it, and until when", "players_bans", lambda told: told["bans"][0]["by"] == "guard (AI agent)"
          and told["bans"][0]["until"].startswith(until_day))  # fmt: skip
+    made = lambda: agent.call("players_bans")[1]["bans"][0]["since"]
+    since = made()
+    # A date that is made anew is another second.
+    time.sleep(1.5)
     told = call("let in again", "players_unban", lambda told: "undo" in told, players=["Dora"])
     call("the ban again", "undo_run", number=told["undo"])
     call("as it was", "players_bans", lambda told: told["bans"][0]["until"].startswith(until_day)
-         and told["bans"][0]["by"] == "guard (AI agent)" and told["bans"][0]["reason"] == "Spam")  # fmt: skip
+         and told["bans"][0]["by"] == "guard (AI agent)" and told["bans"][0]["reason"] == "Spam"
+         and told["bans"][0]["since"] == since)  # fmt: skip
     call("and in", "players_unban", players=["Dora"])
     wrong("no time at all", "players_ban", "1 to", players=["Dora"], minutes=0)
 
@@ -1213,8 +1218,11 @@ def players(name):
     call("not banned", "players_unban", lambda told: told == {"unbanned": [], "not-banned": ["Cem"]}, players=["Cem"])
     told = agrees("an address", "players_ban", "198.51.100.9", addresses=["198.51.100.9"], reason="Bots")
     call("it is hidden", "players_bans", lambda told: told["bans"][0]["address"] == "<address 1>")
+    since = made()
+    time.sleep(1.5)
     told = call("let in", "players_unban", lambda told: told["unbanned"] == ["198.51.100.9"], addresses=["198.51.100.9"])
     call("and out again", "undo_run", number=told["undo"])
+    check("with its date", made() == since, (since, made()))
     expect("with its reason", "banlist ips", "198.51.100.9.*Bots")
     expect("an operator", "op Ben", "")
     call("an operator: a person is asked", "players_ban", lambda told: told["what"]

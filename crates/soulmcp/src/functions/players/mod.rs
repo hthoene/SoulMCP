@@ -77,6 +77,7 @@ pub fn ban_again(bans: &[Ban]) -> Result<(), Stop> {
             reason: ban.reason.as_deref().unwrap_or_default(),
             by: &ban.by,
             until: ban.until,
+            since: ban.since,
         };
         access::ban(&ban.who, terms)?;
     }

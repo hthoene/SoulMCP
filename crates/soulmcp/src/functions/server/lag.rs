@@ -1,4 +1,3 @@
-use std::sync::{Mutex, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -6,24 +5,18 @@ use serde_json::Value;
 use soulkit_api::record;
 use soulkit_api::tools::Tool;
 use soulkit_server::sdk::ErrorCode;
-use soulkit_server::sdk::server::{report, report_kind, uptime};
-use soulkit_server::sdk::slots::Permission;
+use soulkit_server::sdk::server::{report, report_kind, start_lag};
 use soulmcp_core::gate::Call;
 use soulmcp_core::hide;
 use soulmcp_core::told::Stop;
 
-use super::super::command::program;
-use super::super::places::{find, seen};
+use super::super::places::seen;
 use super::super::tick::{Awake, failed};
 use super::super::{Own, Reply};
+use crate::heard;
 
-/// The only thing the command below may do.
-const RIGHT: &str = "soulshale.command.lag";
 /// How long the server may take for its report after the time is over.
 const PATIENCE: Duration = Duration::from_secs(15);
-
-/// The server has one measurement at a time.
-static MEASURES: Mutex<()> = Mutex::new(());
 
 record! {
     /// How long, and how much to tell.
@@ -88,18 +81,23 @@ record! {
 
 pub struct Lag;
 
-/// The report of a measurement that has ended behind this time of the server in milliseconds.
-fn newer(than: u128) -> Result<Option<Value>, Stop> {
+/// The report of the measurement with this number, which has ended.
+fn finished(number: u64) -> Result<Value, Stop> {
     let text = match report(report_kind::LAG) {
         Ok(text) => text,
-        Err(error) if error.code() == ErrorCode::NotFound => return Ok(None),
+        Err(error) if error.code() == ErrorCode::NotFound => String::from("{}"),
         Err(error) => return Err(failed(error)),
     };
     let report: Value = serde_json::from_str(&text).map_err(|error| {
         Stop::Failed(format!("The report of the server cannot be read: {error}"))
     })?;
-    let made = report["uptime_millis"].as_u64().unwrap_or_default();
-    Ok((u128::from(made) > than).then_some(report))
+    if report["number"].as_u64() != Some(number) {
+        return Err(Stop::Failed(
+            "The server has no report of it: a world was unloaded just then. Measure again."
+                .to_owned(),
+        ));
+    }
+    Ok(report)
 }
 
 /// The rows of a kind.
@@ -180,36 +178,23 @@ impl Own for Lag {
             return Err(Stop::refused("seconds has to be from 1 to 60."));
         }
         let busy = "Somebody measures already, and the server has one measurement at a time. Try again in a minute.";
-        let _alone = match MEASURES.try_lock() {
-            Ok(alone) => alone,
-            Err(TryLockError::Poisoned(alone)) => alone.into_inner(),
-            Err(TryLockError::WouldBlock) => return Err(Stop::refused(busy)),
-        };
         let _awake = Awake::hold()?;
-        let (world, _) = find(call, None)?;
-        let begun = uptime().map_err(failed)?.as_millis();
-        // Only a command starts one. Its text is ours, and it may do nothing else.
-        let line = format!("soulshale:soulshale lag {seconds}");
-        let ran = program::run(call, world, &line, 0, |node| match node {
-            RIGHT => Permission::Allow,
-            _ => Permission::Deny,
-        })?;
-        if !ran.is_understood {
-            return Err(Stop::refused(
-                "The server does not allow it: commands.blocked in its soulshale.toml has the command for \
-                 that.",
-            ));
-        }
-        if ran.successes == 0 {
-            return Err(Stop::refused(busy));
-        }
+        let number =
+            start_lag(Duration::from_secs(seconds.into())).map_err(|error| match error.code() {
+                ErrorCode::Limit => Stop::refused(busy),
+                ErrorCode::Denied => Stop::refused(
+                    "The server does not allow it: commands.blocked in its soulshale.toml has the \
+                     command for that, soulshale lag.",
+                ),
+                _ => failed(error),
+            })?;
         let start = Instant::now();
         let end = start + Duration::from_secs(seconds.into()) + PATIENCE;
         let report = loop {
             // A measurement goes on without us and hurts nobody.
             call.go_on()?;
-            if let Some(report) = newer(begun)? {
-                break report;
+            if heard::has_measured(number) {
+                break finished(number)?;
             }
             if Instant::now() > end {
                 return Err(Stop::Failed(

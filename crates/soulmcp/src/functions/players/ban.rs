@@ -226,6 +226,7 @@ impl Own for BanThem {
             reason: &plan.reason,
             by: &by,
             until,
+            since: None,
         };
         let mut work = || -> Result<(), Stop> {
             for who in &plan.players {

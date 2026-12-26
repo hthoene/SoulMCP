@@ -2,7 +2,7 @@
 
 SoulMCP is a native Soulshale plugin. It lets an AI agent (Claude, Codex, ChatGPT, Gemini, an editor, a program of one's own) work on a Minecraft server through the Model Context Protocol (MCP), as far as the owner of the server allows. Other plugins add functions of their own.
 
-State: 2026-12-25. MCP revision 2026-07-28; Soulshale at `9cda56bad` (`dev` after beta.40); SoulKit 0.5.1. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is built; section 20.5 has its results.
+State: 2026-12-25. MCP revision 2026-07-28; Soulshale at `94404bcf4` (`dev` after beta.40); SoulKit 0.5.1. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is built; section 20.5 has its results.
 
 ## Contents
 
@@ -391,7 +391,7 @@ Every call, also a refused one, is a line in `log/<date>.jsonl`: time, key, addr
 | Files, settings, plugins | the old version is kept in `undo/`; what was new goes there when it is taken back, so that this can be taken back, too. A moved file moves back | 30 days, 20 GB together with deleted worlds; the oldest go first. Nothing is written over something else that lies there by now |
 | Data packs | the version from before is kept whole and comes back, and all packs are loaded anew. One that was switched on or off is switched back to its place in the order | asks each time, as `datapacks.write` does |
 | Inventories, player values | the old values are kept in `undo/` | only if the player has not changed them since; otherwise it asks |
-| Ban, whitelist, rights, time, weather, game rules | the old value is put back | a ban that would be over by now stays lifted |
+| Ban, whitelist, rights, time, weather, game rules | the old value is put back | a ban that comes back has its date and its end; one that would be over by now stays lifted |
 | Spawn points of players | each gets the one from before | only while the player is in the game and has not got another one since, such as in a bed |
 | Pages of plugins | the values from before, by the versions they have after the change; what was made goes, what was removed is made again, and only entries that were really added go out of a list | what has changed since is not overwritten: then nothing happens. Passwords do not come back, nor what a button has done. If nobody knows whether a change has happened, it cannot be taken back |
 | Scoreboard, boss bars | the objective, scores, team or bar as they were; a removed objective comes back with its scores and its slot, a removed team with its members. What was there instead is kept, so that this can be taken back, too | not over a new objective or team of the same name. Whoever is in another team by now stays there |
@@ -578,7 +578,7 @@ Because not every client shows resources, everything important can also be had t
 | Function | What it does | Class | Today | Step |
 |---|---|---|---|---|
 | `server.status` | version, players, worlds, tick times over 5 s, 1 min, 5 min, memory of the whole process and, if asked for, what it is used for by which world, CPU, a planned restart with its reason, whoever planned it, and whether the last one an agent asked for has worked | r | yes | S1 |
-| `server.lag` | measures for 1 to 60 s and says what takes the time: worlds, chunks, kinds of entities, blocks, plugins. One measurement at a time; worlds the key may not touch are left out | r | yes: a fixed command begins it, the report comes as data | S2 |
+| `server.lag` | measures for 1 to 60 s and says what takes the time: worlds, chunks, kinds of entities, blocks, plugins. One measurement at a time; worlds the key may not touch are left out | r | yes: the server gives each measurement a number and tells its end, the report comes as data | S2 |
 | `server.crowded` | chunks with the most entities and block entities, with position and kinds | r | yes, by counting | S1 |
 | `server.set` | message of the day, player limit, view distance (all worlds or single ones), spawn protection, pause when empty. A message of the day has at most two lines and 1,000 letters, as JSON 6,000 bytes, since the server sends it to everybody who asks. Soulshale keeps them until the next restart; the answer says what to write into which file. The old values go into the undo | c | yes | S2 |
 | `server.maintenance` | switches maintenance on and off | d | yes | S3 |
@@ -744,6 +744,7 @@ What the newer interface still lacks stands in section 16 of the [architecture](
 | Kinds | | Needs |
 |---|---|---|
 | `players.joined` (says whether it is the first time), `players.left`, `players.died` | with how many are in the game | `players.list` |
+| `players.banned` | a ban made, changed or lifted, by whomever, with reason and end. One that runs out is not told | `players.bans` |
 | `players.advanced`, `players.commanded`, `chat.said` | an advancement, a command, a message | `advancements.list`, `log.read`, `chat.read` |
 | `log.warned`, `log.written` | a warning or an error; every line, also from the console. Without the chat, who comes and goes only with the day, at most 500 letters each. The server passes lines on only while somebody waits | `log.read` |
 | `server.slow`, `server.restart`, `server.backup` | ticks above `events.slow-ms`, and all right again; a restart planned or called off; a backup done or failed | `server.status` |

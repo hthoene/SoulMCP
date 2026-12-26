@@ -18,13 +18,19 @@ pub struct Terms<'a> {
     pub by: &'a str,
     /// Until when, in seconds since 1970; `None` for ever.
     pub until: Option<u64>,
+    /// Since when, in seconds since 1970; `None` from now on.
+    pub since: Option<u64>,
 }
 
 /// Bans somebody. The server sends away whoever that is.
 pub fn ban(who: &Banned, terms: Terms<'_>) -> Result<(), Stop> {
     let mut ban = server::Ban::new(terms.reason).by(terms.by);
+    let millis = |seconds: u64| i64::try_from(seconds.saturating_mul(1000)).unwrap_or(i64::MAX);
     if let Some(until) = terms.until {
-        ban = ban.until(i64::try_from(until * 1000).unwrap_or(i64::MAX));
+        ban = ban.until(millis(until));
+    }
+    if let Some(since) = terms.since {
+        ban = ban.made(millis(since));
     }
     let done = match who {
         Banned::Player { id, name } => server::ban(Uuid::from_u128(*id), name, &ban),

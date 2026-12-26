@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 use soulkit_api::tools::{Kind, json};
 use soulkit_api::{Fields, record};
 use soulkit_server::sdk::abi::log_level;
+use soulkit_server::sdk::abi::server::access_list;
 use soulkit_server::sdk::event::{
-    PlayerAdvancementDone, PlayerCommand, PlayerDeath, PlayerJoin, PlayerLeave, ServerLog,
-    ServerLogEvent,
+    BanChange, BanChangeEvent, PlayerAdvancementDone, PlayerCommand, PlayerDeath, PlayerJoin,
+    PlayerLeave, ServerLog, ServerLogEvent,
 };
 use soulkit_server::sdk::{
     Key, Load, Mode, OfflinePlayer, Player, Priority, Result, Subscription, Uuid, raw, warn,
@@ -74,6 +75,26 @@ record! {
         player: String,
         /// Its id, such as `minecraft:end/kill_dragon`.
         advancement: String,
+    }
+}
+
+record! {
+    /// A ban that was made, changed or lifted.
+    struct Banned {
+        /// The name of the player.
+        player: Option<String>,
+        /// Their UUID.
+        uuid: Option<String>,
+        /// The address, if it is not a player who is banned.
+        address: Option<String>,
+        /// Whether they can join again; else they are banned now.
+        lifted: bool,
+        /// Who has banned them, also if the ban was lifted.
+        by: String,
+        /// Why they were banned.
+        reason: Option<String>,
+        /// Until when the ban is or was; missing for ever.
+        until: Option<String>,
     }
 }
 
@@ -157,6 +178,7 @@ const JOINED: &str = "players.joined";
 const LEFT: &str = "players.left";
 const DIED: &str = "players.died";
 const ADVANCED: &str = "players.advanced";
+const BANNED: &str = "players.banned";
 const COMMANDED: &str = "players.commanded";
 const SAID: &str = "chat.said";
 const WARNED: &str = "log.warned";
@@ -182,6 +204,13 @@ pub fn kinds() -> Vec<Kind> {
             "advancements.list",
         )
         .of::<Advanced>(),
+        Kind::new(
+            BANNED,
+            "A player or an address is banned, or a ban is changed or lifted. A ban that runs out is not \
+             told.",
+            "players.bans",
+        )
+        .of::<Banned>(),
         Kind::new(COMMANDED, "A player types a command.", "log.read")
             .of::<Commanded>()
             .foreign(),
@@ -275,6 +304,21 @@ fn uuid(player: Uuid) -> String {
     soulkit::uuid::write(player.to_u128())
 }
 
+fn ban(event: &BanChangeEvent<'_>) -> Banned {
+    let some = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+    let is_address = event.list() == access_list::IP_BAN;
+    let end = event.expires().and_then(|end| u64::try_from(end).ok());
+    Banned {
+        player: some(event.name()).filter(|_| !is_address),
+        uuid: (!is_address).then(|| uuid(event.player())),
+        address: some(event.name()).filter(|_| is_address),
+        lifted: !event.add(),
+        by: event.source().to_owned(),
+        reason: some(event.reason()),
+        until: end.map(|end| time::text(end / 1000)),
+    }
+}
+
 /// Is ready to listen. In `load`; each handler rests until [`follow`] wakes it.
 pub fn listen<P: Send + 'static, M: Mode<P>>(
     load: &mut Load<P, M>,
@@ -336,6 +380,12 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(
         }
         Ok(())
     })?;
+    // Nested, since agents ban as well.
+    let on = load.on::<BanChange>().nested().rested();
+    let banned = on.handle(|_, _, event| {
+        tell(BANNED, || ban(event));
+        Ok(())
+    })?;
     let on = load.on::<PlayerCommand>().priority(Priority::MONITOR);
     let commanded = on.ignore_cancelled().rested().handle(|_, _, event| {
         tell(COMMANDED, || Commanded {
@@ -355,6 +405,7 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(
         (LEFT, left),
         (DIED, died),
         (ADVANCED, advanced),
+        (BANNED, banned),
         (COMMANDED, commanded),
         (WRITTEN, written),
     ]
