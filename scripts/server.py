@@ -138,7 +138,7 @@ class Server:
 
     def run(self, console=False, wait=START_SECONDS):
         """Starts the program, again after a stop, with everything as it was left."""
-        self.lines = []
+        self.lines, self.has_ended = [], False
         self.news = threading.Condition()
         lock = self.claim()
         self.process = subprocess.Popen(
@@ -161,13 +161,18 @@ class Server:
             self.wait_for(r"Done \(", wait)
 
     def read(self):
+        process = self.process
         with open(self.folder / "console.log", "a") as log:
-            for line in self.process.stdout:
+            for line in process.stdout:
                 line = re.sub(r"\x1b\[[0-9;]*m", "", line.rstrip())
                 print(line, file=log, flush=True)
                 with self.news:
                     self.lines.append(line)
                     self.news.notify_all()
+        with self.news:
+            # Another one may run by now.
+            self.has_ended |= process is self.process
+            self.news.notify_all()
 
     def wait_for(self, pattern, seconds, start=0):
         """The first line from `start` on that matches."""
@@ -176,8 +181,10 @@ class Server:
             return next((l for l in self.lines[start:] if re.search(pattern, l)), None)
 
         with self.news:
-            if self.news.wait_for(find, seconds):
-                return find()
+            # Nothing more comes of a server that has ended.
+            self.news.wait_for(lambda: find() or self.has_ended, seconds)
+            if line := find():
+                return line
         self.process.kill()
         tail = "\n".join(self.lines[-30:])
         sys.exit(f"no line like {pattern!r} within {seconds} s:\n{tail}")

@@ -177,6 +177,7 @@ scripts/places.py             # the functions of SoulGuard and SoulPlots, with t
 scripts/crowd.py              # 50 players and 10 agents that build for them at the same time
 scripts/model.py              # a server for a real model, by hand
 scripts/building.py           # with SoulEdit, SoulGuard and SoulPlots, whose packages SOULEDIT, SOULGUARD and SOULPLOTS name
+scripts/together.py           # with all plugins of the family, whose packages are in the folder PLUGINS
 scripts/extensions.py         # with examples/shop, native, as WASM and in Java (JAVA_HOME: a JDK 25)
 scripts/bench.py              # worlds in which models can be tried; writes down what they call
 ```
