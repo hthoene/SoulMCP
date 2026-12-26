@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use soulkit_server::sdk::event::{
     ServerBackupFinish, ServerBackupStart, ServerRestartCancel, ServerRestartSchedule,
 };
+use soulkit_server::sdk::server::planned_restart;
 use soulkit_server::sdk::{Load, Mode, Priority, Result, scheduler};
 use soulmcp_core::gate::now;
 
@@ -32,17 +33,21 @@ pub enum State {
     Runs,
     /// It is in this file.
     Done(String),
-    /// There is none.
-    Failed,
+    /// There is none, for this reason.
+    Failed(String),
 }
 
 /// A restart that is to come.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plan {
-    /// How many were planned before.
+    /// How many were planned since the plugin was loaded, this one included.
     pub number: u64,
     /// When it is due, in seconds since 1970.
     pub due: u64,
+    /// The reason players read; empty for none.
+    pub reason: String,
+    /// Whether the server stops for it already, which nobody can call off.
+    pub runs: bool,
 }
 
 #[derive(Debug)]
@@ -50,14 +55,12 @@ struct Known {
     backups: u64,
     backup: Option<Backup>,
     plans: u64,
-    plan: Option<Plan>,
 }
 
 static KNOWN: Mutex<Known> = Mutex::new(Known {
     backups: 0,
     backup: None,
     plans: 0,
-    plan: None,
 });
 /// Rings with each change.
 static BELL: Condvar = Condvar::new();
@@ -87,7 +90,7 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
         let state = if event.ok() {
             State::Done(event.path().to_owned())
         } else {
-            State::Failed
+            State::Failed(event.reason().to_owned())
         };
         if let Some(backup) = &mut known().backup {
             backup.state = state;
@@ -102,10 +105,6 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
     schedule.ignore_cancelled().handle(|_, _, event| {
         let mut known = known();
         let due = now() + u64::from(event.seconds());
-        known.plan = Some(Plan {
-            number: known.plans,
-            due,
-        });
         known.plans += 1;
         BELL.notify_all();
         drop(known);
@@ -117,7 +116,6 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
         Ok(())
     })?;
     load.on::<ServerRestartCancel>().handle(|_, _, _| {
-        known().plan = None;
         BELL.notify_all();
         happening::restart(None);
         // It touches a file.
@@ -137,15 +135,28 @@ pub fn backups() -> u64 {
     known().backups
 }
 
-/// The restart that is to come.
-pub fn plan() -> Option<Plan> {
-    known().plan.clone()
+/// The restart that is to come, by whomever and also from before the plugin was loaded.
+pub fn plan() -> Result<Option<Plan>> {
+    // Asked before: one that takes its place meanwhile has another number, so that nobody agrees to
+    // one they have not read of.
+    let number = plans();
+    let plan = planned_restart()?.map(|plan| Plan {
+        number,
+        due: now() + plan.left.as_secs(),
+        reason: plan.reason,
+        runs: plan.running,
+    });
+    Ok(plan)
 }
 
-/// How many restarts were planned. The next one is ours: what is written down of it stays.
-pub fn expect_plan() -> u64 {
-    IS_OURS.store(true, Ordering::Release);
+/// How many restarts were planned.
+pub fn plans() -> u64 {
     known().plans
+}
+
+/// The next restart that is planned is ours: what is written down of it stays.
+pub fn expect_plan() {
+    IS_OURS.store(true, Ordering::Release);
 }
 
 /// Waits until this answers something, but not longer than `time`. It is asked at each change.

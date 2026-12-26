@@ -15,6 +15,12 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - **Free commands are off,** also for `full`. With `commands.free` in the settings a key with the right `soulmcp.command.*` runs any command, each after a question. Read [what that means](docs/guide.md#commands) first.
 - `server.lag` measures for some seconds what takes the time of the ticks: worlds, chunks, kinds of entities, blocks and plugins. The levels from `look` on have it, also keys that exist already.
 - **Live lines of the log:** agents that may read the log can wait for `log.warned` and `log.written`. What is private is hidden as in `log.read`.
+- **Bans for a time:** `players.ban` takes `minutes`, and `/banlist` names the agent that has banned somebody. A ban that `undo.run` brings back has its end again.
+- **Three new functions that no key has before you allow it,** except with `full`: `players.spawn-point` sets where players come back to life, `chat.delete` takes signed messages out of the chat, `backups.list` lists the backups. For example `/soulmcp key allow <key> chat.delete`. A key that may see it in `players.get` also reads the spawn point of a player.
+- `game.lookup` finds things by the name players read in English, such as `Block of Quartz`, and `advancements.list` has the titles of the game's own advancements.
+- `worlds.find` no longer holds up the ticks and searches as far as `/locate`.
+- `server.status` says on request what the memory is used for (`memory-parts`), and the reason of a planned restart. It also knows a restart that was planned before SoulMCP was loaded.
+- `backups.create` says why a backup has failed, and `undo.run` puts back how long the empty server waits until it pauses.
 - `plugins.list` says of all plugins, also those in Java and WebAssembly, whether they run and why not.
 - `chat.read` and `log.read` understand lengths of time with several units, such as `1d12h`, and weeks and years, `2w` and `1y`.
 - The new setting `messages.default-language` says what players read whose own language has no texts.

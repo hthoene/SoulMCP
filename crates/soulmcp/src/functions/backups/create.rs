@@ -1,21 +1,21 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use soulkit_api::record;
 use soulkit_api::tools::Tool;
-use soulkit_server::sdk::{World, data_dir, raw, server_rule, warn};
-use soulmcp_core::backups::{Makers, folder, going, unnamed};
+use soulkit_server::sdk::{data_dir, raw, server_rule, warn};
+use soulmcp_core::backups::{Makers, going};
 use soulmcp_core::gate::Call;
 use soulmcp_core::lock::Lock;
 use soulmcp_core::told::{Question, Stop};
 
 use super::super::operator::{Backup, State, backup, backups, wait};
 use super::super::places::seen;
+use super::super::strangers::clean;
 use super::super::tick::failed;
-use super::super::worlds::extra::{MAIN, server};
 use super::super::{Own, Reply};
+use super::kept;
 
 /// How long the server may take to begin.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -73,14 +73,11 @@ fn too_soon(call: &Call<'_>) -> Result<(), Stop> {
     )))
 }
 
-/// The files of all backups without a name, the oldest first.
+/// All backups without a name, the oldest first.
 fn there() -> Result<Vec<String>, Stop> {
-    let place = server_rule("backup.directory").unwrap_or_default();
-    let main = World::find(MAIN).and_then(|world| world.folder());
-    let main = main.map_err(failed)?;
-    let main = main.rsplit(['/', '\\']).next().unwrap_or_default();
-    unnamed(&folder(&server()?, &place), main)
-        .map_err(|error| Stop::Failed(format!("The folder of the backups cannot be read: {error}")))
+    let all = kept()?.into_iter().rev();
+    let unnamed = all.filter(|backup| backup.label.is_none());
+    Ok(unnamed.map(|backup| backup.id).collect())
 }
 
 /// Which backups go for the new one, and whether one of them is not by this key.
@@ -167,11 +164,12 @@ impl Own for Create {
             let now = backup().filter(|now| now.number == own.number);
             match now.map(|now| now.state) {
                 Some(State::Done(file)) => break file,
-                Some(State::Failed) => {
+                Some(State::Failed(why)) => {
                     last().remove(call.id);
-                    let why = "The backup has failed, and there is none. log.read with the level \
-                        error says why.";
-                    return Err(Stop::Failed(why.to_owned()));
+                    let why = clean(&call.view.hide().text(&why));
+                    return Err(Stop::Failed(format!(
+                        "The backup has failed, and there is none: {why}"
+                    )));
                 }
                 Some(State::Runs) | None => {}
             }
@@ -186,8 +184,7 @@ impl Own for Create {
             wait(Duration::from_secs(1), ended);
         };
         let seconds = own.begun.elapsed().as_secs();
-        let name = Path::new(&file).file_name();
-        let name = name.map_or(file.clone(), |name| name.to_string_lossy().into_owned());
+        let name = file.rsplit(['/', '\\']).next().unwrap_or(&file).to_owned();
         if let Err(stop) = note(call, &name) {
             // Then a person is asked before it goes.
             warn!(

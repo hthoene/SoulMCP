@@ -2,6 +2,7 @@
 //! read them.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 
 /// Something that was said.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,6 +17,8 @@ pub struct Said {
     pub to: Option<String>,
     /// What was said.
     pub text: String,
+    /// What the client of the player has signed it with. Only with that a message can be taken back.
+    pub signature: Option<Arc<[u8]>>,
 }
 
 /// The last lines, each with a number that goes up.
@@ -98,6 +101,32 @@ impl Chat {
     /// Forgets what was private.
     pub fn forget_private(&mut self) {
         self.lines.retain(|(_, said)| said.to.is_none());
+    }
+
+    /// Forgets with what messages were signed.
+    pub fn forget_signatures(&mut self) {
+        for (_, said) in &mut self.lines {
+            said.signature = None;
+        }
+    }
+
+    /// The message with this number, if it can be taken back.
+    pub fn signed(&self, number: u64, sees_private: bool) -> Option<&Said> {
+        let place = self
+            .lines
+            .binary_search_by_key(&number, |line| line.0)
+            .ok()?;
+        let said = &self.lines.get(place)?.1;
+        let is_seen = sees_private || said.to.is_none();
+        (is_seen && said.signature.is_some()).then_some(said)
+    }
+
+    /// Notes that a message was taken back.
+    pub fn is_deleted(&mut self, number: u64) {
+        let place = self.lines.binary_search_by_key(&number, |line| line.0);
+        if let Some((_, said)) = place.ok().and_then(|place| self.lines.get_mut(place)) {
+            said.signature = None;
+        }
     }
 
     /// Since when it is kept.
@@ -262,7 +291,30 @@ mod tests {
             player: Some(7),
             to: to.map(str::to_owned),
             text: text.to_owned(),
+            signature: None,
         }
+    }
+
+    #[test]
+    fn a_signed_message_is_taken_back_once() {
+        let mut chat = Chat::new();
+        chat.begin(100, 9);
+        chat.keep(said(1, "Steve", None, "a"));
+        for to in [None, Some("Alex")] {
+            chat.keep(Said {
+                signature: Some([7; 256].into()),
+                ..said(1, "Steve", to, "b")
+            });
+        }
+        let can = |chat: &Chat, private| {
+            [99, 100, 101, 102, 103].map(|at| chat.signed(at, private).is_some())
+        };
+        assert_eq!(can(&chat, false), [false, false, true, false, false]);
+        assert_eq!(can(&chat, true), [false, false, true, true, false]);
+        chat.is_deleted(101);
+        assert_eq!(can(&chat, true), [false, false, false, true, false]);
+        chat.forget_signatures();
+        assert_eq!(can(&chat, true), [false; 5]);
     }
 
     fn all() -> Wanted<'static> {

@@ -10,8 +10,8 @@ use soulmcp_core::restart::{Planned, Restarts, Worked};
 use soulmcp_core::time;
 use soulmcp_core::told::{Question, Stop};
 
-use super::super::operator::{expect_plan, plan, wait};
-use super::super::tick::failed;
+use super::super::operator::{expect_plan, plan, plans, wait};
+use super::super::tick::{between_ticks, failed};
 use super::super::{Own, Reply};
 
 /// Seconds players need at least to get out of a fight.
@@ -107,7 +107,7 @@ fn reason(input: &Input) -> String {
 
 fn call_off() -> Result<Answer, Stop> {
     raw::server::cancel_restart().map_err(failed)?;
-    let gone = wait(PATIENCE, || plan().is_none().then_some(()));
+    let gone = wait(PATIENCE, || matches!(plan(), Ok(None)).then_some(()));
     gone.ok_or_else(|| {
         Stop::Unclear("The server has not said that the restart is called off.".to_owned())
     })?;
@@ -130,7 +130,12 @@ impl Own for Restart {
     }
 
     fn check(_: &Call<'_>, input: &Input) -> Result<Option<Question>, Stop> {
-        let planned = plan();
+        let planned = plan().map_err(failed)?;
+        if planned.as_ref().is_some_and(|plan| plan.runs) {
+            return Err(Stop::refused(
+                "The server is stopping for a restart already.",
+            ));
+        }
         // Another one may be planned until somebody agrees, and they have not read of that.
         let fact = planned
             .iter()
@@ -186,10 +191,16 @@ impl Own for Restart {
                 "Nothing has happened: it cannot be written down. {error}"
             )));
         }
-        let before = expect_plan();
+        let before = plans();
+        expect_plan();
         raw::server::schedule_restart(input.seconds, &reason).map_err(failed)?;
-        let new = || plan().filter(|plan| plan.number >= before);
-        let Some(new) = wait(PATIENCE, new) else {
+        // It is told of right before it counts, so what counts is there one tick later.
+        let is_told = || (plans() > before).then_some(());
+        let new = match wait(PATIENCE, is_told) {
+            Some(()) => between_ticks(call, plan)?.map_err(failed)?,
+            None => None,
+        };
+        let Some(new) = new else {
             called_off();
             let why = "No restart is planned: another plugin of the server has said no.";
             return Err(Stop::refused(why));

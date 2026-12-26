@@ -19,6 +19,7 @@ mod places;
 pub mod room;
 mod run;
 mod scoreboard;
+mod spawn_points;
 mod world;
 
 use serde_json::Value;
@@ -38,6 +39,7 @@ pub use entities::{come_back, keep, removed, spawned};
 pub use files::files;
 pub use places::places;
 pub use scoreboard::scoreboard;
+pub use spawn_points::{SpawnPoint, spawn_points};
 pub use world::{KEPT, world};
 
 pub const GROUP: &[Entry] = &[Entry::of::<list::List>(), Entry::of::<run::Run>()];
@@ -68,5 +70,6 @@ const WAYS: &[Way] = &[
     pages::WAY,
     places::WAY,
     scoreboard::WAY,
+    spawn_points::WAY,
     world::WAY,
 ];

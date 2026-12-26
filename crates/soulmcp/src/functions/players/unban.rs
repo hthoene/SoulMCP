@@ -28,10 +28,9 @@ record! {
         unbanned: Vec<String>,
         /// Those who were not banned; nothing has changed for them. players.bans says who is.
         not_banned: Vec<String>,
-        /// The number with which undo.run bans them again, for the same reason.
+        /// The number with which undo.run bans them again, for the same reason and until the same
+        /// time.
         undo: Option<u64>,
-        /// What else you should know.
-        note: Option<String>,
     }
 }
 
@@ -107,31 +106,16 @@ impl Own for Unban {
             unbanned: Vec::new(),
             not_banned,
             undo: None,
-            note: None,
         };
         if bans.is_empty() {
             return Ok(answer.into());
         }
         let names: Vec<_> = bans.iter().map(name).collect();
-        // Brought back it would last for ever, which nobody has decided.
-        let (ending, lasting): (Vec<_>, Vec<_>) =
-            bans.iter().cloned().partition(|ban| ban.until.is_some());
-        if !ending.is_empty() {
-            let ending: Vec<_> = ending.iter().map(name).collect();
-            answer.note = Some(format!(
-                "The ban of {} had an end, and such a ban cannot be brought back.",
-                listed(&ending)
-            ));
-        }
-        let kept = if lasting.is_empty() {
-            None
-        } else {
-            Some(call.can_undo(New {
-                about: format!("The ban was lifted of: {}", listed(&names)),
-                how: undo::bans(&lasting),
-                kept_bytes: None,
-            })?)
-        };
+        let kept = call.can_undo(New {
+            about: format!("The ban was lifted of: {}", listed(&names)),
+            how: undo::bans(&bans),
+            kept_bytes: None,
+        })?;
         let mut work = || -> Result<(), Stop> {
             for ban in &bans {
                 access::unban(&ban.who)?;
@@ -141,12 +125,7 @@ impl Own for Unban {
         };
         let done = work();
         let has_begun = !answer.unbanned.is_empty();
-        match kept {
-            Some(kept) => {
-                answer.undo = Some(super::part(done, has_begun, kept, &answer.unbanned)?);
-            }
-            None => done?,
-        }
+        answer.undo = Some(super::part(done, has_begun, kept, &answer.unbanned)?);
         Ok(answer.into())
     }
 }

@@ -17,6 +17,8 @@ static CHAT: Mutex<Chat> = Mutex::new(Chat::new());
 static HANDLERS: Mutex<Vec<Subscription>> = Mutex::new(Vec::new());
 /// Whether a key may read private messages, too.
 static HEARS_PRIVATE: AtomicBool = AtomicBool::new(false);
+/// Whether a key may take messages back.
+static DELETES: AtomicBool = AtomicBool::new(false);
 
 /// What was said and is still kept.
 pub fn chat() -> MutexGuard<'static, Chat> {
@@ -27,7 +29,7 @@ fn handlers() -> MutexGuard<'static, Vec<Subscription>> {
     HANDLERS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn keep(player: Player, name: String, to: Option<String>, text: &str) {
+fn keep(player: Player, name: String, to: Option<String>, text: &str, signature: &[u8]) {
     if to.is_some() && !HEARS_PRIVATE.load(Ordering::Acquire) {
         return;
     }
@@ -37,6 +39,8 @@ fn keep(player: Player, name: String, to: Option<String>, text: &str) {
         player: Some(player.uuid().to_u128()),
         to,
         text: text.to_owned(),
+        signature: (!signature.is_empty() && DELETES.load(Ordering::Acquire))
+            .then(|| signature.into()),
     };
     happening::said(&said);
     chat().keep(said);
@@ -57,6 +61,7 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
             event.name().to_owned(),
             to,
             event.text(),
+            event.signature(),
         );
         Ok(())
     })?;
@@ -80,7 +85,7 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
             Some(Typed::Private(to, text)) => (Some(to), text),
             None => return Ok(()),
         };
-        keep(player, event.name().to_owned(), to, text);
+        keep(player, event.name().to_owned(), to, text, &[]);
         Ok(())
     })?;
     *handlers() = vec![chat, commands];
@@ -95,12 +100,20 @@ pub fn follow(core: &Core, is_over: bool) {
         core.active_views(now())
     };
     let reading = views.iter().filter(|view| view.find("chat_read").is_some());
-    let private: Vec<_> = reading.map(|view| view.rights.sees_private()).collect();
+    let reading: Vec<_> = reading.collect();
+    let deletes = reading
+        .iter()
+        .any(|view| view.find("chat_delete").is_some());
+    let private = reading.iter().map(|view| view.rights.sees_private());
+    let private: Vec<_> = private.collect();
     let (is_wanted, hears_private) = (!private.is_empty(), private.contains(&true));
     let most = core.settings.get().private.chat_lines;
     let mut chat = chat();
     if HEARS_PRIVATE.swap(hears_private, Ordering::AcqRel) && !hears_private {
         chat.forget_private();
+    }
+    if DELETES.swap(deletes, Ordering::AcqRel) && !deletes {
+        chat.forget_signatures();
     }
     let is_listening = chat.since().is_some();
     if is_wanted {
