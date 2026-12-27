@@ -2,7 +2,7 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## Unreleased
+## 0.3.0
 
 - **Needs a Soulshale newer than 0.1.0-beta.40.** On beta.40 and older this version does not start.
 - **Only what somebody types on the console lifts locks:** a scheduled task, a function of a data pack or another plugin no longer can, nor give the level `full`, `never` or a new secret to a key that has more. The log calls such lines "console, not typed there".
@@ -25,10 +25,12 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `backups.create` says why a backup has failed, and `undo.run` puts back how long the empty server waits until it pauses.
 - `plugins.list` says of all plugins, also those in Java and WebAssembly, whether they run and why not.
 
-## 0.2.0
+## 0.2.0 (2026-12-27)
 
 - **Look at your keys before you update: those of the level `operate`, also the ones you have already, can then change the pages of all plugins and the plots of SoulPlots as well.** Pages hold the settings of a plugin and what it looks after, such as regions or the items of a shop. To take that away, for each key: `/soulmcp key deny <key> pages.*` and `/soulmcp key deny <key> soulplots.*`. The level `build` gets the functions of SoulEdit; `/soulmcp key deny <key> souledit.*` takes them away.
 - **Needs Soulshale 0.1.0-beta.40 or newer.** On beta.39 this version does not start.
+- **Still only for test servers.**
+- **With SoulEdit, SoulGuard or SoulPlots as WASM, agents need grants to build:** `/wasm grant souledit plugins.call.soulguard` and `/wasm grant souledit plugins.call.soulplots` for SoulEdit, `/wasm grant soulguard services.provide` and `/wasm grant soulplots services.provide` for the other two. Without them SoulEdit refuses what an agent builds and names the grant that is missing. The native builds need none.
 - `chat.read` and `log.read` understand lengths of time with several units, such as `1d12h`, and weeks and years, `2w` and `1y`.
 - The new setting `messages.default-language` says what players read whose own language has no texts.
 - **Fixed: `pages.change` could overwrite what an admin had written into a settings file and not loaded yet.** The value from which the agent begins is now compared with the one in the file, and the refusal names it.
@@ -60,14 +62,14 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `datapacks.list`: the data packs, whether they are on, and in which order they count.
 - Keys with the levels `look`, `moderate`, `build` and `operate` get the new functions by themselves; `/soulmcp key deny` takes one away.
 
-## 0.1.1
+## 0.1.1 (2026-12-26)
 
 One correction, and nothing else. Updating is recommended to everybody who has more than one key.
 
 - **Fixed: `log.read` showed what other agents had given to a function.** A question to a person stands on the console with all of it, and so in the log of the server, where every key from the level `look` on could read it, such as the new balance of a player. Without `soulmcp.see.private` a key now reads only who asked and for which function. The same holds for `/soulmcp details`, answers to commands and `log.also-console`. People see all of it as before.
 - **To update,** put the new file in place of the old one and start the server again. Keys and settings stay as they are, and lines 0.1.0 has already written are hidden, too.
 
-## 0.1.0
+## 0.1.0 (2026-12-25)
 
 The first version, for Soulshale 0.1.0-beta.39 or newer: AI agents such as Claude Code and Codex look after a server, within the limits its owner sets. [Installation and first steps](README.md), [guide](docs/guide.md), [reference](docs/reference.md).
 
