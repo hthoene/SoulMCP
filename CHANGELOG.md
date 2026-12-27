@@ -24,7 +24,6 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 - `server.status` says on request what the memory is used for (`memory-parts`), and the reason of a planned restart. It also knows a restart that was planned before SoulMCP was loaded.
 - `backups.create` says why a backup has failed, and `undo.run` puts back how long the empty server waits until it pauses.
 - `plugins.list` says of all plugins, also those in Java and WebAssembly, whether they run and why not.
-- Players read German if their game is set to it. What agents read stays English.
 
 ## 0.2.0
 
