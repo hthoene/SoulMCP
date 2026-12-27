@@ -489,6 +489,13 @@ def grants(name):
     anna.send("/soulmcp trust helper")
     anna.send((anna.hears("chat", "To agree, type", start) or "").split("type ")[-1].strip())
     check("she trusts it", anna.hears("chat", "on your behalf now", start), anna.heard[start:])
+    # As WebAssembly SoulEdit reads her session some ticks after she has come, and until then she is not there.
+    def is_loaded():
+        asked = len(anna.heard)
+        anna.send("//size")
+        return "still being loaded" not in (anna.hears("chat", "SoulEdit", asked) or "still being loaded")
+
+    check("SoulEdit has her session", until(10, is_loaded), anna.heard[start:])
     # Over the regions home and yard, and over the plots 1;1 and 2;1 of somebody else.
     path = {"world": "world", "name": "path", "steps": [box(up(195, 205), up(234, 205), "gravel")]}
     line = {"world": "world", "name": "line", "steps": [box(up(4, 10), up(60, 10), "glass")]}
