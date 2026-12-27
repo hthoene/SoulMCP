@@ -2,7 +2,7 @@
 
 SoulMCP is a native Soulshale plugin. It lets an AI agent (Claude, Codex, ChatGPT, Gemini, an editor, a program of one's own) work on a Minecraft server through the Model Context Protocol (MCP), as far as the owner of the server allows. Other plugins add functions of their own.
 
-State: 2026-12-25. MCP revision 2026-07-28; Soulshale `dev` at `aef2b5cf3` (after beta.39); SoulKit 0.5.1. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is built; section 20.5 has its results.
+State: 2026-12-27, version 0.2.0. MCP revision 2026-07-28; Soulshale 0.1.0-beta.40; SoulKit 0.8.0. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is built; section 20.5 has its results.
 
 ## Contents
 
