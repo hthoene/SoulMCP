@@ -20,10 +20,10 @@ use soulmcp_core::undo::{How, New};
 use super::super::command::{allowed, known};
 use super::super::tick::failed;
 use super::super::worlds::extra::server;
-use super::reload::{End, How as By, alone, check, each, on, run, told};
+use super::reload::{End, alone, check, each, on, run, told};
 
 /// What begins the name of a pack that lies in the folder.
-const FILE: &str = "file/";
+pub const FILE: &str = "file/";
 
 /// Commands without which a key changes no pack: its functions run through the first, and the others
 /// make it count.
@@ -462,7 +462,7 @@ fn try_it(
     } else {
         PackChange::Reload
     };
-    let end = match run(call, By::Call(change)) {
+    let end = match run(call, change) {
         Ok(end) => end,
         Err(stop) => {
             // It has not even begun.
@@ -487,7 +487,7 @@ fn try_it(
             };
             back()?;
             // It counts already, so the old version has to be read again.
-            let again = run(call, By::Call(PackChange::Reload));
+            let again = run(call, PackChange::Reload);
             if !matches!(again, Ok(End::Counts(_))) {
                 return Err(Stop::Unclear(format!(
                     "The server could not read all of it: {why} The files are as before, but the server could \

@@ -161,6 +161,24 @@ def writes(name):
     well, told, _ = agreed("undo_run", number=before)
     names = [one["name"] for one in chief.call("datapacks_list")[1]["packs"] if one["on"]]
     check("back at its place in the order", well and names.index("file/shop") < names.index("file/last"), (told, names))
+    well, told, _ = write(agreed, {"pack.mcmeta": META, "data/end/function/a.mcfunction": "say end\n"}, pack="end")
+    order = lambda: [one["name"] for one in chief.call("datapacks_list")[1]["packs"] if one["on"]]  # noqa: E731
+    check("three in their order", well and order()[-3:] == ["file/shop", "file/last", "file/end"], (told, order()))
+    well, told, _ = agreed("datapacks_switch", pack="last", on=False)
+    middle = told["undo"] if well else 0
+    server.expect("the one behind it goes, too", 'datapack disable "file/end"', "(?i)disabl")
+    until(10, lambda: "file/end" not in order())
+    well, told, question = agreed("undo_run", number=middle)
+    check("the one before it tells the place, too", well and order()[-2:] == ["file/shop", "file/last"] and "right after the data pack shop" in str(question), (told, question, order()))
+    well, told, _ = agreed("datapacks_switch", pack="last", on=False)
+    middle = told["undo"] if well else 0
+    well, told, _ = agreed("datapacks_switch", pack="shop", on=False)
+    first = told["undo"] if well else 0
+    well, told, _ = agreed("undo_run", number=middle)
+    check("no place left: it says so and does nothing", not well and "place in the order is gone" in str(told) and "file/last" not in order(), (told, order()))
+    check("the other one comes back", agreed("undo_run", number=first)[0] and order()[-1] == "file/shop", order())
+    well, told, _ = agreed("datapacks_switch", pack="last", on=True, after="file/shop")
+    check("on at a place", well and order()[-2:] == ["file/shop", "file/last"], (told, order()))
     # What somebody else has broken is told, and no reason to refuse.
     other = folder.with_name("last") / "data/last/function/b.mcfunction"
     other.write_text("give\n")
@@ -188,9 +206,9 @@ def worlds(name):
     good = {"pack.mcmeta": META, MALL: LAND, LOW: (vanilla / "dimension_type/overworld.json").read_text(),
             AISLE: (vanilla / "worldgen/biome/plains.json").read_text()}  # fmt: skip
     broken = {
-        "a biome": ({AISLE: '{"temperature": "warm"}'}, "biome shop:aisle"),
+        "a biome": ({AISLE: '{"temperature": "warm"}'}, f"file/shop {AISLE}"),
         "no JSON": ({AISLE: "{"}, "no JSON"),
-        "a dimension": ({MALL: LAND.replace("shop:aisle", "shop:nowhere")}, "shop:mall"),
+        "a dimension": ({MALL: LAND.replace("shop:aisle", "shop:nowhere")}, f"file/shop {MALL}"),
         "a type that is not there": ({MALL: LAND.replace("shop:low", "shop:high")}, "shop:mall"),
         "a tag": ({"data/minecraft/tags/worldgen/biome/is_overworld.json": '{"values": ["shop:aisle"]}'}, "required"),
     }
@@ -218,7 +236,7 @@ def worlds(name):
     server.expect("it is there after a restart", "execute in shop:mall run seed", "Seed")
     server.expect("with its biome", "execute in shop:mall positioned 0 0 0 run locate biome shop:aisle", "(?i)aisle")
     well, told, _ = write(agreed, {AISLE: '{"temperature": "warm"}'})
-    check("a mistake in one that is on", not well and "biome shop:aisle" in str(told), told)
+    check("a mistake in one that is on", not well and str(told).count(f"file/shop {AISLE}") == 1 and "minecraft:dimension" not in str(told), told)
     well, told, _ = write(agreed, {AISLE: None})
     check("a biome that is needed does not go", not well and "Nothing has happened" in str(told), told)
     well, told, question = agreed("datapacks_switch", pack="shop", on=False)

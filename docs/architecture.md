@@ -479,7 +479,7 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 | **G24** | reading and setting where a player comes back to life | `players.spawn-point` | middle | there: `respawn_point`, `soulshale.players` 1.34, since beta.41 |
 | **G25** | the signature of a chat message in its event, which `Players.delete_chat` needs | `chat.delete` | low | there: `soulshale.events` 1.93, since beta.41 |
 | **G27** | check a data pack without switching it on, start-only registries included; switch and reload by a call whose caller hears how it ended | `datapacks.write` for dimensions, biomes and the like | middle | there: `check_packs`, `begin_check_packs` and `reload_packs`, `soulshale.data` 1.15, with `event::ResourcesReloadFinish`, `soulshale.events` 1.104, since beta.42 |
-| **G28** | a place in the order for `PackChange::Enable`, as `/datapack enable … before` has it | `datapacks.switch` with `before`, and the way back of one switched off, which run `/datapack` and take the next end of a command for theirs | low | text ready |
+| **G28** | a place in the order for `PackChange::Enable`, as `/datapack enable … before` has it | `datapacks.switch` with `before` and `after`, and the way back of one switched off | low | there: `PackChange::EnableAt`, since beta.42 |
 
 Events to agents (MC12) needed nothing new. What came with (b) are the lines of the log, `log.warned` and `log.written` (R99).
 

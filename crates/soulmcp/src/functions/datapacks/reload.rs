@@ -1,23 +1,19 @@
 //! Checks data packs, loads them anew and hears how that ends.
 
-use std::collections::BTreeSet;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 use soulkit_server::sdk::event::ResourcesReloadFinish;
-use soulkit_server::sdk::slots::Permission;
 use soulkit_server::sdk::{
-    Error, ErrorCode, Load, Mode, PackChange, PackProblem, Result as Done, World, abi,
-    begin_check_packs, raw, reload_packs,
+    Error, ErrorCode, Load, Mode, PackChange, PackProblem, Result as Done, begin_check_packs, raw,
+    reload_packs,
 };
 use soulmcp_core::gate::Call;
 use soulmcp_core::hide;
 use soulmcp_core::told::Stop;
 
-use super::super::command::program;
 use super::super::tick::{Awake, failed};
-use super::super::worlds::extra::MAIN;
 
 /// How long the server may take. With many packs it needs some seconds, and more to check those
 /// that make worlds.
@@ -32,7 +28,6 @@ const MOST_LETTERS: usize = 400;
 /// How one reload has ended.
 struct Ended {
     number: u64,
-    is_by_command: bool,
     has_failed: bool,
     problems: Vec<PackProblem>,
 }
@@ -53,7 +48,6 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Done<()> 
         if let Some(ended) = &mut *ended() {
             ended.push(Ended {
                 number: event.number(),
-                is_by_command: event.cause() == abi::events::reload_cause::COMMAND,
                 has_failed: event.failed() != 0,
                 problems: event.problems(),
             });
@@ -92,12 +86,11 @@ impl Drop for Hears {
     }
 }
 
-/// Waits a moment for the end of the reload with this number, or else of one by a command.
-fn end(number: Option<u64>) -> Option<Ended> {
-    let is_it = |one: &Ended| number.map_or(one.is_by_command, |number| one.number == number);
+/// Waits a moment for the end of the reload with this number.
+fn end(number: u64) -> Option<Ended> {
     let take = |ended: &mut Option<Vec<Ended>>| {
         let ended = ended.as_mut()?;
-        let place = ended.iter().position(is_it)?;
+        let place = ended.iter().position(|one| one.number == number)?;
         Some(ended.swap_remove(place))
     };
     let mut all = ended();
@@ -121,15 +114,6 @@ pub enum End {
     Unclear(&'static str),
 }
 
-/// What begins a reload.
-#[derive(Clone, Copy, Debug)]
-pub enum How<'a> {
-    /// The call of the server.
-    Call(PackChange<'a>),
-    /// A line of `/datapack`, for the place in the order, which the call does not take.
-    Line(&'a str),
-}
-
 fn refused(error: Error) -> Stop {
     match error.code() {
         ErrorCode::Limit => Stop::refused(
@@ -144,17 +128,11 @@ fn refused(error: Error) -> Stop {
 
 /// Loads the packs anew, and waits until they are. Whether the caller may do that is settled by now.
 /// It is not given up when nobody waits any more: what has begun has to be known.
-pub fn run(call: &Call<'_>, how: How<'_>) -> Result<End, Stop> {
+pub fn run(call: &Call<'_>, change: PackChange<'_>) -> Result<End, Stop> {
     // The end is told between two ticks.
     let _awake = Awake::hold()?;
     let _hears = Hears::begin();
-    let number = match how {
-        How::Call(change) => Some(reload_packs(change).map_err(refused)?),
-        How::Line(line) => {
-            by_command(call, line)?;
-            None
-        }
-    };
+    let number = reload_packs(change).map_err(refused)?;
     let begun = Instant::now();
     loop {
         if let Some(end) = end(number) {
@@ -174,20 +152,6 @@ pub fn run(call: &Call<'_>, how: How<'_>) -> Result<End, Stop> {
         let seconds = begun.elapsed().as_secs();
         call.is_at(None, &format!("The data packs are loaded, for {seconds} s"));
     }
-}
-
-fn by_command(call: &Call<'_>, line: &str) -> Result<(), Stop> {
-    let world = World::find(MAIN).map_err(failed)?;
-    let holds = |node: &str| match node {
-        "minecraft.command.datapack" => Permission::Allow,
-        _ => Permission::Deny,
-    };
-    let ran = program::run(call, world, line, 2, holds)?;
-    if ran.is_understood && ran.successes > 0 {
-        return Ok(());
-    }
-    let says = hide::line(&call.view.hide().text(&ran.says), MOST_LETTERS);
-    Err(Stop::Refused(format!("The server says: {says}")))
 }
 
 /// Has the server try a change of the packs without making it, and refuses one with which it could
@@ -245,7 +209,10 @@ pub fn check(
         "the server would leave something of it out"
     };
     let mut why = told(call, bad.iter().copied());
-    if bad.iter().any(|one| one.registry == DIMENSION) {
+    if bad
+        .iter()
+        .any(|one| one.fails_start() && !one.fails_reload())
+    {
         why.push_str(
             " Of each dimension only the first mistake of what makes its land is named, so there can be \
              more: mend it and try again.",
@@ -262,16 +229,10 @@ pub fn check(
     )))
 }
 
-/// The registry of dimensions.
-const DIMENSION: &str = "minecraft:dimension";
-
 /// Problems in words, each with its pack and file as far as they are known. Texts of others can be
 /// in them.
 pub fn told<'a>(call: &Call<'_>, problems: impl Iterator<Item = &'a PackProblem>) -> String {
-    // What a file breaks for all dimensions comes once for each, without the file.
-    let mut known = BTreeSet::new();
-    let is_new = |one: &&'a PackProblem| !one.file.is_empty() || known.insert(&one.message);
-    let mut lines = each(call, problems.filter(is_new));
+    let mut lines = each(call, problems);
     let more = lines.len().saturating_sub(MOST_PROBLEMS);
     lines.truncate(MOST_PROBLEMS);
     if more > 0 {
