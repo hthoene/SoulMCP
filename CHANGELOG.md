@@ -2,7 +2,7 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## 0.3.0
+## 0.3.0 (2026-12-28)
 
 - **Needs Soulshale 0.1.0-beta.41 or newer.** On beta.40 and older this version does not start.
 - **Only what somebody types on the console lifts locks:** a scheduled task, a function of a data pack or another plugin no longer can, nor give the level `full`, `never` or a new secret to a key that has more. The log calls such lines "console, not typed there".
