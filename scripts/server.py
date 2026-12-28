@@ -165,18 +165,19 @@ class Server:
             self.wait_for(r"Done \(", wait)
 
     def read(self):
-        process = self.process
+        # The next start replaces them, maybe before the last line of this server is read.
+        process, news, lines = self.process, self.news, self.lines
         with open(self.folder / "console.log", "a") as log:
             for line in process.stdout:
                 line = re.sub(r"\x1b\[[0-9;]*m", "", line.rstrip())
                 print(line, file=log, flush=True)
-                with self.news:
-                    self.lines.append(line)
-                    self.news.notify_all()
-        with self.news:
+                with news:
+                    lines.append(line)
+                    news.notify_all()
+        with news:
             # Another one may run by now, or be about to.
             self.ended = process
-            self.news.notify_all()
+            news.notify_all()
 
     def wait_for(self, pattern, seconds, start=0):
         """The first line from `start` on that matches."""
