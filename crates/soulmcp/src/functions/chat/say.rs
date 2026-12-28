@@ -53,6 +53,7 @@ impl Own for Say {
             player: None,
             to: None,
             text,
+            signature: None,
         });
         Ok(Answer { read_by }.into())
     }

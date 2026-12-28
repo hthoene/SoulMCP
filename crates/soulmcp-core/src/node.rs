@@ -5,6 +5,8 @@ use std::fmt::{self, Display};
 
 use soulkit::message::Text;
 
+use crate::commands::{COMMAND, PERMISSION};
+
 /// What the right of each function begins with.
 pub const FUNCTION: &str = "soulmcp.fn.";
 /// What the right to a world begins with.
@@ -18,12 +20,13 @@ pub const PRIVATE: &str = "soulmcp.see.private";
 
 /// What a right can begin with. There is none for all of them: whoever allows everything would
 /// allow private data and commands along with it, unseen.
-const AREAS: [&str; 6] = [
+const AREAS: [&str; 7] = [
     FUNCTION,
     WORLD,
     PAGE,
     "soulmcp.see.",
-    "soulmcp.command.",
+    COMMAND,
+    PERMISSION,
     FILES,
 ];
 const MOST_LETTERS: usize = 200;
@@ -53,6 +56,12 @@ impl Entry {
             name.to_owned()
         } else {
             format!("{FUNCTION}{name}")
+        };
+        // The server knows no capitals in commands, and a denied one shall not slip through.
+        let node = if node.starts_with(COMMAND) {
+            node.to_lowercase()
+        } else {
+            node
         };
         let (node, is_group) = match node.strip_suffix('*') {
             Some(before) => (before.to_owned(), true),

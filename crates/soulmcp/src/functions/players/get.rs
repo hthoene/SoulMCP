@@ -32,6 +32,16 @@ record! {
 }
 
 record! {
+    /// Where somebody comes back to life.
+    pub struct SpawnPoint {
+        /// The world.
+        world: String,
+        /// The bed or the block.
+        position: BlockPos,
+    }
+}
+
+record! {
     /// Everything about a player. Of one who is not in the game it is what was saved last.
     pub struct Answer {
         /// Their name.
@@ -50,6 +60,9 @@ record! {
         world: Option<String>,
         /// Where they stand.
         position: Option<BlockPos>,
+        /// Where they come back to life if they have a spawn point of their own, such as a bed;
+        /// missing if your key may not see its world.
+        spawn_point: Option<SpawnPoint>,
         /// `survival`, `creative`, `adventure` or `spectator`.
         mode: Option<String>,
         /// 20 is full, unless something has changed that.
@@ -91,6 +104,8 @@ struct State {
     /// The id of the world.
     world: Option<String>,
     at: Option<Vec3>,
+    /// The world and the block.
+    spawn: Option<(String, BlockPos)>,
     mode: Option<String>,
     health: Option<f64>,
     food: Option<i64>,
@@ -108,12 +123,14 @@ fn live(call: &Call<'_>, id: &Known) -> Option<State> {
         let health = player.health()?;
         let food = player.get(prop::PLAYER_FOOD)?.as_i64();
         let level = player.get(prop::PLAYER_XP_LEVEL)?.as_i64();
-        Ok((health, food, level, player.records()?))
+        let spawn = player.respawn_point()?.map(|at| (at.dimension, at.pos));
+        Ok((health, food, level, player.records()?, spawn))
     });
-    let (health, food, level, records) = copied.ok()?;
+    let (health, food, level, records, spawn) = copied.ok()?;
     Some(State {
         world: world.dimension().ok(),
         at: Some(position.pos),
+        spawn,
         mode: Some(mode(info.game_mode).to_owned()),
         health: Some(health),
         food,
@@ -138,6 +155,19 @@ fn saved(who: &Known) -> Result<Option<State>, Stop> {
             z: number(2)?,
         })
     });
+    let spawn = data
+        .get("respawn")
+        .and_then(Nbt::as_compound)
+        .and_then(|spawn| {
+            let world = spawn.get("dimension").and_then(Nbt::as_str)?.to_owned();
+            let Some(Nbt::IntArray(at)) = spawn.get("pos") else {
+                return None;
+            };
+            let &[x, y, z] = at.as_slice() else {
+                return None;
+            };
+            Some((world, BlockPos { x, y, z }))
+        });
     let kind = number("playerGameType").and_then(|kind| u32::try_from(kind).ok());
     // The way of the game to keep them. Where a plugin keeps the players in a database there is no
     // such file, and they are left out.
@@ -151,6 +181,7 @@ fn saved(who: &Known) -> Result<Option<State>, Stop> {
             .and_then(Nbt::as_str)
             .map(str::to_owned),
         at,
+        spawn,
         mode: kind.map(|kind| mode(kind).to_owned()),
         health: data.get("Health").and_then(Nbt::as_f64),
         food: number("foodLevel"),
@@ -186,6 +217,10 @@ impl Own for Get {
         };
         // A world the key may not touch does not exist for it.
         let world = state.world.and_then(|id| find(call, Some(&id)).ok());
+        let spawn_point = state.spawn.and_then(|(id, position)| {
+            let (_, world) = find(call, Some(&id)).ok()?;
+            Some(SpawnPoint { world, position })
+        });
         let is_listed = |id: &soulkit_server::sdk::Uuid| id.to_u128() == who.id.to_u128();
         let mut hide = call.view.hide();
         let ban = access::bans()?
@@ -207,6 +242,7 @@ impl Own for Get {
             played_hours: statistics.as_ref().map(|all| hours(all.played_ticks)),
             position: state.at.filter(|_| world.is_some()).map(at),
             world: world.map(|(_, name)| name),
+            spawn_point,
             mode: state.mode,
             health: state.health.map(short),
             food: state.food,

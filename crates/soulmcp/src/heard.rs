@@ -1,16 +1,17 @@
-//! What the server only says once, in events: that a backup runs, what became of a world that is being
-//! unloaded, and whether a line of the console was sent from afar.
+//! What the server only says once, in events: that a backup runs, that a lag measurement has ended, and
+//! what became of a world that is being unloaded.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use soulkit_server::sdk::abi::events::command_sender;
 use soulkit_server::sdk::event::{self, Event as _};
+use soulkit_server::sdk::server::report_kind;
 use soulkit_server::sdk::{Load, Mode, Priority, Result};
 
 static BACKUP: AtomicBool = AtomicBool::new(false);
-static IS_REMOTE: AtomicBool = AtomicBool::new(false);
+/// The number of the last lag measurement that has ended. The server counts them up from 1.
+static MEASURED: AtomicU64 = AtomicU64::new(0);
 static WORLDS: Mutex<BTreeMap<String, Unloading>> = Mutex::new(BTreeMap::new());
 
 /// What the server has said when a world was about to be unloaded.
@@ -32,10 +33,9 @@ pub fn is_backup_running() -> bool {
     BACKUP.load(Ordering::Acquire)
 }
 
-/// Whether the line of the console that runs now came over RCON or the control socket. To be asked in
-/// the tick in which a command runs, not later.
-pub fn is_line_remote() -> bool {
-    IS_REMOTE.load(Ordering::Acquire)
+/// Whether the lag measurement with this number has ended.
+pub fn has_measured(number: u64) -> bool {
+    MEASURED.load(Ordering::Acquire) >= number
 }
 
 /// What was said about the world with this id when it was unloaded last.
@@ -62,10 +62,10 @@ pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Result<()
         BACKUP.store(false, Ordering::Release);
         Ok(())
     })?;
-    // Of every line, right before it runs, on the thread that runs it.
-    load.on::<event::ServerCommand>().handle(|_, _, event| {
-        let is_remote = event.sender() != command_sender::CONSOLE || event.answer() != 0;
-        IS_REMOTE.store(is_remote, Ordering::Release);
+    load.on::<event::ReportFinish>().handle(|_, _, event| {
+        if event.kind() == report_kind::LAG {
+            MEASURED.fetch_max(event.number(), Ordering::AcqRel);
+        }
         Ok(())
     })?;
     let on = load.on::<event::WorldUnload>();

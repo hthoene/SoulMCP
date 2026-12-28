@@ -56,8 +56,8 @@ record! {
     pub struct Changed {
         /// Which one, and of which world.
         what: String,
-        /// How it was; missing if the server does not say.
-        before: Option<String>,
+        /// How it was.
+        before: String,
         /// How it is.
         now: String,
     }
@@ -164,7 +164,7 @@ struct Plan {
     players: Option<(u32, i32)>,
     views: Vec<View>,
     protection: Option<(i32, i32)>,
-    pause: Option<i32>,
+    pause: Option<(i32, i32)>,
 }
 
 impl Plan {
@@ -230,15 +230,17 @@ impl Plan {
             plan.protection = Some((before, now)).filter(|(before, now)| before != now);
         }
         if let Some(seconds) = input.pause_when_empty_seconds {
-            let seconds = number(seconds, MOST_SECONDS, "pause-when-empty-seconds")?;
-            plan.pause = Some(seconds);
+            let now = number(seconds, MOST_SECONDS, "pause-when-empty-seconds")?;
+            // Below 0 is never, like 0.
+            let before = raw::server::pause_when_empty().map_err(failed)?.max(0);
+            plan.pause = Some((before, now)).filter(|(before, now)| before != now);
         }
         Ok(plan)
     }
 
     /// All of it for people and the agent.
     fn changes(&self) -> Vec<Changed> {
-        let changed = |what: &str, before: Option<String>, now: String| Changed {
+        let changed = |what: &str, before: String, now: String| Changed {
             what: what.to_owned(),
             before,
             now,
@@ -246,38 +248,34 @@ impl Plan {
         let mut all = Vec::new();
         if let Some(message) = &self.message {
             let before = line(&words(message.before.as_str()), MOST_SHOWN);
-            all.push(changed(
-                MESSAGE,
-                Some(before),
-                line(&message.given, MOST_SHOWN),
-            ));
+            all.push(changed(MESSAGE, before, line(&message.given, MOST_SHOWN)));
         }
         if let Some((before, now)) = self.players {
-            all.push(changed(
-                "most-players",
-                Some(before.to_string()),
-                now.to_string(),
-            ));
+            all.push(changed("most-players", before.to_string(), now.to_string()));
         }
         for view in &self.views {
             let what = format!("view-distance of {}", view.name);
-            let before = Some(view.before.to_string());
+            let before = view.before.to_string();
             all.push(changed(&what, before, view.now.to_string()));
         }
         if let Some((before, now)) = self.protection {
             all.push(changed(
                 "spawn-protection",
-                Some(before.to_string()),
+                before.to_string(),
                 now.to_string(),
             ));
         }
-        if let Some(now) = self.pause {
-            all.push(changed("pause-when-empty-seconds", None, now.to_string()));
+        if let Some((before, now)) = self.pause {
+            all.push(changed(
+                "pause-when-empty-seconds",
+                before.to_string(),
+                now.to_string(),
+            ));
         }
         all
     }
 
-    /// The call that puts everything back whose old value is known.
+    /// The call that puts everything back.
     fn back(&self) -> Option<Input> {
         let views = self.views.iter();
         let views =
@@ -293,12 +291,15 @@ impl Plan {
             spawn_protection: self
                 .protection
                 .and_then(|(before, _)| u32::try_from(before).ok()),
-            pause_when_empty_seconds: None,
+            pause_when_empty_seconds: self
+                .pause
+                .and_then(|(before, _)| u32::try_from(before).ok()),
         };
         let is_empty = input.message.is_none()
             && input.most_players.is_none()
             && input.view_distances.is_empty()
-            && input.spawn_protection.is_none();
+            && input.spawn_protection.is_none()
+            && input.pause_when_empty_seconds.is_none();
         (!is_empty).then_some(input)
     }
 
@@ -315,7 +316,7 @@ impl Plan {
         if let Some((_, now)) = self.protection {
             raw::server::set_spawn_protection(now)?;
         }
-        if let Some(now) = self.pause {
+        if let Some((_, now)) = self.pause {
             raw::server::set_pause_when_empty(now)?;
         }
         Ok(())
@@ -343,7 +344,7 @@ impl Plan {
         if let Some((_, now)) = self.protection {
             lines.push(format!("spawn-protection={now}"));
         }
-        if let Some(now) = self.pause {
+        if let Some((_, now)) = self.pause {
             lines.push(format!("pause-when-empty-seconds={now}"));
         }
         let files = [("server.properties", lines), ("soulshale.toml", others)];
@@ -365,10 +366,9 @@ impl Plan {
 fn in_words(changes: &[Changed]) -> String {
     let changes = changes
         .iter()
-        .map(|Changed { what, before, now }| match before {
-            _ if what == MESSAGE => "the message of the day".to_owned(),
-            Some(before) => format!("{what} from {before} to {now}"),
-            None => format!("{what} to {now}"),
+        .map(|Changed { what, before, now }| match what.as_str() {
+            MESSAGE => "the message of the day".to_owned(),
+            what => format!("{what} from {before} to {now}"),
         });
     changes.collect::<Vec<_>>().join(", ")
 }

@@ -6,6 +6,7 @@ use soulkit::message::{Message, Tone};
 use soulmcp_core::node::Entry;
 
 use super::super::{KeyName, SOULMCP};
+use super::area::place;
 use super::ask_program::meaning;
 use super::unlock::lifted;
 use super::name;
@@ -54,7 +55,7 @@ pub const COMMAND: Command = Command::new(&["key rights"], "soulmcp.key.rights",
         lines.push(Message::new("key.worlds").arg(worlds.join(", ")));
     }
     if let Some(area) = &view.key.area {
-        lines.push(Message::new("key.area").arg(area.to_string()));
+        lines.push(Message::new("key.area").arg(place(area)));
     }
     let trusts = call.own().gate.trusts.all().into_iter();
     let trusts = trusts.filter(|(own, _)| *own == id).map(|(_, who)| who.name);

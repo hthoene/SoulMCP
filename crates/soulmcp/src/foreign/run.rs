@@ -25,7 +25,7 @@ const SILENT: u32 = 10;
 const MOST: usize = 500;
 
 /// What a plugin answers, as an agent gets it: players may have written parts of it.
-fn cleaned(value: Value) -> Value {
+pub fn cleaned(value: Value) -> Value {
     match value {
         Value::String(text) => Value::String(clean(&text)),
         Value::Array(all) => all.into_iter().map(cleaned).collect(),

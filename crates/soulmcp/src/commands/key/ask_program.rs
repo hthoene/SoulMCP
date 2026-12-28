@@ -34,7 +34,7 @@ pub(super) fn meaning(state: &State, id: &str) -> Vec<Message> {
 
 pub const COMMAND: Command = Command::new(&["key ask-program"], NODE, |given, call| {
     let Input { key: id, on } = Input::read(given)?;
-    let (state, from) = (Arc::clone(call.own()), From::now());
+    let (state, from) = (Arc::clone(call.own()), From::of(call.caller()));
     Ok(Outcome::later(move |caller| {
         let change = Change::AskProgram(on);
         as_sender(caller, from, |by| state.core.change(&id, change, by)).map_err(refused)?;

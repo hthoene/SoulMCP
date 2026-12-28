@@ -8,8 +8,9 @@ mod advancements;
 mod backups;
 mod bossbars;
 pub mod chat;
+pub mod command;
 mod config;
-mod datapacks;
+pub mod datapacks;
 mod entities;
 mod events;
 mod files;
@@ -135,6 +136,7 @@ const ALL: &[&[Entry]] = &[
     files::GROUP,
     game::GROUP,
     chat::GROUP,
+    command::GROUP,
     jobs::GROUP,
     log::GROUP,
     pages::GROUP,

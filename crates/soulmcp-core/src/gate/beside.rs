@@ -140,6 +140,9 @@ impl Gate {
                 limit,
                 since,
             } => self.poll(whose, ask, name, (*after, *limit, *since)),
+            Wish::Task(id) => self.task(whose, ask, id),
+            Wish::UpdateTask(id) => self.task(whose, ask, id).map(|_| Fields::new()),
+            Wish::CancelTask(id) => self.cancel_task(whose, ask, id),
             _ => Err(ask.wrong(404, code::METHOD, "There is no such method.")),
         }
     }
@@ -257,13 +260,15 @@ impl Gate {
     }
 }
 
-/// Takes a request that is no call. Programs ask for events all the time, each kind for itself, so
-/// that has a limit of its own and leaves the others alone.
+/// Takes a request that is no call. Programs ask for events all the time, each kind for itself, and
+/// how far their tasks are, so that has a limit of its own and leaves the others alone.
 pub(super) fn take(core: &Core, view: &View, usage: &Usage, ask: &Ask) -> Result<(), Wrong> {
     let taken = match &ask.wish {
         Wish::Call { .. } => Ok(()),
-        Wish::Poll { .. } if view.is_lifted(Lock::Limits) => Ok(()),
-        Wish::Poll { .. } => usage.poll(&core.settings.get().limits, Instant::now()),
+        Wish::Poll { .. } | Wish::Task(_) if view.is_lifted(Lock::Limits) => Ok(()),
+        Wish::Poll { .. } | Wish::Task(_) => {
+            usage.poll(&core.settings.get().limits, Instant::now())
+        }
         _ => other(core, view, usage),
     };
     taken.map_err(|full| ask.wrong(429, code::REQUEST, full.why()))

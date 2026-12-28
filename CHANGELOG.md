@@ -2,6 +2,29 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## 0.3.0
+
+- **Needs Soulshale 0.1.0-beta.41 or newer.** On beta.40 and older this version does not start.
+- **Only what somebody types on the console lifts locks:** a scheduled task, a function of a data pack or another plugin no longer can, nor give the level `full`, `never` or a new secret to a key that has more. The log calls such lines "console, not typed there".
+- **Data packs:** `datapacks.write` writes functions, loot tables, recipes, advancements and tags, and `datapacks.switch` switches a pack on or off. For `full`, and only with free commands (`commands.free`); a person is asked each time. The server reads the pack at once, and if it cannot, or dies meanwhile, the old version is back. A function can have only commands of the game that the key may run and nobody has to be asked about.
+- `files.write` and `files.move` no longer reach into data packs: `datapacks.write` does, with its checks.
+- **Functions between plugins:** with the new setting `functions.interfaces`, off by default, `full` can list and call what plugins offer each other, `plugins.api-list` and `plugins.api-call`. A person reads each call.
+- **Tasks of MCP:** in Claude Code from 2.1.304 on work that takes long goes on in the background, and `/tasks` shows how far it is. Other programs get jobs as before.
+- **Plugins on and off:** `plugins.enable` and `plugins.disable`, in the levels `operate` and `full`, also for keys that exist already. `plugins.load` loads a new plugin for Paper or Spigot without a restart, in `full` only. A person is asked each time and reads what needs the plugin; `/soulmcp key unlock <key> questions` on the console ends that for one key. No agent can switch SoulMCP itself. To take it away: `/soulmcp key deny <key> plugins.disable`.
+- `/soulmcp yes <number> always` no longer counts for `undo.run`, since an undo can do what a person is asked about each time.
+- **Commands under the name of the agent:** `command.run` runs a command of the server or a plugin and returns what it says, `command.help` has those a key may run. Each has to be allowed by name, `/soulmcp key allow <key> soulmcp.command.time`; without one a key does not have these functions. The agent is never the console, and the log names it. `op`, `stop`, `whitelist off` and others in `confirm.commands` always ask a person.
+- **Free commands are off,** also for `full`. With `commands.free` in the settings a key with the right `soulmcp.command.*` runs any command, each after a question. Read [what that means](docs/guide.md#commands) first.
+- `server.lag` measures for some seconds what takes the time of the ticks: worlds, chunks, kinds of entities, blocks and plugins. The levels from `look` on have it, also keys that exist already. While somebody measures on the console, or with `soulshale lag` in `commands.blocked`, it says so.
+- **Bans as they happen:** agents that may use `players.bans` can wait for `players.banned`, which tells every ban that is made, changed or lifted, whoever did it.
+- **Live lines of the log:** agents that may read the log can wait for `log.warned` and `log.written`. What is private is hidden as in `log.read`.
+- **Bans for a time:** `players.ban` takes `minutes`, and `/banlist` names the agent that has banned somebody. A ban that `undo.run` brings back has its end and its date again.
+- **Three new functions that no key has before you allow it,** except with `full`: `players.spawn-point` sets where players come back to life, `chat.delete` takes signed messages out of the chat, `backups.list` lists the backups. For example `/soulmcp key allow <key> chat.delete`. A key that may see it in `players.get` also reads the spawn point of a player.
+- `game.lookup` finds things by the name players read in English, such as `Block of Quartz`, and `advancements.list` has the titles of the game's own advancements.
+- `worlds.find` no longer holds up the ticks and searches as far as `/locate`.
+- `server.status` says on request what the memory is used for (`memory-parts`), and the reason of a planned restart. It also knows a restart that was planned before SoulMCP was loaded.
+- `backups.create` says why a backup has failed, and `undo.run` puts back how long the empty server waits until it pauses.
+- `plugins.list` says of all plugins, also those in Java and WebAssembly, whether they run and why not.
+
 ## 0.2.0 (2026-12-27)
 
 - **Look at your keys before you update: those of the level `operate`, also the ones you have already, can then change the pages of all plugins and the plots of SoulPlots as well.** Pages hold the settings of a plugin and what it looks after, such as regions or the items of a shop. To take that away, for each key: `/soulmcp key deny <key> pages.*` and `/soulmcp key deny <key> soulplots.*`. The level `build` gets the functions of SoulEdit; `/soulmcp key deny <key> souledit.*` takes them away.

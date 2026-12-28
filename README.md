@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/hthoene/SoulMCP/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulMCP?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
-  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.40%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.40 or newer"></a>
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.41%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.41 or newer"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
 </p>
@@ -57,7 +57,7 @@ SoulMCP » The agent helper waits for you:
 
 ## Start here
 
-You need a test server with [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.40 or newer, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
+You need a test server with [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.41 or newer, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
 
 **1. Install the plugin.** Download `soulmcp.soul` from the [releases](https://github.com/hthoene/SoulMCP/releases), copy it into `plugins/` and restart the server. The one file is for Linux and macOS (x86_64 and ARM64) and for Windows (x86_64). The builds for Windows and macOS have hardly been tried yet.
 
@@ -93,7 +93,7 @@ You can change your mind at any time, without connecting again: [the guide](docs
 | `/soulmcp no 12 not today` | no. The agent reads your reason |
 | nothing | after 10 minutes it is a no |
 | `soulmcp key ask-program helper on`, on the console | you can also answer in the window of Claude Code or Codex. Whoever sits there decides then |
-| `soulmcp key unlock helper questions`, on the console | this agent never asks again |
+| `soulmcp key unlock helper questions`, on the console | this agent never asks again. Only somebody who types there can do it |
 | `/soulmcp key lock helper questions` | it asks again |
 
 **To be honest:** without questions nobody stops a mistake. The agent deletes a world or bans everybody if it thinks that you want it, or if it falls for something a player has written. A deleted world can be brought back for 30 days; a sent message or a kick cannot. **And whoever may write files or install plugins can in effect do everything on your server,** which the level `full` includes: [more](docs/guide.md#files-and-plugins).
@@ -118,8 +118,8 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 
 | You can ask your agent to | |
 |---|---|
-| say why the server is slow, and what crowds it | there |
-| read the log and explain errors | there |
+| say why the server is slow: which world, chunk, animal, block or plugin | there |
+| read the log, explain errors, and wait for the next one | there |
 | show a world from above, count blocks, find a place to build | there |
 | load, change, delete and bring back worlds | there |
 | look after players: message, kick, ban, whitelist, teleport | there |
@@ -127,11 +127,14 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 | make a backup, restart the server, change its settings until the next restart | there |
 | look up recipes, enchantments, blocks and items | there |
 | find and correct mistakes in files and settings | there, with the level `full` |
-| install a plugin or a new version | there, with the level `full`. It counts from the next restart on |
+| install a plugin or a new version | there, with the level `full`. It counts from the next restart on; a new one for Paper or Spigot can be loaded at once |
+| switch plugins on and off, and say why one does not run | there |
 | use functions of other plugins | there, for plugins that [offer some](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md) |
 | take back what it has done | there, for most of what it changes |
-| run any command, switch plugins on and off, load them without a restart | waits for Soulshale |
-| build, plan tasks | planned |
+| run commands of the server and its plugins, under its own name | there, for [each command you allow](docs/guide.md#commands) |
+| write data packs, and switch them on and off | there, with the level `full` and [free commands](docs/guide.md#data-packs) |
+| build | there, with [SoulEdit](docs/guide.md#building) |
+| plan tasks | planned |
 
 [All functions](docs/reference.md#functions-for-agents), with the level that has them. Keys, rights, limits, the log and the emergency stop are there, too, and agents [on other machines](docs/remote.md).
 
@@ -156,6 +159,8 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 | <img src="https://raw.githubusercontent.com/hthoene/SoulEdit/main/docs/assets/logo.svg" width="32" alt=""> | [SoulEdit](https://github.com/hthoene/SoulEdit) | World editing: selections, brushes, schematics and undo |
 | <img src="https://raw.githubusercontent.com/hthoene/SoulGuard/main/docs/assets/logo.svg" width="32" alt=""> | [SoulGuard](https://github.com/hthoene/SoulGuard) | Region protection: who may build, use and fight where |
 | <img src="https://raw.githubusercontent.com/hthoene/SoulPlots/main/docs/assets/logo.svg" width="32" alt=""> | [SoulPlots](https://github.com/hthoene/SoulPlots) | Plots: worlds in which every player gets a place of their own |
+| <img src="https://raw.githubusercontent.com/hthoene/SoulWorlds/main/docs/assets/logo.svg" width="32" alt=""> | [SoulWorlds](https://github.com/hthoene/SoulWorlds) | Many worlds on one server, with portals and separate inventories |
+| <img src="https://raw.githubusercontent.com/hthoene/SoulPanel/main/docs/assets/logo.svg" width="32" alt=""> | [SoulPanel](https://github.com/hthoene/SoulPanel) | Set up your plugins in the browser: type a command, open the link |
 
 All of them work alone and know each other. More plugins: [soulshale.org/plugins](https://soulshale.org/plugins).
 

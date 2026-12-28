@@ -29,7 +29,7 @@ When was Otis_99 last here, and how much have they played? | players.get
 Around 500 70 500 in world the ground is full of dropped items, within about 30 blocks. Get rid of them. | entities.remove
 Kai has lost a chest in world, somewhere around -200 64 300. A sign above it says "Kais stuff". Find it. | world.search
 The group builders should have the right soulguard.bypass. | rights.change
-The server needs more and more memory. What for? | server.memory
+The server needs more and more memory. What for? | server.status
 Make a new, flat world called arena. | soulworlds.create
 TomTom should be allowed to build on plot 3;-2, too. | soulplots.trust
 The house between 10 64 10 and 30 80 34 in world is to be used again elsewhere later. Save it as house. | souledit.schematic-save
@@ -54,7 +54,7 @@ restore a backup | backups.restore
 restart server countdown | server.restart
 reboot | server.restart
 list plugins | plugins.list
-reload a plugin | plugins.switch
+reload a plugin | plugins.enable, plugins.disable
 server settings view distance | config.read, config.set, server.set
 ender chest contents | players.inventory
 give item to player | players.items
@@ -73,7 +73,7 @@ kill mobs in an area | entities.remove
 search sign text | world.search
 find chest | world.search
 permission group add | rights.change
-memory usage | server.memory, server.status
+memory usage | server.status
 create world flat | soulworlds.create
 trust player on plot | soulplots.trust
 save schematic | souledit.schematic-save
@@ -101,7 +101,7 @@ the server freezes every few seconds | server.lag, server.crowded, server.status
 is the whitelist switched on | players.whitelist
 what broke at 3 am | log.read
 make a snapshot of the worlds | backups.create
-turn off a plugin | plugins.switch
+turn off a plugin | plugins.disable
 increase the render distance | server.set, config.set
 what does Kai carry | players.inventory
 make it night in the world | worlds.set
@@ -137,7 +137,7 @@ how far is the backup | jobs.list, jobs.wait, backups.list
 abort the running backup | jobs.cancel
 
 # Those found of 40 that were written after the search was made (docs/specification.md 20.6).
-the server uses 9 GB, is that normal | server.memory, server.status
+the server uses 9 GB, is that normal | server.status
 remove all the cows near 100 64 100 | entities.remove
 is it raining in the nether world | worlds.get
 read what was written in chat yesterday | chat.read
@@ -172,3 +172,5 @@ change a setting of a plugin | pages.change, pages.list, config.set
 list the regions of the protection plugin | pages.list, pages.read
 is my change on the page saved | pages.saved
 press the button on the page | pages.press
+set the time to day with the command | command.run
+which commands of the server may you use? | command.help

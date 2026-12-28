@@ -33,8 +33,8 @@ const ID_LETTERS: usize = 8;
 pub enum By<'a> {
     /// Somebody who types on the console, which may give everything.
     Console,
-    /// The console from afar, over RCON or the control socket: as the console, but what only the
-    /// console may do it may not.
+    /// The console without anybody who types there, such as RCON or a scheduled task: as the console,
+    /// but what only the console may do it may not.
     Remote,
     /// A player, who gives only what they may do themself.
     Player {
@@ -94,6 +94,9 @@ struct Decided {
     /// The functions no key has.
     off: Rules,
     register: Arc<Register>,
+    /// Whether any command may be run with the right for it.
+    is_free: bool,
+    is_plain: bool,
 }
 
 /// All that decides.
@@ -120,6 +123,16 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) fn counts(functions: &Functions, plugin: &str) -> Option<bool> {
     let decided = functions.plugins.get(plugin).copied();
     decided.or_else(|| (functions.new == NewPlugins::Count).then_some(true))
+}
+
+/// Whether [`Functions::off`] closes all functions of a plugin, and with them the plugin.
+pub(crate) fn is_off(functions: &Functions, plugin: &str) -> bool {
+    let all = format!("{plugin}.");
+    functions.off.iter().any(|off| {
+        let off = off.strip_prefix(FUNCTION).unwrap_or(off);
+        let start = off.strip_suffix('*');
+        start.is_some_and(|start| all.starts_with(start))
+    })
 }
 
 fn text(key: &'static str, arg: impl Into<String>) -> Text {
@@ -228,6 +241,8 @@ impl Core {
             levels,
             off: Rules::new(off),
             register: Arc::new(register),
+            is_free: settings.commands.free,
+            is_plain: settings.functions.interfaces,
         });
         *self.decided.write().unwrap_or_else(PoisonError::into_inner) = decided;
         drop(sources);
@@ -342,14 +357,14 @@ impl Core {
             made: 0,
         });
         let decided = self.decided();
-        let rights = Rights::of(&key, &decided.levels);
+        let rights = rights_of(&key, &decided);
         let nothing_is_off = Rules::default();
         View::new(key, rights, Arc::clone(&decided.register), &nothing_is_off)
     }
 
     fn view_of(&self, key: Arc<Key>) -> View {
         let decided = self.decided();
-        let rights = Rights::of(&key, &decided.levels);
+        let rights = rights_of(&key, &decided);
         View::new(key, rights, Arc::clone(&decided.register), &decided.off)
     }
 
@@ -468,7 +483,7 @@ impl Core {
         let settings = self.settings.get();
         let looser = loosens(&change, key, &settings);
         let is_held = |held: &Held| key.held.contains(held);
-        let sees_private = |key: &Key| Rights::of(key, &self.decided().levels).sees_private();
+        let sees_private = |key: &Key| rights_of(key, &self.decided()).sees_private();
         if let (By::Player { .. }, Some(looser)) = (by, looser)
             && (key.ceiling.is_none() || is_held(&looser) || key.has_more())
         {
@@ -621,7 +636,7 @@ impl Core {
         let mut ceiling = key.ceiling.take();
         let known = ceiling.as_mut();
         let known = known.ok_or_else(|| text("key.of-console", key.name.clone()))?;
-        let rights = Rights::of(key, &self.decided().levels);
+        let rights = rights_of(key, &self.decided());
         if let Some(entry) = rights.beyond_functions(may) {
             return Err(text("key.not-held", entry.to_string()));
         }
@@ -676,6 +691,10 @@ impl Rights {
             entry.allows() && !is_open && (entry.is_group() || !may(entry.node()))
         })
     }
+}
+
+fn rights_of(key: &Key, decided: &Decided) -> Rights {
+    Rights::of(key, &decided.levels, decided.is_free, decided.is_plain)
 }
 
 /// What of a key a change loosens, if it does.

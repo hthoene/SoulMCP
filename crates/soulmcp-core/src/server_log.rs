@@ -104,6 +104,44 @@ pub struct Found {
     pub plugins: Vec<String>,
 }
 
+/// A line that the server has written just now, as agents may hear of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Live {
+    /// Who has written it, if a plugin has.
+    pub plugin: Option<String>,
+    /// What it says. What a key may not read is hidden in it only when it asks.
+    pub text: String,
+    /// Whether it tells who came or went, so that not everybody may know when.
+    pub is_coming: bool,
+}
+
+/// A line of the console for agents that wait for it, or `None` for one of the chat, which has a
+/// kind of event of its own. `plugin` is who has written it, empty for the server.
+pub fn live(plugin: &str, text: &str, is_player: &dyn Fn(&str) -> bool) -> Option<Live> {
+    // All plugins in Java come from one, each with its name in front.
+    let (plugin, text) = match plugin {
+        "" | "openbukkit" => {
+            let (name, text) = by(text);
+            (name.or(Some(plugin)).filter(|name| !name.is_empty()), text)
+        }
+        _ => (Some(plugin), text),
+    };
+    let about = About::of(text, is_player);
+    if about == About::Chat {
+        return None;
+    }
+    let is_own = plugin.is_some_and(|plugin| plugin.eq_ignore_ascii_case(own::PLUGIN));
+    Some(Live {
+        plugin: plugin.map(str::to_owned),
+        text: if is_own {
+            own::without_input(text)
+        } else {
+            text.to_owned()
+        },
+        is_coming: about == About::Coming,
+    })
+}
+
 /// What two entries have in common that say the same.
 type Same = (Level, Option<String>, String);
 
@@ -499,6 +537,28 @@ mod tests {
     fn texts(found: &Found) -> Vec<&str> {
         let texts = found.entries.iter().map(|entry| entry.text.as_str());
         texts.collect()
+    }
+
+    #[test]
+    fn a_live_line_is_no_chat_and_knows_its_plugin() {
+        let heard = |plugin, text| live(plugin, text, &|name| name == "Ann");
+        assert_eq!(heard("", "<Ann> hello"), None);
+        assert_eq!(heard("chat", "[VIP] Ann: hello"), None);
+        let line = heard("openbukkit", "[Shop] Cannot save: disk full").unwrap();
+        assert_eq!(
+            (line.plugin.as_deref(), line.text.as_str()),
+            (Some("Shop"), "Cannot save: disk full")
+        );
+        assert!(heard("", "Ann left the game").unwrap().is_coming);
+        // What an agent wants stands on the console for the person who is asked.
+        let asked = "[soulmcp] The agent a waits for you: Set 5 (shop.set)";
+        assert!(!heard("", asked).unwrap().text.contains("Set 5"));
+        let typed = heard("", "[soulmcp] a issued server command: /msg Ann secret").unwrap();
+        let shown = Hide::new(false).text(&typed.text);
+        assert!(
+            shown.contains("/msg") && !shown.contains("secret"),
+            "{shown}"
+        );
     }
 
     #[test]

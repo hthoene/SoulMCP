@@ -15,8 +15,8 @@ pub struct Ban {
     pub since: Option<u64>,
     /// Who has done it.
     pub by: String,
-    /// Until when, as the server writes it; `None` for ever.
-    pub until: Option<String>,
+    /// Until when, in seconds since 1970; `None` for ever.
+    pub until: Option<u64>,
     /// Why, if somebody has said so.
     pub reason: Option<String>,
 }
@@ -51,12 +51,16 @@ impl Ban {
             who,
             since: text("created").and_then(moment),
             by: text("source").unwrap_or_default().to_owned(),
-            until: text("expires")
-                .filter(|until| *until != "forever")
-                .map(|until| moment(until).map_or_else(|| until.to_owned(), time::text)),
+            // The server takes an end it cannot read for none, too.
+            until: text("expires").and_then(moment),
             reason: text("reason").map(str::to_owned),
         })
     }
+}
+
+/// Writes a time as the server has it in its lists.
+pub fn written(seconds: u64) -> String {
+    time::text(seconds).replace('T', " ").replace('Z', " +0000")
 }
 
 /// Reads `2026-12-25 16:01:07 +0100`.
@@ -151,7 +155,9 @@ mod tests {
         let entry = r#"{"ip":"198.51.100.7","expires":"2027-01-01 00:00:00 -0130"}"#;
         let ban = Ban::read(entry).unwrap();
         assert_eq!(ban.who, Banned::Address("198.51.100.7".to_owned()));
-        assert_eq!(ban.until.unwrap(), "2027-01-01T01:30:00Z");
+        let until = ban.until.unwrap();
+        assert_eq!(time::text(until), "2027-01-01T01:30:00Z");
+        assert_eq!(moment(&written(until)), Some(until));
         assert_eq!((ban.since, ban.reason), (None, None));
 
         for wrong in ["", "[]", "{}", r#"{"uuid":"7"}"#] {

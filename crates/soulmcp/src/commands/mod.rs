@@ -6,10 +6,10 @@ pub mod question;
 use soulkit::command::{Caller, Commands, Fault, Group, Kind, Offers, Sender};
 use soulkit::message::{Message, Text};
 use soulkit::uuid;
+use soulkit_server::sdk::server_commands;
 use soulmcp_core::core::By;
 use soulmcp_core::node::Entry;
 
-use crate::heard::is_line_remote;
 use crate::{Command, SoulMcp};
 
 soulkit::area! { Command: allow_plugin, functions, log, reload, start, status, stop, test, trust, undo, version }
@@ -24,16 +24,18 @@ const SOULMCP: Group<SoulMcp> = Group::new(&["soulmcp"]).alone("status");
 enum From {
     /// Typed here, by a player or on the console.
     Here,
-    /// Over RCON or the control socket.
+    /// As the console, but by nobody who types there: over RCON or the control socket, by a scheduled
+    /// task, a function or another plugin.
     Afar,
 }
 
 impl From {
-    fn now() -> Self {
-        if is_line_remote() {
-            Self::Afar
-        } else {
+    fn of(caller: &dyn Caller<SoulMcp>) -> Self {
+        // Only what the server says for certain counts as typed.
+        if caller.attended() == Some(true) {
             Self::Here
+        } else {
+            Self::Afar
         }
     }
 
@@ -41,14 +43,14 @@ impl From {
     fn console(self) -> String {
         let name = match self {
             Self::Here => "console",
-            Self::Afar => "console, from afar",
+            Self::Afar => "console, not typed there",
         };
         name.to_owned()
     }
 }
 
-/// Does something as whoever typed the command: the console may give everything, from afar all but
-/// what only the console may, a player only what they may do themself.
+/// Does something as whoever typed the command: the console may give everything, what
+/// nobody has typed there all but what only the console may, a player only what they may do themself.
 fn as_sender<T>(caller: &dyn Caller<SoulMcp>, from: From, run: impl FnOnce(By<'_>) -> T) -> T {
     let id = match (caller.sender(), from) {
         (Sender::Console, From::Here) => return run(By::Console),
@@ -136,6 +138,12 @@ impl Kind<SoulMcp> for Node {
             }
         }
         offers.add("soulmcp.see.private");
+        for command in server_commands().unwrap_or_default() {
+            offers.add(&format!(
+                "soulmcp.command.{}",
+                command.name.trim_start_matches('/')
+            ));
+        }
         for name in caller.own().core.settings.get().files.roots.keys() {
             offers.add(&format!("soulmcp.files.{name}"));
         }

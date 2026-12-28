@@ -40,6 +40,7 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
             "plugins.list",
             "scoreboard.read",
             "server.crowded",
+            "server.lag",
             "server.status",
             "soulguard.flags",
             "soulguard.may",
@@ -96,12 +97,16 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
         &[
             "backups.create",
             "bossbars.set",
+            "command.help",
+            "command.run",
             "config.read",
             "config.set",
             "entities.change",
             "entities.remove",
             "entities.spawn",
             "pages.*",
+            "plugins.disable",
+            "plugins.enable",
             "scoreboard.change",
             "soulmcp.page.change.*",
             "soulmcp.page.read.*",
@@ -118,7 +123,13 @@ const BUILT_IN: [(&str, Option<&str>, &[&str]); 6] = [
     (
         "full",
         None,
-        &["*", "soulmcp.files.*", "soulmcp.page.*", "soulmcp.world.*"],
+        &[
+            "*",
+            "soulmcp.command.*",
+            "soulmcp.files.*",
+            "soulmcp.page.*",
+            "soulmcp.world.*",
+        ],
     ),
 ];
 

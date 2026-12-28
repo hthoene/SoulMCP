@@ -30,6 +30,8 @@ record! {
 record! {
     /// Something that was said.
     pub struct Message {
+        /// Its number for chat.delete, if your key may delete it and it can be deleted.
+        id: Option<u64>,
         /// When.
         time: String,
         /// The player, or the agent.
@@ -108,7 +110,9 @@ impl Own for Read {
         })?;
         let found = chat.find(&wanted, |text| hide.text(text));
         drop(chat);
-        let message = |(_, said): (u64, Said)| Message {
+        let deletes = call.view.find("chat_delete").is_some();
+        let message = |(number, said): (u64, Said)| Message {
+            id: (deletes && said.signature.is_some()).then_some(number),
             time: time::text(said.at),
             by: said.by,
             agent: said.player.is_none(),

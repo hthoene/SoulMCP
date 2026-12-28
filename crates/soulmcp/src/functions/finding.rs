@@ -11,6 +11,7 @@ use serde_json::{Map, json};
 use soulkit::testing::folder;
 use soulkit_api::tools::{Class, Schema, Tool, json};
 use soulkit_api::{Unknown, Value as _};
+use soulmcp_core::commands::COMMAND;
 use soulmcp_core::core::{By, Change};
 use soulmcp_core::doors;
 use soulmcp_core::node::Entry;
@@ -116,6 +117,9 @@ fn ours_and(others: Vec<Source>) -> (State, String) {
         .core
         .create("all", "full", [0; 32], 0, By::Console)
         .unwrap();
+    // Without one it has none of the functions for commands.
+    let command = Change::Right(Entry::allowing(format!("{COMMAND}list")));
+    state.core.change(&id, command, By::Console).unwrap();
     (state, id)
 }
 

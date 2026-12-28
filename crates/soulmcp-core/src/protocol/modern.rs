@@ -11,6 +11,8 @@ use crate::told::unbase64;
 pub const VERSION: &str = "2026-07-28";
 
 const PREFIX: &str = "io.modelcontextprotocol/";
+/// The extension with which a call can go on as a task.
+pub const TASKS: &str = "io.modelcontextprotocol/tasks";
 /// What we call the question among those of a request. There is only this one.
 const QUESTION: &str = "question";
 
@@ -67,6 +69,20 @@ fn poll(params: &Map<String, Value>) -> Result<Wish, Wrong> {
     })
 }
 
+/// What only programs may ask that say they know tasks.
+fn needs_tasks() -> Wrong {
+    let text = "Your program has to say with this request that it knows tasks.";
+    let extensions = json!({ "extensions": { (TASKS): {} } });
+    Wrong::new(400, code::CANNOT, text).with(json!({ "requiredCapabilities": extensions }))
+}
+
+/// `tasks/get` and the like.
+fn task(params: &Map<String, Value>, wish: impl FnOnce(String) -> Wish) -> Result<Wish, Wrong> {
+    let id = params.get("taskId").and_then(Value::as_str);
+    let id = id.map(|id| wish(id.to_owned()));
+    id.ok_or_else(|| Wrong::new(400, code::PARAMS, "taskId has to be the id of a task."))
+}
+
 pub(super) fn read<'h>(
     head: impl Fn(&str) -> Option<&'h str>,
     method: &str,
@@ -105,6 +121,15 @@ pub(super) fn read<'h>(
     if !capabilities.is_some_and(Value::is_object) {
         return Err(missing("clientCapabilities"));
     }
+    let extensions = capabilities.and_then(|all| all.get("extensions"));
+    let knows_tasks = extensions.is_some_and(|all| all.get(TASKS).is_some_and(Value::is_object));
+    let is_about_tasks = method.starts_with("tasks/")
+        || params
+            .get("notifications")
+            .is_some_and(|kinds| kinds.get("taskIds").is_some());
+    if is_about_tasks && !knows_tasks {
+        return Err(needs_tasks());
+    }
     let wish = match method {
         "server/discover" => Wish::Discover,
         "subscriptions/listen" => {
@@ -117,12 +142,16 @@ pub(super) fn read<'h>(
         }
         "events/list" => list(Wish::Kinds, params)?,
         "events/poll" => poll(params)?,
+        "tasks/get" => task(params, Wish::Task)?,
+        "tasks/update" => task(params, Wish::UpdateTask)?,
+        "tasks/cancel" => task(params, Wish::CancelTask)?,
         other => common(other, params).unwrap_or_else(|| Err(unknown(other)))?,
     };
     // The head repeats what a request is about.
     let about = match wish {
         Wish::Call { .. } | Wish::Prompt { .. } | Wish::Poll { .. } => Some("name"),
         Wish::Read(_) => Some("uri"),
+        Wish::Task(_) | Wish::UpdateTask(_) | Wish::CancelTask(_) => Some("taskId"),
         _ => None,
     };
     if let Some(about) = about
@@ -143,6 +172,7 @@ pub(super) fn read<'h>(
     Ok(Read {
         client: client(meta(params, "clientInfo")),
         shows_questions: form::is_shown(capabilities),
+        knows_tasks,
         given,
         wish,
     })

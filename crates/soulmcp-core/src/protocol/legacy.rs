@@ -46,6 +46,7 @@ pub(super) fn read<'h>(
     Ok(Read {
         client: program,
         shows_questions,
+        knows_tasks: false,
         given: None,
         wish,
     })

@@ -58,7 +58,12 @@ pub struct Rules {
     pub sees_secrets: bool,
     /// Whether it may know of the log all there is in it.
     pub reads_logs: bool,
+    /// Whether it may bring files into data packs without datapacks.write, which looks at them.
+    pub fills_packs: bool,
 }
+
+/// The folder of data packs, below that of a world.
+const PACKS: &str = "datapacks";
 
 /// Ends of the names of copies people and programs keep beside a file.
 const COPIES: [&str; 8] = [
@@ -222,6 +227,21 @@ impl Rules {
             if let Some(name) = names.find(|name| !is_name(name)) {
                 return Err(Wrong::Name(name.clone()));
             }
+        }
+        Ok(())
+    }
+
+    /// Whether the key may bring something to a place, or change it there.
+    pub fn may_fill(&self, place: &Place) -> Result<(), Wrong> {
+        self.may_change(place)?;
+        let mut names = place.path().components();
+        let is_pack = names.any(|name| name.as_os_str().eq_ignore_ascii_case(PACKS));
+        if is_pack && !self.fills_packs {
+            return Err(Wrong::Refused(format!(
+                "{} belongs to data packs, whose functions run as the server. datapacks.write writes \
+                 their files and looks whether they work.",
+                place.shown
+            )));
         }
         Ok(())
     }

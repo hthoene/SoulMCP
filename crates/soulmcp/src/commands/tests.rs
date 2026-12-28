@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use soulkit::testing::{English, Somebody, check_commands, check_random_lines, folder, type_line};
+use soulkit::testing::{
+    English, Somebody, check_commands, check_languages, check_random_lines, folder, type_line,
+};
 use soulkit_api::tools::Tool;
 use soulmcp_core::node::FUNCTION;
 use soulmcp_core::register::Source;
@@ -15,6 +17,11 @@ fn english() -> English {
         "soulmcp",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang"),
     )
+}
+
+#[test]
+fn languages_fit() {
+    check_languages(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lang"));
 }
 
 /// A plugin with two functions and no key.
@@ -173,6 +180,23 @@ fn a_player_gives_only_what_they_have() {
 }
 
 #[test]
+fn what_nobody_has_typed_at_the_console_lifts_nothing() {
+    let state = state("untyped");
+    let mut console = Somebody::console(Arc::clone(&state));
+    says(&console, "/soulmcp key create helper look");
+    for attended in [Some(false), None] {
+        console.attended = attended;
+        let said = says(&console, "/soulmcp key unlock helper all");
+        assert!(said.contains("not by RCON"), "{said}");
+        let said = says(&console, "/soulmcp key level helper full");
+        assert!(said.contains("not by RCON"), "{said}");
+    }
+    console.attended = Some(true);
+    let said = says(&console, "/soulmcp key unlock helper secrets");
+    assert!(said.contains("secrets is lifted for helper"), "{said}");
+}
+
+#[test]
 fn only_a_player_who_has_read_the_question_lets_an_agent_build_for_them() {
     let state = state("trust");
     let console = Somebody::console(Arc::clone(&state));
@@ -283,6 +307,9 @@ fn people_answer_the_questions_of_agents() {
     let player = Somebody::player(Arc::clone(&state)).without(&kick);
     let said = says(&player, "/soulmcp yes 2");
     assert!(said.contains("yourself to agree"), "{said}");
+    for function in ["command.run", "undo.run"] {
+        assert!(soulmcp_core::doors::asks_each_time(function), "{function}");
+    }
     assert!(says(&console, "/soulmcp yes 2 always").contains("60 minutes"));
     assert!(says(&console, "/soulmcp yes 3").contains("may go on"));
     assert_eq!(state.gate.jobs.questions().len(), 0);

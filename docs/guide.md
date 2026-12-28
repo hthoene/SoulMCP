@@ -180,8 +180,36 @@ Some things are kept from every agent, also from one with the level `full`. You 
 - `soulmcp key unlock helper secrets` lifts one, `all` lifts all of them. The console says what each means.
 - `soulmcp key create helper full claude unlocked` makes a key with all of them lifted. The level still decides which functions it has: `look … unlocked` still changes nothing.
 - `/soulmcp key lock helper all` puts them back. `/soulmcp key rights helper` shows what is lifted.
-- **Only the console itself does this:** no player, not RCON and not the control socket of Soulshale. If the console in your panel is refused, it goes over one of these; type it where the server runs. The same holds for the level `full`, and for a new secret of a key that has either.
-- **Scheduled tasks and other plugins** can run lines as the console, and Soulshale does not tell SoulMCP which lines those are. Whoever may add tasks or plugins can lift locks.
+- **Only somebody who types on the console does this:** no player, not RCON, not the control socket of Soulshale, no scheduled task, no function and no other plugin. If the console in your panel is refused, it goes over one of these; type it where the server runs. The same holds for the level `full`, and for a new secret of a key that has either.
+
+## Commands
+
+An agent of the level `operate` or `full` can run commands of the server and its plugins, but only those you allow by name. *"Set the time to noon."* It runs them as itself, never as the console: players and the log see the name of its key.
+
+- **Allow one:** `/soulmcp key allow helper soulmcp.command.time`. That counts for all names of the command, `/tp` and `/teleport` alike, and opens nothing else. `/soulmcp key deny` takes it away. As long as a key has no command, it does not have the function at all.
+- **Prefer the other functions.** Kick, ban, teleport and settings have functions of their own, which check more and can often be taken back. What a command does cannot.
+- **Some ask a person each time:** `commands` in `[confirm]` of the settings has them, such as `op`, `stop` and `whitelist off`.
+- **Names only, no selectors:** `@a` and the like need free commands.
+- **Commands of plugins** agents get only if the plugin allows programs. For plugins for Paper and Spigot the server needs an Open Bukkit Layer that can do that. Such a plugin may ask for a permission: `/soulmcp key allow helper soulmcp.permission.essentials.heal`. Look first whether it asks at all: some let everybody who is not a player do everything.
+- **No operator for plugins:** only `soulmcp.permission.openbukkit.operator` makes plugins in Java take the agent for one. Many let an operator do everything, also what you have denied. Better give the single permissions.
+
+> **Free commands:** with `free = true` in `[commands]` of the settings, a key with the right `soulmcp.command.*`, which `full` has, runs any command. A person is asked each time. Such a key can do everything on your server in the end: what a function of a data pack does, the server does not check again, so not even `/soulmcp key deny helper soulmcp.command.ban` holds there. `execute`, `function` and others that run further commands count as free, too, and so does putting a command somewhere, such as a command block with `/setblock`.
+
+`/soulmcp` no agent can run, whatever its rights.
+
+### Data packs
+
+With free commands an agent of the level `full` can also write data packs and switch them on and off: *"Make a function that greets everybody, and run it at each start."* A person is asked each time.
+
+- **What a pack does, the server does.** So SoulMCP looks at each line first: only commands of the game which this key may run and about which nobody has to be asked. That refuses `op` and `stop`, all commands of plugins, and everything in which a command could hide.
+- **A mistake changes nothing.** The server reads the pack at once. If it cannot, or if it dies meanwhile, the old version is back, and the agent is told why. `undo.run` or `/soulmcp undo` bring back any earlier version for 30 days.
+- **All packs are loaded anew for it,** also what you have changed in others and not loaded yet, and the functions of `#minecraft:load` run again.
+- **Worlds, biomes, dimensions and enchantments** you put in yourself: they count from the next start on, and a mistake in them keeps the server from starting.
+- Without this: `/soulmcp key deny helper datapacks.*`.
+
+### Functions between plugins
+
+`interfaces = true` in `[functions]` of the settings lets agents of the level `full` call what plugins offer each other. Nobody has made that for agents, and SoulMCP cannot say what comes of it: read the plugin, the function and the values in the question, and say no if you do not know them. Leave it off unless a plugin's documentation tells you to use it.
 
 ## Building
 
@@ -218,8 +246,9 @@ Plugins that offer pages for [SoulPanel](https://github.com/hthoene/SoulPanel) o
 - **Files** are those in the folder of the server. Passwords stand there as `<hidden>` and stay as they are when the agent changes something beside them. For another folder: `roots` in `[files]` of the settings. A key without `full` then also needs `/soulmcp key allow <key> soulmcp.files.<name>`.
 - **Settings of the server** count from the next start on. The level `operate` can read and change them, too, without the right to files.
 - **Plugins** come from the sites in `plugins.sites`, or from a file you have put on the server. From `github.com` only files of a release count, since anybody can put others below the address of a project with a pull request. Look at the question: it says from which site, and what the plugin says of itself. If your settings pin plugins (`plugins.pins`), enter the hash of a new one first; the agent is told which.
-- **A plugin counts from the next restart on.** Switching one on or off and loading it without a restart waits for Soulshale; until then use `/plugins`.
-- **No agent shall do that,** whatever its level: `off = ["files.*", "plugins.install"]` in `[functions]`. One that shall only look: `/soulmcp key deny helper files.write`, and the same for `files.move`, `files.delete` and `plugins.install`.
+- **A plugin counts from the next restart on.** Only a new one for Paper or Spigot can be loaded at once, with `plugins.load`.
+- **Plugins on and off:** the level `operate` can do that, too. The question says what needs the plugin. What it protects is open while it is off, such as the regions of SoulGuard, and it stays off after a restart. No agent switches SoulMCP itself. Never for this agent: `/soulmcp key deny helper plugins.disable`.
+- **No agent shall do that,** whatever its level: `off = ["files.*", "plugins.install", "plugins.load"]` in `[functions]`. One that shall only look: `/soulmcp key deny helper files.write`, and the same for `files.move`, `files.delete` and `plugins.install`.
 
 ## What an agent sees
 
@@ -233,6 +262,7 @@ Plugins that offer pages for [SoulPanel](https://github.com/hthoene/SoulPanel) o
 ## Events, resources and prompts
 
 - **Let it wait for something:** *"Tell me when somebody joins"*, *"Watch for lag for the next hour"*. The agent calls `events.wait` again and again and hears it at once. It needs the right `events.wait` and the one of the function that would tell the same, such as `chat.read` for messages. The program has to stay open meanwhile.
+- **Errors as they happen:** *"Tell me about the next warning in the log."* An agent that may read the log can wait for warnings and errors, or for every line. The server passes lines on only while somebody waits. Passwords, addresses and what may be private are hidden as in `log.read`, and the chat is left out.
 - **Slow ticks** are told from 50 ms on: `slow-ms` in `[events]`.
 - **Ready-made tasks in Claude Code:** `/mcp__soulmcp__check` looks over the server, `/mcp__soulmcp__lag north` looks for what makes a place slow, `/mcp__soulmcp__player Alex` tells what a player did, `/mcp__soulmcp__build` builds. Codex does not show them; there a sentence of your own does the same.
 - **Put something into the talk in Claude Code:** `@soulmcp:soulmcp://server/status`, also `players`, `worlds`, `log/latest`, `log/warnings` and `map`. Codex reads them when you ask for it.

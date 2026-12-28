@@ -54,7 +54,8 @@ record! {
         missing: Vec<String> = Vec::new(),
         /// The SHA-256 of the file.
         sha256: String,
-        /// Always true: it counts from the next restart of the server on.
+        /// Always true: it counts from the next restart of the server on. A new one for Paper or
+        /// Spigot can be loaded before with plugins.load.
         needs_restart: bool,
         /// Until when undo.run can bring the old version back.
         kept_until: Option<String>,
@@ -324,7 +325,9 @@ impl Plan {
     fn note(&self) -> Option<String> {
         let mut notes = Vec::new();
         if self.is_off {
-            notes.push("It is switched off on this server; a person switches it on with /plugins.");
+            notes.push(
+                "It is switched off on this server; plugins.enable or a person switches it on.",
+            );
         }
         if !self.missing.is_empty() {
             notes.push("Install what is missing before the restart.");

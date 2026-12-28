@@ -238,16 +238,22 @@ Chooses whether an agent gets the whole list of its functions or searches in it.
 
 What agents can call, and the levels a key can begin with. `soulmcp key allow` and `deny` change it
 for a single key. Functions of other plugins are not here: `/soulmcp functions` lists them.
+`command.run` and `command.help` are there only for a key that may run a command:
+`soulmcp key allow <key> soulmcp.command.<name>`.
 
 | Function | Class | What it does | none | look | moderate | build | operate | full |
 |---|---|---|---|---|---|---|---|---|
 | `advancements.grant` | change | Gives a player an advancement or takes it away. As in the game everybody may read of it in the chat, and the player gets what it gives. undo.run restores the progress from before. |  |  | yes |  | yes | yes |
 | `advancements.list` | read | Advancements: which ones a player has made, and which are missing. |  | yes | yes | yes | yes | yes |
 | `backups.create` | change | Makes a backup, a safety copy of all loaded worlds, now, while the server goes on: buildings, chests and inventories. Plugins, their data and settings are not in it. The server keeps only the newest ones: a person has to agree if an old one goes that you have not made. |  |  |  |  | yes | yes |
+| `backups.list` | read | The backups of the server: when each safety copy was made, how large it is, and whether you have made it. |  |  |  |  |  | yes |
 | `bossbars.list` | read | The boss bars at the top of the screen that commands, plugins or you have made, and the players that see them. Those of a wither or a dragon are not among them. |  | yes | yes | yes | yes | yes |
 | `bossbars.set` | change | Shows a boss bar at the top of the screen, such as the progress of an event or a countdown, changes it or takes it away. undo.run makes it what it was. |  |  |  |  | yes | yes |
+| `chat.delete` | change | Takes messages of players out of the chat, such as insults or spam: nobody sees them any more. They stay in the log. It cannot be undone. |  |  |  |  |  | yes |
 | `chat.read` | read | What players have said in the chat, the newest last: the recent messages, those of one player, or what is new since your last look. Private messages are left out unless your key may see them. |  |  | yes |  | yes | yes |
 | `chat.say` | change | Says something in the chat to all players. They see your name and that you are an AI agent. players.message writes to single players, or shows a title. |  |  | yes |  | yes | yes |
+| `command.help` | read | The commands of the server and its plugins that your key may run with command.run, and how one of them is written. |  |  |  |  | yes | yes |
+| `command.run` | change | Runs a command of the server or a plugin as you, under the name of your key, and returns what it said. Prefer a function made for the purpose: it checks more and can be taken back. Your key needs a right for each command, and selectors such as @a need free commands. command.help has the commands you may run. |  |  |  |  | yes | yes |
 | `config.read` | read | What a setting of the server does and what it is set to, or all settings with a word: soulshale.toml and server.properties. What was changed since the start counts only from the next one on. |  |  |  |  | yes | yes |
 | `config.set` | danger | Changes a setting in the file of the server, which counts from its next start on. What counts at once, such as the view distance, server.set changes. The old file is kept for undo.run. A person has to agree. |  |  |  |  | yes | yes |
 | `datapacks.list` | read | The data packs of the server, whether each is on, and in which order they count. |  | yes | yes | yes | yes | yes |
@@ -263,7 +269,7 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `files.read` | read | Reads a text file, a long one in parts. Passwords, tokens and addresses of players stand there as <hidden> unless your key sees them. config.read has the settings with their explanation, log.read the log. |  |  |  |  |  | yes |
 | `files.search` | read | Finds a text in all files, such as a setting whose file you do not know. Only in text files, and not in what is hidden from your key. |  |  |  |  |  | yes |
 | `files.write` | danger | Writes a text file: a new one, a whole one, or another text for one passage. The old version is kept for undo.run. <hidden> stands for a secret you do not see: leave its line as it is, and the secret stays. Most plugins read a file only after a restart. Not for programs, which plugins.install puts in, nor for loaded worlds. A person has to agree. |  |  |  |  |  | yes |
-| `game.lookup` | read | Looks something up in this version of the game: how to craft an item, which enchantments fit on it, names and properties of blocks, items, entities, biomes and enchantments. Also what data packs have added. |  | yes | yes | yes | yes | yes |
+| `game.lookup` | read | Looks something up in this version of the game: how to craft an item, which enchantments fit on it, ids, English names and properties of blocks, items, entities, biomes and enchantments. Also what data packs have added. |  | yes | yes | yes | yes | yes |
 | `jobs.cancel` | change | Cancels a job of yours: stops work that still runs after the step it is in, or takes back a call that waits for a person. What has happened by then stays. | yes | yes | yes | yes | yes | yes |
 | `jobs.list` | read | Your jobs: what still runs, such as a backup, and how far it is, what waits for a person, and what has ended within the last hour. jobs.wait has the results. | yes | yes | yes | yes | yes | yes |
 | `jobs.wait` | read | Waits until a job of yours has ended, and answers what came of it, or how far it is. Call it again while the job still runs. What a person has to answer can take minutes: the result is kept for an hour, so you need not wait for it without a break. | yes | yes | yes | yes | yes | yes |
@@ -276,30 +282,35 @@ for a single key. Functions of other plugins are not here: `/soulmcp functions` 
 | `pages.press` | change | Presses a button on a page of a plugin, such as one that resets something or sends a test message. It cannot be taken back, so a person is asked first unless the plugin says it is harmless. |  |  |  |  | yes | yes |
 | `pages.read` | read | What the values on a page of a plugin are now: settings, or the objects there, such as regions, warps or the items of a shop. Finds objects by a text (search), by values (where) and in an order (sort). Each value has the path that pages.change wants. |  |  |  |  | yes | yes |
 | `pages.saved` | read | Whether what you have changed on a page of a plugin is on the disk by now. Only for an answer that says it is not. |  |  |  |  | yes | yes |
-| `players.ban` | change | Bans players, such as griefers, or addresses: they are sent away and cannot come back until players.unban. There are no bans with an end. A person has to agree if it is many players, an operator or an address. |  |  | yes |  | yes | yes |
+| `players.ban` | change | Bans players, such as griefers, or addresses: they are sent away and cannot come back until the time is over or players.unban. A person has to agree if it is many players, an operator or an address. |  |  | yes |  | yes | yes |
 | `players.bans` | read | Who is banned, players and addresses: since when, by whom and why. Addresses are numbers unless your key sees private data. |  | yes | yes | yes | yes | yes |
 | `players.find` | read | Finds players who have been here by a part of their name, whether they are online or not. players.get tells more of one. |  | yes | yes | yes | yes | yes |
 | `players.get` | read | Everything about one player, also if they are offline: when they were first and last seen, how long they have played, where they are, health, statistics such as deaths, and whether they are banned, on the whitelist or an operator. |  | yes | yes | yes | yes | yes |
 | `players.kick` | change | Kicks players out of the game: they are sent away with a reason and can join again at once. players.ban keeps them out. A person has to agree if it is many. |  |  | yes |  | yes | yes |
 | `players.list` | read | Who is online: world, position, mode, health and how fast their connection is. |  | yes | yes | yes | yes | yes |
 | `players.message` | change | Sends a message to one player, several or everybody in the game: in the chat, as a title, or as a line above the hotbar (action bar). In the chat they see that it comes from you, an AI agent. |  |  | yes |  | yes | yes |
+| `players.spawn-point` | change | Sets where players respawn after a death, or takes that away. players.get says where it is. A bed they sleep in later sets it anew. |  |  |  |  |  | yes |
 | `players.teleport` | change | Teleports players to another player, to a position, or to the spawn of a world. undo.run brings them back. A person has to agree if it is many. |  |  | yes |  | yes | yes |
 | `players.unban` | change | Lifts the ban of players or addresses (pardon): they can join again. Says who was not banned at all. |  |  | yes |  | yes | yes |
 | `players.whitelist` | change | The whitelist, the list of players who are allowed to join: says who is on it and whether it is on, adds players and removes them, and switches it on or off. |  |  | yes |  | yes | yes |
+| `plugins.disable` | danger | Switches a plugin off at once and for good, until plugins.enable. What it protects is open then. Plugins in Java that need it go off with it. Not for SoulMCP. A person has to agree. |  |  |  |  | yes | yes |
+| `plugins.enable` | danger | Switches a plugin on that is off, has failed or has crashed, without a restart if it can do that. A person has to agree. |  |  |  |  | yes | yes |
 | `plugins.install` | danger | Puts in a plugin or a new version of one: from an address on a site the owner has allowed, or from a file that is on the server already. It is checked first, and counts from the next restart on: server.restart. The version before is kept for undo.run. A person has to agree. |  |  |  |  |  | yes |
-| `plugins.list` | read | All plugins with version, kind and state, and why one has failed, as far as the log tells. Of plugins in Java and WebAssembly the server does not tell whether they run; log.read may. |  | yes | yes | yes | yes | yes |
+| `plugins.list` | read | All plugins with version, kind and state, and why one has failed. log.read may tell more. |  | yes | yes | yes | yes | yes |
+| `plugins.load` | danger | Loads a new plugin for Paper or Spigot whose .jar is in the folder plugins already, such as after plugins.install, without a restart. All others, and new versions of plugins that run, count from the next restart on. A person has to agree. |  |  |  |  |  | yes |
 | `scoreboard.change` | change | Gives scores, makes objectives and shows them in the sidebar of the scoreboard, makes teams with a color and a prefix, and puts players into them. |  |  |  |  | yes | yes |
 | `scoreboard.read` | read | The scoreboard: its objectives and teams, the scores of an objective with the highest first, those of one player, or who is in a team. |  | yes | yes | yes | yes | yes |
 | `server.crowded` | read | The loaded chunks with the most entities and blocks with data, such as hoppers, and what they are. If players say that it lags or stutters, farms and heaps of items that slow the server down show up here. |  | yes | yes | yes | yes | yes |
+| `server.lag` | read | Why the server lags, stutters or freezes: measures for some seconds and says what takes the time of the ticks: worlds, chunks with their place, kinds of entities, blocks and plugins. Measure while it is slow. |  | yes | yes | yes | yes | yes |
 | `server.restart` | danger | Restarts the server after a countdown that players see, or calls a planned restart off with cancel. The connection breaks then; when the server is back, last-restart in server.status says that it worked. What server.set has changed is as before after it. |  |  |  |  | yes | yes |
 | `server.set` | change | Changes settings of the server: message of the day, player limit, view distance, protected spawn, when it pauses while empty. It counts at once and until the next restart. A shorter view distance takes work off a slow server. A person has to agree if nobody else could join. |  |  |  |  | yes | yes |
-| `server.status` | read | How the server is doing: whether it keeps up, memory, processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
+| `server.status` | read | How the server is doing: whether it keeps up, what takes its memory (RAM), processor, players and worlds. Start here when something is slow; server.crowded says where many entities are. |  | yes | yes | yes | yes | yes |
 | `undo.list` | read | What you have done here and can take back, the newest first. undo.run does it. Plugins that build have an undo of their own. |  |  | yes | yes | yes | yes |
 | `undo.run` | change | Takes back something you have done, such as a deleted world or a changed game rule, by its number. What others have changed since then in the same place is lost. |  |  | yes | yes | yes | yes |
 | `world.block` | read | One block in full: its properties, the text of a sign, the items in a chest, the book on a lectern, its biome. world.blocks tells many. |  | yes | yes | yes | yes | yes |
 | `world.blocks` | read | The blocks of a box: how many of each kind, or each block layer by layer. world.map shows a place faster, world.heights finds one to build. |  | yes | yes | yes | yes | yes |
 | `world.heights` | read | The height of the ground in an area as a grid, with slope and water, and its flattest places: where can one build a house? |  | yes | yes | yes | yes | yes |
-| `world.map` | read | A picture of the ground from above, north at the top, with coordinates and players. Look here before you choose a place, and again after you have built. Darker water is deeper; brighter ground rises to the south. |  | yes | yes | yes | yes | yes |
+| `world.map` | read | A picture of an area from above, north at the top, with coordinates and players. Look here before you choose a place, and again after you have built. Darker water is deeper; brighter ground rises to the south. |  | yes | yes | yes | yes | yes |
 | `world.put-block` | change | Puts a single block at a position, such as a chest or a sign with text, or air. undo.run brings back what it was. |  |  |  | yes | yes | yes |
 | `world.search` | read | Finds what stands nearest: a kind of block, containers and others that hold something, or a text on a sign, in a name or a book. Also far from all players. worlds.find finds villages and biomes, entities.list animals. |  | yes | yes | yes | yes | yes |
 | `world.view` | read | A picture of a house or whatever else you have made, at an angle or through the eyes of a player in front of it. In the colours of maps, without textures, wild grass, animals and players. |  | yes | yes | yes | yes | yes |
@@ -337,8 +348,11 @@ They have no right of their own: a key has each with the functions it needs. Who
 | `players.left` | A player leaves. | `players.list` |
 | `players.died` | A player dies. | `players.list` |
 | `players.advanced` | A player gets an advancement. | `advancements.list` |
+| `players.banned` | A player or an address is banned, or a ban is changed or lifted. A ban that runs out is not told. | `players.bans` |
 | `players.commanded` | A player types a command. | `log.read` |
 | `chat.said` | A player writes in the chat. | `chat.read` |
+| `log.warned` | The server or a plugin writes a warning or an error into the log. | `log.read` |
+| `log.written` | The server or a plugin writes anything into the log, warnings and errors too. The chat is not in it. | `log.read` |
 | `server.slow` | Ticks get slow, stay slow for another minute, or are all right again. | `server.status` |
 | `server.restart` | A restart is planned or called off. | `server.status` |
 | `server.backup` | A backup has ended, well or not. | `server.status` |
@@ -425,6 +439,7 @@ Functions for agents.
 | `new` | `"all"` | Whether functions of a plugin that is not in the list below count at once ("all"), or wait for /soulmcp allow-plugin ("ask"). A key needs the right for them in any case. |
 | `plugins` | `{}` | Plugins whose functions count or not: { shop = true, casino = false }. /soulmcp allow-plugin changes this. |
 | `class` | `{}` | Other classes than the functions give themselves: { "shop.price" = "read" }. read changes nothing, change can be undone, danger asks a person first. |
+| `interfaces` | `false` | Whether agents may call what plugins offer each other, not agents: plugins.api-list and plugins.api-call, which only the level full has. SoulMCP cannot tell what such a function does, so a person is asked each time. |
 | `short-from` | `500` | From so many functions on that a key may use, every agent gets the short list and searches for the others, also Claude Code, which otherwise gets all: it reads the descriptions only when it needs them, but the names always, and those of 500 functions are as long as the whole short list. An agent that is connected keeps what it has until there are twice as many. 0 means never. /soulmcp key view decides for one key. |
 
 ### `[confirm]`
@@ -434,10 +449,20 @@ Questions to a person before an agent does something.
 | Setting | Default | What it does |
 |---|---|---|
 | `default` | `"danger"` | What new keys ask for: "danger", "all" (changes too), "after-foreign-text" (changes too, for half an hour after the agent has read text of strangers). Only the console can switch the questions off, for a single key: /soulmcp key unlock. |
+| `commands` | `["ban-ip", "deop", "op", "pardon-ip", "reload", "restart", "save-off", "soulshale", "stop", "whitelist off"]` | Commands about which a person is always asked, also where a key may run them by name: "op" for all lines that begin so, "whitelist off" only for these. Free commands and those that run others always ask. |
 | `wait-minutes` | `10` | Minutes until a question without an answer means no. |
 | `always-minutes` | `60` | Minutes for which "always" agrees to the same function for the same key. |
 | `players` | `5` | Players an agent may kick, ban, let in, move or put on the whitelist without a question, in one call or in several within players-minutes. 0 asks for each. |
 | `players-minutes` | `10` | Minutes for which these players are counted. |
+
+### `[commands]`
+
+Commands of the server and its plugins that agents run with command.run, always under the name of the key and never as the console. A key needs the right soulmcp.command.\<name> for each.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `free` | `false` | Whether the right soulmcp.command.\* counts, with which a key runs any command, also those that run others. Such a key can do everything here in the end, and a person is asked each time. |
+| `nested` | `["debug", "execute", "function", "return", "schedule", "sudo", "test"]` | Commands that run others, so that their name does not tell what happens. A key may run them only while free is on. |
 
 ### `[limits]`
 

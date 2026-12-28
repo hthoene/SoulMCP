@@ -92,7 +92,7 @@ pub fn person(call: &Call<'_, SoulMcp>) -> String {
             let name = call.caller().player_name(id);
             name.unwrap_or_else(|| soulkit::uuid::write(id))
         }
-        _ => From::now().console(),
+        _ => From::of(call.caller()).console(),
     }
 }
 

@@ -80,6 +80,7 @@ pub fn rules(call: &Call<'_>) -> Result<Rules, Stop> {
         sees_own: is_open(Lock::OwnFolder),
         writes_loaded: is_open(Lock::LoadedWorlds),
         sees_secrets: is_open(Lock::Secrets),
+        fills_packs: call.is_by_person(),
         reads_logs: sees_private && view.function("chat.read").is_some(),
     })
 }

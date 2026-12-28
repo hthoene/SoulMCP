@@ -108,16 +108,11 @@ fn put(
         let data = if new.data.is_empty() {
             Compound::new()
         } else {
-            // The server refuses data that say where they belong.
-            let mut data = Compound::from_bytes(&new.data).map_err(failed)?;
-            for name in ["id", "x", "y", "z"] {
-                data.remove(name);
-            }
-            data
+            Compound::from_bytes(&new.data).map_err(failed)?
         };
         let is_put = world.set_block_with_data(at, state, &data);
         if !is_put.map_err(failed)? {
-            let why = "The server does not take this block with what it holds. Nothing was done.";
+            let why = "This place is above or below the world. Nothing was done.";
             return Err(Stop::Failed(why.to_owned()));
         }
         now(world, ctx, at)

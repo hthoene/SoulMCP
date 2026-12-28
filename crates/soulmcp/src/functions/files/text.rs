@@ -50,7 +50,7 @@ impl Text {
     pub fn open(call: &Call<'_>, path: &str) -> Result<Self, Stop> {
         let rules = rules(call)?;
         let mut place = rules.find(path, true).map_err(wrong)?;
-        rules.may_change(&place).map_err(wrong)?;
+        rules.may_fill(&place).map_err(wrong)?;
         if is_program(&place.name) {
             return Err(Stop::Refused(format!(
                 "{} is a program by its name. plugins.install puts plugins where they belong.",

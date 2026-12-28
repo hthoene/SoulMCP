@@ -80,7 +80,7 @@ pub(super) fn turn(
     (command, change): (&'static str, fn(Vec<Lock>) -> Change),
     said: impl FnOnce(&[&'static About], &Message) -> Vec<Message> + Send + 'static,
 ) -> Outcome<SoulMcp> {
-    let (state, from) = (Arc::clone(call.own()), From::now());
+    let (state, from) = (Arc::clone(call.own()), From::of(call.caller()));
     Outcome::later(move |caller| {
         let change = change(locks.iter().map(|about| about.lock).collect());
         as_sender(caller, from, |by| state.core.change(&id, change, by)).map_err(refused)?;
