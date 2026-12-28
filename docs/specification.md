@@ -2,7 +2,7 @@
 
 SoulMCP is a native Soulshale plugin. It lets an AI agent (Claude, Codex, ChatGPT, Gemini, an editor, a program of one's own) work on a Minecraft server through the Model Context Protocol (MCP), as far as the owner of the server allows. Other plugins add functions of their own.
 
-State: 2026-12-27, version 0.3.0. MCP revision 2026-07-28; Soulshale at `2b49b4b63` (`dev` after beta.40); SoulKit 0.9.0. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is built; section 20.5 has its results.
+State: 2026-12-28, version 0.3.0. MCP revision 2026-07-28; Soulshale 0.1.0-beta.41; SoulKit 0.9.0. Soulshale's advice on where this belongs is worked in (architecture 15). The trial (S1) is built; section 20.5 has its results.
 
 ## Contents
 
@@ -359,7 +359,7 @@ Some things are kept from every key, also from one with the level `full`. Each o
 | | Why |
 |---|---|
 | Its secrets stand as `<redacted>` in all its answers, and only somebody who types on the console changes them, the folders and address of backups, and `commands.blocked` | the lock of its owner against plugins and scheduled tasks. The files themselves are open to a plugin, so `server-settings` can go that way |
-| Commands as the agent, free or by name | there, since the one after beta.40 |
+| Commands as the agent, free or by name | there, since beta.41 |
 
 **What runs as the console without being typed there** (RCON, the control socket, scheduled tasks, functions of data packs, other plugins) may do what the console may, except what only the console may: lift a lock (also by `confirm = never` or the right `soulmcp.see.private`), give the level `full`, let the program of a key be asked (7.2), and give more or a new secret to a key that has one of these. Soulshale says of each line whether somebody has typed it (`Invocation::attended`). The refusal stands on the console, and an RCON client reads it, too, also when the command ends beside the tick.
 

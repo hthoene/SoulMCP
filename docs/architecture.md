@@ -438,11 +438,11 @@ Their answer describes `dev` as read, is advice and no promise. What the plan re
 | Point | Advice | In the plan |
 |---|---|---|
 | Place | a native plugin, off by default, on `127.0.0.1`; no control socket, no RCON | as planned: without a key nothing listens |
-| Agent as sender | partly there; an issue is welcome | there after beta.40: a program with a name, rights and output of its own, never the console |
+| Agent as sender | partly there; an issue is welcome | there since beta.41: a program with a name, rights and output of its own, never the console |
 | Rights without a player | not there; no invented UUIDs; SoulMCP keeps rights and groups itself, everything denied until allowed | section 6; our first idea of a UUID for each key is dropped |
 | Functions of other plugins | `interop`, an agreement `<plugin>:tools` with `describe`, changing ones restricted, pass on the agent's name, never repeat after `Unclear` | section 8, all taken over |
 | Administration | few calls; much only as commands | specification 12, column *Today*; fixed commands with (a) |
-| Live console lines | there after beta.40 | `log.warned` and `log.written`; `log.read` reads the file for what was before |
+| Live console lines | there since beta.41 | `log.warned` and `log.written`; `log.read` reads the file for what was before |
 | Installing | file and `plugins load`; pins keep refusing | specification 12.9; native plugins need a restart |
 | Pictures | from above in the plugin; no 3D in the server | section 9; both are made in the plugin |
 | Safety | a list *never*, a list *only after a person agreed*, free lines off by default, hashed keys, limits, a log of our own | specification 7.3: *never* is the default, as locks, and the owner decides |
@@ -453,31 +453,31 @@ Checked at `aef2b5cf3`. None of these is worked around. Soulshale has answered t
 
 | | Missing | Needed for | Weight | Answer |
 |---|---|---|---|---|
-| **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest** | there: `NewProgram`, `soulshale.commands` 1.16, after beta.40 |
-| **(b)** | live console lines in batches | waiting for warnings and errors | middle | there: `event::ServerLog`, `soulshale.events` 1.96, after beta.40 |
-| **G3** | list of all plugins with state and error; on, off, load as calls | `plugins.list`, `plugins.enable`, `plugins.disable`, `plugins.load` | middle | there: `plugins::all`, `set_enabled` and `load`, `soulshale.lifecycle` 1.3, after beta.40 |
-| **G4** | named backup, restore as calls | the same | low once (a) is there | the list is there: `backups::list`, `soulshale.backups` 1.0, after beta.40, `backups.list`. The rest: yes, as a part of a larger plan for backups; named ones are never rotated away |
-| **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle | there: `server::report`, `soulshale.server` 1.20, after beta.40. A measurement begins with `server::start_lag` (1.21), and `ReportFinish` (`soulshale.events` 1.103) tells its end: `server.lag`. `server.status` has the parts of the memory; `profile` is for people who write plugins |
+| **(a)** | a command sender that a plugin opens, with name, level, permission answer and output | `command.run` and all functions that Soulshale has only as commands | **highest** | there: `NewProgram`, `soulshale.commands` 1.16, since beta.41 |
+| **(b)** | live console lines in batches | waiting for warnings and errors | middle | there: `event::ServerLog`, `soulshale.events` 1.96, since beta.41 |
+| **G3** | list of all plugins with state and error; on, off, load as calls | `plugins.list`, `plugins.enable`, `plugins.disable`, `plugins.load` | middle | there: `plugins::all`, `set_enabled` and `load`, `soulshale.lifecycle` 1.3, since beta.41 |
+| **G4** | named backup, restore as calls | the same | low once (a) is there | the list is there: `backups::list`, `soulshale.backups` 1.0, since beta.41, `backups.list`. The rest: yes, as a part of a larger plan for backups; named ones are never rotated away |
+| **G5** | results of `lag`, `profile`, `memory` as data | the same; numbers are safer than text here | middle | there: `server::report`, `soulshale.server` 1.20, since beta.41. A measurement begins with `server::start_lag` (1.21), and `ReportFinish` (`soulshale.events` 1.103) tells its end: `server.lag`. `server.status` has the parts of the memory; `profile` is for people who write plugins |
 | **G6** | settings: catalogue, set, secret or not, needs a restart; the same for the schedule | the same | middle | yes, large, not scheduled; a secret is named without its value, several settings change in one call |
 | **G7** | encrypted HTTP for plugins on the game's port | rented servers with one port | middle | yes, later and small: the owner gives certificate and key as files, without them it is off. Not through Soulshale's tunnel |
 | **G8** | a connection to a plugin wakes the sleeping server | agents at night | | **no**, struck from the plan: every scanner of ports would wake it. Who wants agents at night switches the sleep off or uses `server.keep_awake` |
-| **G9** | a ban with an end and a source | `players.ban` for a time | low | there: `server::ban` with `Ban`, `soulshale.server` 1.17, after beta.40. With `Ban::created` (1.18) one that is taken back keeps its date |
+| **G9** | a ban with an end and a source | `players.ban` for a time | low | there: `server::ban` with `Ban`, `soulshale.server` 1.17, since beta.41. With `Ban::created` (1.18) one that is taken back keeps its date |
 | **G11** | reading the texts of `Player::client` without `unsafe` | the address of a player in `players.list`, for keys with `soulmcp.see.private` | low | on `dev`: `Player::client_details()`, comes with the next release |
 | **G12** | since when the server runs | `server.status` | low | on `dev`: `server::uptime()`, comes with the next release |
 | **G10** | texts and schema in the list of functions plugins offer | plugins without `<plugin>:tools` | low | no: `describe` of the agreement (section 8) is enough and stays; the SDK writes it now (`offer_tools`) |
 | **G13** | subscribing to an event of another plugin after `load` in the SDK; the server itself allows it | hearing from plugins that are only found later | low, orders do without | there: `ctx.on_plugin_event`, SDK 2.2.0; not needed, orders stay |
-| **G14** | the current `pause-when-empty-seconds` | undo of `server.set`, and saying how it was | low | there: `pause_when_empty`, `soulshale.server` 1.16, after beta.40 |
-| **G15** | how far a backup is, and an answer when none begins | `backups.create` as a job | low | why one has failed is there (`reason`, `soulshale.events` 1.89, after beta.40); the rest is handed on |
+| **G14** | the current `pause-when-empty-seconds` | undo of `server.set`, and saying how it was | low | there: `pause_when_empty`, `soulshale.server` 1.16, since beta.41 |
+| **G15** | how far a backup is, and an answer when none begins | `backups.create` as a job | low | why one has failed is there (`reason`, `soulshale.events` 1.89, since beta.41); the rest is handed on |
 | **G16** | the statistics of a player who is away | `players.get`; until then it reads the file of the game | low | handed on |
-| **G17** | the names on the whitelist | `players.whitelist` finds the names of those who have never been here only while the server remembers them | low | calls without `unsafe` are there (`server::ban_ip`, `add_to_whitelist`, `set_whitelist_on`), after beta.40; the names are handed on |
-| **G18** | reading an advancement in the SDK | `advancements.list` | low; one file reads the record of the ABI with `unsafe` | reported; for recipes there: `Recipe::get`, after beta.40 |
-| **G19** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup`, `advancements.list` | low | there: `translations::vanilla`, `soulshale.translations` 1.1, after beta.40 |
-| **G20** | whether a line of the console was typed there, for commands and `ServerCommand` | lifting locks and other things only the console may do | high | there: `Invocation::attended`, `soulshale.commands` 1.17, after beta.40. `From::of` in `commands/mod.rs` asks it |
+| **G17** | the names on the whitelist | `players.whitelist` finds the names of those who have never been here only while the server remembers them | low | calls without `unsafe` are there (`server::ban_ip`, `add_to_whitelist`, `set_whitelist_on`), since beta.41; the names are handed on |
+| **G18** | reading an advancement in the SDK | `advancements.list` | low; one file reads the record of the ABI with `unsafe` | reported; for recipes there: `Recipe::get`, since beta.41 |
+| **G19** | Minecraft's own names of blocks, items and the like, which the server has in English | `game.lookup`, `advancements.list` | low | there: `translations::vanilla`, `soulshale.translations` 1.1, since beta.41 |
+| **G20** | whether a line of the console was typed there, for commands and `ServerCommand` | lifting locks and other things only the console may do | high | there: `Invocation::attended`, `soulshale.commands` 1.17, since beta.41. `From::of` in `commands/mod.rs` asks it |
 | **G21** | `Invocation` of the SDK does not hand on `Sender::answer` of the ABI, with which a plugin knows a remote line in the command itself and answers it later | answers of our commands reach an RCON client; the event is not needed to refuse a remote line | middle | text ready |
-| **G22** | searching structures and biomes from any thread, or in parts | `worlds.find` without holding up a tick | middle | there: `World::locate_structure` and `locate_biome`, `soulshale.worlds` 1.29, after beta.40. While a plugin listens to such searches they still run in the tick |
-| **G23** | why `set_block_with_data` answers `false` | `world.put-block` and its undo | low | there: the place in the data is ignored, and anything else wrong is an error that names it, after beta.40 |
-| **G24** | reading and setting where a player comes back to life | `players.spawn-point` | middle | there: `respawn_point`, `soulshale.players` 1.34, after beta.40 |
-| **G25** | the signature of a chat message in its event, which `Players.delete_chat` needs | `chat.delete` | low | there: `soulshale.events` 1.93, after beta.40 |
+| **G22** | searching structures and biomes from any thread, or in parts | `worlds.find` without holding up a tick | middle | there: `World::locate_structure` and `locate_biome`, `soulshale.worlds` 1.29, since beta.41. While a plugin listens to such searches they still run in the tick |
+| **G23** | why `set_block_with_data` answers `false` | `world.put-block` and its undo | low | there: the place in the data is ignored, and anything else wrong is an error that names it, since beta.41 |
+| **G24** | reading and setting where a player comes back to life | `players.spawn-point` | middle | there: `respawn_point`, `soulshale.players` 1.34, since beta.41 |
+| **G25** | the signature of a chat message in its event, which `Players.delete_chat` needs | `chat.delete` | low | there: `soulshale.events` 1.93, since beta.41 |
 | **G27** | check a data pack without switching it on, start-only registries included; switch and reload by a call whose caller hears how it ended | `datapacks.write` for dimensions, biomes and the like; today `/reload` and `/datapack` run as the agent and the next `ResourcesReloaded` counts as ours | middle | text ready |
 
 Events to agents (MC12) needed nothing new. What came with (b) are the lines of the log, `log.warned` and `log.written` (R99).

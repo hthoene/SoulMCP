@@ -4,7 +4,7 @@ Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises
 
 ## 0.3.0
 
-- **Needs a Soulshale newer than 0.1.0-beta.40.** On beta.40 and older this version does not start.
+- **Needs Soulshale 0.1.0-beta.41 or newer.** On beta.40 and older this version does not start.
 - **Only what somebody types on the console lifts locks:** a scheduled task, a function of a data pack or another plugin no longer can, nor give the level `full`, `never` or a new secret to a key that has more. The log calls such lines "console, not typed there".
 - **Data packs:** `datapacks.write` writes functions, loot tables, recipes, advancements and tags, and `datapacks.switch` switches a pack on or off. For `full`, and only with free commands (`commands.free`); a person is asked each time. The server reads the pack at once, and if it cannot, or dies meanwhile, the old version is back. A function can have only commands of the game that the key may run and nobody has to be asked about.
 - `files.write` and `files.move` no longer reach into data packs: `datapacks.write` does, with its checks.

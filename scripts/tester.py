@@ -11,7 +11,7 @@ import time
 from project import ROOT
 from server import CACHE
 
-REV = "a1f9c2b6404334b442e6079a8dc3e2a8f159f476"
+REV = "651d95b904205024a0407cd3e122d96224aae177"
 
 # Trials side by side ask for the program at the same time.
 BUILDS = threading.Lock()
