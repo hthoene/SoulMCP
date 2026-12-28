@@ -23,7 +23,7 @@ import time
 
 import tester
 from agents import Place, until
-from building import ANNA, NOBODY, Builder, box, running, up
+from building import ANNA, HUGE, NOBODY, Builder, box, running, up
 from project import TARGET
 from server import build, trials
 
@@ -48,7 +48,7 @@ REGIONS = """regions:
 PLOTS = {"world;1;1": {"owner": NOBODY}, "world;3;1": {"owner": ANNA}}
 # So that nothing asks and nothing hides what is said twice.
 TEXTS = {
-    "souledit/config.toml": "[api]\nmax-changed-blocks-of-agents = -1\n",
+    "souledit/config.toml": HUGE,
     "soulguard/worlds/world/regions.yml": REGIONS,
     "soulplots/config.toml": "messages.repeat-after-ms = 0\n",
     "soulplots/worlds.toml": AREA,
