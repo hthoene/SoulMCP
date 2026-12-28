@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 
 use soulkit_api::record;
 use soulkit_api::tools::Tool;
-use soulkit_server::sdk::{data_dir, warn};
+use soulkit_server::sdk::{PackChange, PackProblem, data_dir, warn};
 use soulmcp_core::commands::Commands;
 use soulmcp_core::gate::Call;
 use soulmcp_core::hide;
@@ -15,9 +15,10 @@ use super::super::tick::failed;
 use super::super::undo::again;
 use super::super::{Own, Reply};
 use super::change::{
-    Pack, RELOADS, also_in_others, asked, effects, id, may_change, name_of, shown,
+    AT_START, Pack, RELOADS, also_in_others, asked, effects, for_start, id, left_out, may_change,
+    name_of, shown,
 };
-use super::reload::{End, alone, complaints, on, run};
+use super::reload::{End, How, alone, check, on, run, told};
 
 record! {
     /// Which pack.
@@ -41,6 +42,11 @@ record! {
         on: bool,
         /// Its number in the order, if it is on.
         order: Option<u32>,
+        /// What of it counts only from the next start of the server on, if anything.
+        from_next_start: Option<String>,
+        /// What the server has left out of any pack that is on, and why. None of it is in this one if
+        /// that was switched on.
+        left_out: Vec<String> = Vec::new(),
         /// The number for undo.run.
         undo: Option<u64>,
     }
@@ -51,23 +57,20 @@ pub struct Switch;
 /// All that is known before it happens.
 struct Plan {
     name: String,
-    /// The line for the server.
-    line: String,
+    /// The line for the server if it shall have a place of its own in the order.
+    line: Option<String>,
     /// The pack behind it now, for the way back.
     next: Option<String>,
-    /// The ids in it, if it is switched on.
-    ids: Vec<String>,
-    /// Where it is, if it is a folder.
+    /// The pack, if it is switched on.
     pack: Option<Pack>,
+    /// Whether some of it is only read at a start.
+    is_for_start: bool,
     question: Question,
 }
 
 /// Looks whether an agent may switch a pack on: all in it has to be what it could have written.
-fn look_into(
-    call: &Call<'_>,
-    commands: &Commands,
-    pack: &Pack,
-) -> Result<(Vec<String>, String), Stop> {
+/// Answers what a person has to know of it.
+fn look_into(call: &Call<'_>, commands: &Commands, pack: &Pack) -> Result<String, Stop> {
     let name = &pack.name;
     let no = |why: String| {
         Stop::Refused(format!(
@@ -92,7 +95,7 @@ fn look_into(
     for path in pack.files.keys().filter(|path| path.starts_with("data/")) {
         let part = Part::of(path).map_err(|_| {
             no(format!(
-                "{} counts from the next start on only, or nobody can look into it. {person}",
+                "{} is nothing an agent can look into. {person}",
                 hide::line(path, 200)
             ))
         })?;
@@ -143,11 +146,7 @@ fn look_into(
     let paths: Vec<_> = pack.files.keys().collect();
     others.extend(also_in_others(name, &paths)?);
     says.push_str(&effects(&others));
-    let ids = parts.into_iter().filter_map(|(part, _)| match part {
-        Part::Function(id) | Part::Json(id) | Part::Tag { id, .. } => Some(id),
-        Part::Meta => None,
-    });
-    Ok((ids.collect(), says))
+    Ok(says)
 }
 
 fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
@@ -163,18 +162,20 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
     }
     let next = place.and_then(|place| all.get(place + 1)).cloned();
     if !input.on {
-        // It can be a zip file, too: nothing of it is needed.
+        // It can be a zip file, too: little of it is needed.
+        let is_for_start = Pack::look(name).is_ok_and(|pack| for_start(pack.files.keys()));
         let text = format!(
-            "Switch off the data pack {}. Other packs may need what is in it. {RELOADS}",
-            shown(name)
+            "Switch off the data pack {}. Other packs may need what is in it.{} {RELOADS}",
+            shown(name),
+            at_start(is_for_start)
         );
         return Ok(Plan {
-            line: format!("datapack disable \"{full}\""),
+            line: None,
             question: Question::from(text).with_facts([format!("{full} on")]),
             name: name.to_owned(),
             next,
-            ids: Vec::new(),
             pack: None,
+            is_for_start,
         });
     }
     let before = input.before.as_ref();
@@ -185,25 +186,35 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
         )));
     }
     let is_plain = |name: &&String| !name.contains(['"', '\\']);
-    let order = before.filter(is_plain);
-    let order = order
-        .map(|before| format!(" before \"{before}\""))
-        .unwrap_or_default();
+    let line = before
+        .filter(is_plain)
+        .map(|before| format!("datapack enable \"{full}\" before \"{before}\""));
     let pack = Pack::look(name)?;
-    let (ids, says) = look_into(call, &commands, &pack)?;
+    let says = look_into(call, &commands, &pack)?;
+    let is_for_start = for_start(pack.files.keys());
     let text = format!(
-        "Switch on the data pack {} with {} files.{says} {RELOADS}",
+        "Switch on the data pack {} with {} files.{says}{} {RELOADS}",
         pack.shown(),
-        pack.files.len()
+        pack.files.len(),
+        at_start(is_for_start)
     );
     Ok(Plan {
         name: name.to_owned(),
-        line: format!("datapack enable \"{full}\"{order}"),
+        line,
         next: None,
-        ids,
+        is_for_start,
         question: asked(text, &pack),
         pack: Some(pack),
     })
+}
+
+/// What a question adds for a pack with such files.
+fn at_start(is_for_start: bool) -> String {
+    if is_for_start {
+        format!(" {AT_START}")
+    } else {
+        String::new()
+    }
 }
 
 impl Own for Switch {
@@ -212,8 +223,10 @@ impl Own for Switch {
 
     fn tool() -> Tool {
         let text = "Switches a data pack on or off, and loads all of them anew. One is switched on only if all \
-            in it is what datapacks.write could have written. If the server cannot read it, all is as \
-            before. A person has to agree each time.";
+            in it is what datapacks.write could have written. The server checks it first, which takes some \
+            seconds, and with a mistake nothing changes and you are told the file and why; preview does the \
+            same check. Dimensions, biomes and the like come and go with the next start. A person has to \
+            agree each time.";
         Tool::danger("datapacks.switch", text)
             .title("Switch a data pack on or off")
             .long()
@@ -234,10 +247,28 @@ impl Own for Switch {
             pack: full.clone(),
             on: input.on,
             order: None,
+            from_next_start: plan.is_for_start.then(|| AT_START.to_owned()),
+            left_out: Vec::new(),
             undo: None,
         };
+        let change = if input.on {
+            PackChange::Enable(&full)
+        } else {
+            PackChange::Disable(&full)
+        };
+        let is_own = |problem: &PackProblem| input.on && problem.pack == full;
+        check(call, change, is_own)?;
         if call.is_preview {
             return Ok(answer.into());
+        }
+        // Somebody may have been at it since it was looked at.
+        if let Some(pack) = &plan.pack
+            && Pack::look(&plan.name)?.fact() != pack.fact()
+        {
+            return Err(Stop::Refused(format!(
+                "Nothing has happened: the data pack {} has changed just now. Look at it again.",
+                plan.name
+            )));
         }
         let what = if input.on { "on" } else { "off" };
         let back = Input {
@@ -263,29 +294,30 @@ impl Own for Switch {
                 .note(&own)
                 .map_err(|error| Stop::Failed(format!("Nothing has happened: {error}.")))?;
         }
-        let end = run(call, &plan.line);
+        let how = plan.line.as_deref().map_or(How::Call(change), How::Line);
+        let end = run(call, how);
         if matches!(end, Ok(End::Unclear(_))) && call.gate.is_over() {
             // The next start looks after it.
             return Err(Stop::Unclear(
                 "The server is stopping. Nobody knows whether the pack counts.".to_owned(),
             ));
         }
-        let mut undo_it = None;
+        let mut undo_it = false;
         let done = match end {
             Err(stop) => Err(stop),
-            Ok(End::Counts(lines)) => match complaints(call, &lines, &plan.ids) {
-                Some(why) if input.on => {
-                    undo_it = Some(format!("datapack disable \"{full}\""));
-                    Err(why)
+            Ok(End::Counts(problems)) => {
+                undo_it = problems.iter().any(is_own);
+                if undo_it {
+                    Err(Stop::Failed(format!(
+                        "The server cannot read all of {}, so it is off again. {}",
+                        plan.name,
+                        told(call, problems.iter().filter(|problem| is_own(problem)))
+                    )))
+                } else {
+                    answer.left_out = left_out(call, &problems);
+                    Ok(())
                 }
-                _ => Ok(()),
             }
-            .map_err(|why| {
-                Stop::Failed(format!(
-                    "The server cannot read all of {}, so it is off again. {why}",
-                    plan.name
-                ))
-            }),
             Ok(End::Fails(why)) => Err(Stop::Failed(format!(
                 "Nothing has changed: the server cannot load the data packs that way. {why}"
             ))),
@@ -293,8 +325,11 @@ impl Own for Switch {
                 "Whether it is {what} is not known: {why}. datapacks.list tells it."
             ))),
         };
-        if let Some(line) = undo_it
-            && !matches!(run(call, &line), Ok(End::Counts(_)))
+        if undo_it
+            && !matches!(
+                run(call, How::Call(PackChange::Disable(&full))),
+                Ok(End::Counts(_))
+            )
         {
             warn!("the data pack {} should be off again and is not", plan.name);
         }

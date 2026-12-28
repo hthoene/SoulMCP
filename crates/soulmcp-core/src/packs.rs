@@ -40,7 +40,7 @@ const JSON: [&str; 6] = [
     "recipe",
     "slot_source",
 ];
-/// The same for tags.
+/// The same for tags. Those of what is only read at a start are read anew as well.
 const TAGS: [&str; 6] = [
     "block",
     "entity_type",
@@ -48,6 +48,62 @@ const TAGS: [&str; 6] = [
     "function",
     "game_event",
     "item",
+];
+/// What the server only reads when it starts. A mistake in it can keep it from starting, and only a
+/// check finds it before. Tests of the game are missing: nothing but `/test` uses them.
+const START: [&str; 52] = [
+    "banner_pattern",
+    "block_sound_set",
+    "block_transformer",
+    "cat_sound_variant",
+    "cat_variant",
+    "chat_type",
+    "chicken_sound_variant",
+    "chicken_variant",
+    "cow_sound_variant",
+    "cow_variant",
+    "damage_type",
+    "decorated_pot_pattern",
+    "dialog",
+    "dimension",
+    "dimension_type",
+    "dispense_behavior",
+    "enchantment",
+    "enchantment_provider",
+    "frog_variant",
+    "instrument",
+    "jukebox_song",
+    "painting_variant",
+    "pig_sound_variant",
+    "pig_variant",
+    "sulfur_cube_archetype",
+    "timeline",
+    "trade_set",
+    "trial_spawner",
+    "trim_material",
+    "trim_pattern",
+    "villager_trade",
+    "wolf_sound_variant",
+    "wolf_variant",
+    "world_clock",
+    "worldgen/biome",
+    "worldgen/block_state_provider",
+    "worldgen/carver",
+    "worldgen/density_function",
+    "worldgen/feature",
+    "worldgen/flat_level_generator_preset",
+    "worldgen/material_condition",
+    "worldgen/material_rule",
+    "worldgen/multi_noise_biome_source_parameter_list",
+    "worldgen/noise",
+    "worldgen/noise_settings",
+    "worldgen/placed_feature",
+    "worldgen/processor_list",
+    "worldgen/structure",
+    "worldgen/structure_set",
+    "worldgen/template_pool",
+    "worldgen/world_preset",
+    "zombie_nautilus_variant",
 ];
 
 /// Commands that run others and whose words tell which.
@@ -96,6 +152,8 @@ pub enum Part {
     Function(String),
     /// Something else, by its id.
     Json(String),
+    /// Something that counts only from the next start of the server on, by its id.
+    Start(String),
     /// A tag, by its id. `runs` are the functions of a tag that the server runs by itself.
     Tag {
         /// Its id.
@@ -127,12 +185,13 @@ impl Part {
         let unknown = || {
             format!(
                 "{} cannot be there. Agents write {META}, data/<name>/function/*.mcfunction, \
-                 data/<name>/tags/<kind>/*.json for {}, and data/<name>/<kind>/*.json for {}. All else \
-                 counts from the next start of the server only, and a mistake in it could keep the server from \
-                 starting, so a person puts it there.",
+                 data/<name>/<kind>/*.json for {} and what counts from the next start of the server on: {}. \
+                 And tags, data/<name>/tags/<kind>/*.json, for the latter and for {}. A person puts all else \
+                 there, such as structures.",
                 shown(),
-                TAGS.join(", "),
-                JSON.join(", ")
+                JSON.join(", "),
+                START.join(", "),
+                TAGS.join(", ")
             )
         };
         let ["data", space, rest @ ..] = names.as_slice() else {
@@ -146,25 +205,42 @@ impl Part {
             name.map(|name| format!("{space}:{name}"))
                 .ok_or_else(unknown)
         };
-        match rest {
-            ["function", name @ ..] if !name.is_empty() => {
-                Ok(Self::Function(id(name, ".mcfunction")?))
-            }
-            ["tags", kind, name @ ..] if TAGS.contains(kind) && !name.is_empty() => {
-                let id = id(name, ".json")?;
-                let runs = match (*kind, id.as_str()) {
-                    ("function", "minecraft:tick") => Some("in each tick"),
-                    ("function", "minecraft:load") => Some("at each start and reload"),
-                    _ => None,
-                };
-                Ok(Self::Tag { id, runs })
-            }
-            [kind, name @ ..] if JSON.contains(kind) && !name.is_empty() => {
-                Ok(Self::Json(id(name, ".json")?))
-            }
-            _ => Err(unknown()),
+        if let ["function", name @ ..] = rest {
+            return Ok(Self::Function(id(name, ".mcfunction")?));
         }
+        if let ["tags", rest @ ..] = rest {
+            let tag = below(&TAGS, rest).or_else(|| below(&START, rest));
+            let (kind, name) = tag.ok_or_else(unknown)?;
+            let id = id(name, ".json")?;
+            let runs = match (kind, id.as_str()) {
+                ("function", "minecraft:tick") => Some("in each tick"),
+                ("function", "minecraft:load") => Some("at each start and reload"),
+                _ => None,
+            };
+            return Ok(Self::Tag { id, runs });
+        }
+        if let Some((_, name)) = below(&JSON, rest) {
+            return Ok(Self::Json(id(name, ".json")?));
+        }
+        let (_, name) = below(&START, rest).ok_or_else(unknown)?;
+        Ok(Self::Start(id(name, ".json")?))
     }
+
+    /// Whether the file with this path counts only from the next start of the server on.
+    pub fn is_for_start(path: &str) -> bool {
+        matches!(Self::of(path), Ok(Self::Start(_)))
+    }
+}
+
+/// Which of these kinds a path begins with, and what stands behind it.
+fn below<'a, 'n>(
+    kinds: &[&'static str],
+    path: &'a [&'n str],
+) -> Option<(&'static str, &'a [&'n str])> {
+    kinds.iter().find_map(|kind| {
+        let (folders, name) = path.split_at_checked(kind.split('/').count())?;
+        (folders.join("/") == *kind && !name.is_empty()).then_some((*kind, name))
+    })
 }
 
 impl Part {
@@ -177,10 +253,26 @@ impl Part {
                 .get("rewards")?
                 .get("function")
                 .map(|_| "runs a function by itself for each player who has done what it asks for"),
+            Self::Start(_) if has_text(&value, "minecraft:run_function", "run_function") => {
+                Some("runs a function by itself while it works, from the next start on")
+            }
+            Self::Start(id) => id
+                .starts_with("minecraft:")
+                .then_some("takes the place of what the game itself has"),
             Self::Tag { .. } => (value.get("replace")? == true)
                 .then_some("replaces what all packs before it have in this tag"),
             Self::Meta | Self::Function(_) => None,
         }
+    }
+}
+
+/// Whether one of two texts is anywhere in it.
+fn has_text(value: &Value, one: &str, other: &str) -> bool {
+    match value {
+        Value::String(text) => text == one || text == other,
+        Value::Array(all) => all.iter().any(|value| has_text(value, one, other)),
+        Value::Object(all) => all.values().any(|value| has_text(value, one, other)),
+        _ => false,
     }
 }
 
@@ -220,7 +312,7 @@ impl Bounds<'_> {
                 }
                 Ok(())
             }
-            Part::Json(_) | Part::Tag { .. } => json(text).map(drop),
+            Part::Json(_) | Part::Start(_) | Part::Tag { .. } => json(text).map(drop),
         }
     }
 

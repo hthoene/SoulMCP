@@ -5,7 +5,7 @@ server is killed meanwhile.
 
 usage: packs.py [trial]...
 
-Without a word all of them, side by side: writes, hostile, killed, plain, tasks.
+Without a word all of them, side by side: writes, worlds, hostile, killed, plain, tasks.
 
 Builds the packages first; SKIP_BUILD=1 uses those in dist/. By starting the server you accept Minecraft's
 EULA (https://aka.ms/MinecraftEULA).
@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from agents import Place, until
 from orders import MORE
@@ -25,6 +26,10 @@ META = '{"pack": {"description": "Ours", "min_format": 129, "max_format": 129}}'
 LOAD = "data/minecraft/tags/function/load.json"
 FREE = "[commands]\nfree = true\n"
 WAITS = "waiting for a person"
+# A dimension with a type and a biome of its own.
+MALL, LOW, AISLE = "data/shop/dimension/mall.json", "data/shop/dimension_type/low.json", "data/shop/worldgen/biome/aisle.json"
+LAND = """{"type": "shop:low", "generator": {"type": "minecraft:flat", "settings": {"biome": "shop:aisle", "features": false,
+    "lakes": false, "layers": [{"block": "minecraft:stone", "height": 3}], "structure_overrides": []}}}"""
 TASKS = "io.modelcontextprotocol/tasks"
 
 
@@ -116,10 +121,13 @@ def writes(name):
     before = {path.relative_to(folder): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
     for what, given in broken.items():
         well, told, _ = write(agreed, given)
-        check(f"{what} that is broken", not well and "as before" in str(told), told)
+        name = next(iter(given))
+        check(f"{what} that is broken", not well and "Nothing has happened" in str(told) and f"file/shop {name}" in str(told), told)
         now = {path.relative_to(folder): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
         check(f"{what}: the files are as before", now == before, sorted(map(str, now)))
     server.expect("the old one counts", "function shop:open", "the second one")
+    well, told = chief.call("datapacks_write", pack="shop", files=files(broken["a recipe"]), preview=True)
+    check("a preview finds it, too", not well and "data/shop/recipe/a.json" in str(told), told)
     well, told, _ = write(agreed, {"pack.mcmeta": META, "data/bad/recipe/a.json": "{}"}, pack="bad")
     check("a new one that is broken", not well and not folder.with_name("bad").exists(), told)
 
@@ -145,6 +153,19 @@ def writes(name):
     well, told, _ = agreed("datapacks_switch", pack="shop", on=True)
     check("on", well and told["on"], told)
     server.expect("now it counts", "function shop:open", "while it is off")
+    well, told, _ = write(agreed, {"pack.mcmeta": META, "data/last/function/a.mcfunction": "say last\n"}, pack="last")
+    check("another one", well and told["on"], told)
+    well, told, _ = agreed("datapacks_switch", pack="shop", on=False)
+    before = told["undo"] if well else 0
+    check("off before another one", well, told)
+    well, told, _ = agreed("undo_run", number=before)
+    names = [one["name"] for one in chief.call("datapacks_list")[1]["packs"] if one["on"]]
+    check("back at its place in the order", well and names.index("file/shop") < names.index("file/last"), (told, names))
+    # What somebody else has broken is told, and no reason to refuse.
+    other = folder.with_name("last") / "data/last/function/b.mcfunction"
+    other.write_text("give\n")
+    well, told, _ = write(agreed, {"data/shop/function/x.mcfunction": "say x\n"})
+    check("what is left out of another pack", well and "file/last data/last/function/b.mcfunction" in str(told["left-out"]), told)
     # What a person has put there is not switched on by an agent if it could not have written it.
     evil = folder.with_name("evil")
     (evil / "data/evil/function").mkdir(parents=True)
@@ -157,6 +178,59 @@ def writes(name):
     well, told, _ = agreed("undo_run", number=new)
     check("the whole pack goes", well and not folder.exists(), told)
     return end(server, "Failed to load function", "Registry loading errors", "Couldn't (load|read)", "tag", "shop", "bad:", "Broken")
+
+
+def worlds(name):
+    """What is only read at a start: checked before, there after a restart, and gone again."""
+    server, chief, agreed = begun(name, FREE)
+    check, folder = server.check, server.folder / "world/datapacks/shop"
+    vanilla = next((server.folder / "cache/vanilla").glob("*/data/minecraft"))
+    good = {"pack.mcmeta": META, MALL: LAND, LOW: (vanilla / "dimension_type/overworld.json").read_text(),
+            AISLE: (vanilla / "worldgen/biome/plains.json").read_text()}  # fmt: skip
+    broken = {
+        "a biome": ({AISLE: '{"temperature": "warm"}'}, "biome shop:aisle"),
+        "no JSON": ({AISLE: "{"}, "no JSON"),
+        "a dimension": ({MALL: LAND.replace("shop:aisle", "shop:nowhere")}, "shop:mall"),
+        "a type that is not there": ({MALL: LAND.replace("shop:low", "shop:high")}, "shop:mall"),
+        "a tag": ({"data/minecraft/tags/worldgen/biome/is_overworld.json": '{"values": ["shop:aisle"]}'}, "required"),
+    }
+    for what, (given, why) in broken.items():
+        well, told, _ = write(agreed, good | given)
+        check(f"{what} that is broken", not well and "Nothing has happened" in str(told) and why in str(told) and not folder.exists(), told)
+    check("only the first mistake of a dimension", "first mistake" in str(write(agreed, good | broken["a dimension"][0])[1]), "it does not say so")
+
+    # One check at a time: the others are told to try again.
+    given = {"pack": "shop", "files": files(good), "preview": True}
+    with ThreadPoolExecutor(4) as pool:
+        told = [one.result() for one in [pool.submit(chief.call, "datapacks_write", **given) for _ in range(4)]]
+    busy = [told for well, told in told if not well]
+    check("several at once", 0 < len(busy) < 4 and all("busy" in str(one) and "Try again" in str(one) for one in busy), told)
+
+    given = good | {"data/minecraft/tags/worldgen/biome/is_overworld.json": '{"values": [{"id": "shop:aisle", "required": false}]}'}
+    well, told, question = write(agreed, given)
+    check("a good one", well and told["is-new"] and told["on"], told)
+    check("the answer says from when on", well and "next start" in str(told.get("from-next-start")), told)
+    check("so does the question", "next start" in str(question), question)
+    made = told["undo"] if well else 0
+    server.expect("it is not there yet", "execute in shop:mall run seed", "(?i)unknown dimension|unknown")
+    server.stop()
+    server.go_on()
+    server.expect("it is there after a restart", "execute in shop:mall run seed", "Seed")
+    server.expect("with its biome", "execute in shop:mall positioned 0 0 0 run locate biome shop:aisle", "(?i)aisle")
+    well, told, _ = write(agreed, {AISLE: '{"temperature": "warm"}'})
+    check("a mistake in one that is on", not well and "biome shop:aisle" in str(told), told)
+    well, told, _ = write(agreed, {AISLE: None})
+    check("a biome that is needed does not go", not well and "Nothing has happened" in str(told), told)
+    well, told, question = agreed("datapacks_switch", pack="shop", on=False)
+    check("off", well and "next start" in str(told.get("from-next-start")) and "next start" in str(question), (told, question))
+    well, told, _ = agreed("datapacks_switch", pack="shop", on=True)
+    check("on", well and "next start" in str(told.get("from-next-start")), told)
+    well, told, question = agreed("undo_run", number=made)
+    check("the whole pack goes", well and not folder.exists() and "next start" in str(told.get("note")) and "next start" in str(question), (told, question))
+    server.stop()
+    server.go_on()
+    server.expect("so does the dimension", "execute in shop:mall run seed", "(?i)unknown")
+    return end(server, "shop:mall")
 
 
 def hostile(name):
@@ -173,7 +247,7 @@ def hostile(name):
 
     function = "data/shop/function/b.mcfunction"
     for path in ("../../../ops.json", "data/shop/function/../../../../../../ops.json", "/etc/passwd", "data\\shop\\a",
-                 "data/shop/function/..", "data/shop/dimension/a.json", "data/shop/worldgen/biome/a.json",
+                 "data/shop/function/..", "data/shop/dimension/a.nbt", "data/shop/worldgen/a.json",
                  "data/shop/structure/a.nbt", "evil/data/shop/function/a.mcfunction"):  # fmt: skip
         refused(path, {path: "{}"}, "cannot be there" if path.startswith(("evil", "data/shop/d", "data/shop/w", "data/shop/s")) else "is no path")
     for pack in ("..", "../shop", "a/b", "", ".hidden", "file/../x", "vanilla\u202e", "new, checked by SoulMCP"):
@@ -184,6 +258,7 @@ def hostile(name):
                  "$scoreboard objectives modify a displayname $(a)$(b)", "debug function shop:a"):  # fmt: skip
         refused(line, {function: line})
     refused("a click", {"data/shop/loot_table/a.json": '{"x": {"click_event": {"action": "run_command"}}}'}, "command")
+    refused("a click in a dialog", {"data/shop/dialog/a.json": '{"action": {"type": "run_command"}}'}, "command")
     refused("a filter", {"pack.mcmeta": '{"pack": {"description": "x"}, "filter": {"block": [{"path": ".*"}]}}'}, "filter")
     given = {"name": "datapacks_write", "arguments": {"pack": "shop", "files": files({function: "#" * (5 << 20)})}}
     try:
@@ -252,11 +327,13 @@ def killed(name):
         check(f"{what}: the log says so", any("had just changed" in one for one in server.lines), server.lines[:40])
         check(f"{what}: it is settled", not trial.exists(), "it is still there")
 
-    # With this one the server would not start.
-    dies("a change", "shop", {"data/shop/loot_table/a.json": '{"pools": [{"rolls": "many"}]}', "data/shop/function/a.mcfunction": "say new\n"})
-    check("the old one is back", function.read_text() == old and not (folder / "data/shop/loot_table").exists(), "it is another one")
+    # The server's check has nothing against them, but nobody knows whether it has read them.
+    land = LAND.replace("shop:low", "overworld").replace("shop:aisle", "plains")
+    dies("a change", "shop", {MALL: land, "data/shop/function/a.mcfunction": "say new\n"})
+    check("the old one is back", function.read_text() == old and not (folder / MALL).exists(), "it is another one")
     server.expect("and counts", "function shop:a", "old")
-    dies("a new one", "fresh", {"pack.mcmeta": META, "data/fresh/recipe/a.json": '{"type": 5}'})
+    server.expect("without the dimension", "execute in shop:mall run seed", "(?i)unknown")
+    dies("a new one", "fresh", {"pack.mcmeta": META, "data/fresh/dimension/a.json": land})
     check("the new one is gone", not folder.with_name("fresh").exists(), "it is there")
     numbers = [one["undo"] for one in chief.call("undo_list")[1].get("entries", []) if "fresh" in str(one)]
     check("nothing to take back", not numbers, numbers)
@@ -336,7 +413,7 @@ def tasks(name):
     return end(server)
 
 
-TRIALS = {"writes": writes, "hostile": hostile, "killed": killed, "plain": plain, "tasks": tasks}
+TRIALS = {"writes": writes, "worlds": worlds, "hostile": hostile, "killed": killed, "plain": plain, "tasks": tasks}
 
 
 if __name__ == "__main__":
