@@ -41,8 +41,10 @@ AREA = '[worlds.world]\nplot.size = 20\nworld.gamemode = "none"\n'
 GROUND = -60
 
 
-# A build that takes seconds, for a server whose limits let it.
-HUGE = "[api]\nmax-changed-blocks-of-agents = -1\n"
+# A build that takes far longer than the five seconds after which it is a job, also on a fast machine,
+# for a server whose limits let it.
+HUGE = "[api]\nmax-changed-blocks-of-agents = -1\n[limits.default]\nmax-volume = -1\n"
+WIDE = 800
 FREE = "blocks-a-call = 0\nblocks-an-hour = 0\n"
 
 
@@ -119,6 +121,19 @@ class Builder:
     def has(self, what, low, high, counts):
         there = self.counts(low, high)
         self.server.check(what, there == counts, there)
+
+
+def has_session(server, player):
+    """As WebAssembly SoulEdit reads the session of a player, an operator, some ticks after they have
+    come. Until then nothing can be built for them."""
+    start = len(player.heard)
+
+    def is_loaded():
+        asked = len(player.heard)
+        player.send("//size")
+        return "still being loaded" not in (player.hears("chat", "SoulEdit", asked) or "still being loaded")
+
+    server.check(f"SoulEdit has the session of {player.name}", until(10, is_loaded), player.heard[start:])
 
 
 def box(low, high, pattern, **more):
@@ -255,8 +270,7 @@ def stops(name):
     """`/soulmcp stop` in the middle of a very large build, and jobs that are cancelled."""
     server = begin(name, ["SOULEDIT"], HUGE, FREE)
     ann = Builder(server, "ann")
-    low, high = up(2000, 2000), up(2399, 2399, 300)
-    huge = {"world": "world", "name": "cube", "steps": [box(low, high, "50%stone,50%dirt")]}
+    huge = {"world": "world", "name": "cube", "steps": [cube()]}
 
     def goes_on():
         well, told = ann.agent.call("souledit_build", **huge)
@@ -266,13 +280,12 @@ def stops(name):
     def rests(what):
         """That nothing changes any more."""
         at = time.monotonic()
-        corners = {"from": low, "to": [low[0] + 399, high[1], low[2] + 399]}
         time.sleep(1)
-        first = corner_counts(corners)
+        first = progress()
         time.sleep(1.5)
-        server.check(f"{what}, nothing more happens ({time.monotonic() - at:.1f} s)", corner_counts(corners) == first, "it goes on")
+        server.check(f"{what}, nothing more happens ({time.monotonic() - at:.1f} s)", progress() == first, "it goes on")
 
-    def corner_counts(corners):
+    def progress():
         start = server.say("souledit status")
         time.sleep(0.5)
         return [l for l in server.lines[start:] if re.search(r"soulmcp/ann|chunks", l)]
@@ -291,16 +304,22 @@ def stops(name):
     ann.call("known as stopped", "builds", lambda told: told["builds"][0]["stopped"] and told["builds"][0]["changed"] > 0, world="world")
     ann.call("its undo", "undo", world="world")
     # A village may stand there, but none has bare stone.
-    ann.call("nothing is left", "look", lambda told: told["blocks"] == [], world="world", mask="stone",
-             **{"from": low, "to": [2399, 0, 2399]})  # fmt: skip
+    # One look covers no more than 512 by 512 columns.
+    half = WIDE // 2
+    for x, z in ((x, z) for x in (2000, 2000 + half) for z in (2000, 2000 + half)):
+        ann.call(f"nothing is left at {x}, {z}", "look", lambda told: told["blocks"] == [], world="world", mask="stone",
+                 **{"from": up(x, z), "to": [x + half - 1, 0, z + half - 1]})  # fmt: skip
     server.stop()
     return server
 
 
+def cube():
+    return box(up(2000, 2000), up(1999 + WIDE, 1999 + WIDE, 300), "50%stone,50%dirt")
+
+
 def running(server, agent, **more):
     """The number of a job that builds for several seconds."""
-    steps = [box(up(2000, 2000), up(2399, 2399, 300), "50%stone,50%dirt")]
-    well, told = agent.call("souledit_build", world="world", name="cube", steps=steps, **more)
+    well, told = agent.call("souledit_build", world="world", name="cube", steps=[cube()], **more)
     server.check("a job after five seconds", well and told.get("state") == "running", told)
     return told["job"]
 
@@ -322,6 +341,7 @@ def trusts(name):
     for who, player in players.items():
         check(f"{who} is there", player.hears("health", seconds=30), player.heard[-5:])
         expect(f"{who} is an operator", f"op {who}", "operator|Made")
+        has_session(server, player)
     anna, ben = players["anna"], players["Ben"]
     path = {"world": "world", "name": "path", "steps": [box(up(195, 205), up(234, 205), "gravel")]}
     line = (up(195, 205), up(234, 205))
@@ -394,6 +414,7 @@ def plots(name):
     anna = tester.Player(tester.build(), server, "anna")
     check("anna is there", anna.hears("health", seconds=30), anna.heard[-5:])
     expect("she is an operator", "op anna", "operator")
+    has_session(server, anna)
     expect("the agent may use the functions for plots", "soulmcp key allow helper soulplots.*", "")
 
     def trust():
@@ -489,13 +510,7 @@ def grants(name):
     anna.send("/soulmcp trust helper")
     anna.send((anna.hears("chat", "To agree, type", start) or "").split("type ")[-1].strip())
     check("she trusts it", anna.hears("chat", "on your behalf now", start), anna.heard[start:])
-    # As WebAssembly SoulEdit reads her session some ticks after she has come, and until then she is not there.
-    def is_loaded():
-        asked = len(anna.heard)
-        anna.send("//size")
-        return "still being loaded" not in (anna.hears("chat", "SoulEdit", asked) or "still being loaded")
-
-    check("SoulEdit has her session", until(10, is_loaded), anna.heard[start:])
+    has_session(server, anna)
     # Over the regions home and yard, and over the plots 1;1 and 2;1 of somebody else.
     path = {"world": "world", "name": "path", "steps": [box(up(195, 205), up(234, 205), "gravel")]}
     line = {"world": "world", "name": "line", "steps": [box(up(4, 10), up(60, 10), "glass")]}
