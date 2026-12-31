@@ -329,6 +329,8 @@ def histories(name):
     ann = family.join("Ann")
     do("op Ann", "Ann")
     do("execute in minecraft:cellar run tp Ann 77 -50 7", "Teleported")
+    # Told at once; she is there when the chunks around are loaded.
+    family.becomes("Ann is in cellar", lambda: passes("in minecraft:cellar if entity @a[name=Ann,distance=0..]"))
     family.reads(ann, "//frb * 20 1h", "125")
     family.check("//frb in cellar", passes(f"in minecraft:cellar {none}"), "the gold is there")
     ann.leave()

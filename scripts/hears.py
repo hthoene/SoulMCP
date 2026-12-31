@@ -91,7 +91,7 @@ def hears(name):
     waits = threads.submit(eye.call, "events_wait", kinds=["players.left"], seconds=40)
     time.sleep(0.5)
     begin = time.monotonic()
-    expect("the right goes", "soulmcp key deny eye players.list", "")
+    expect("the right goes", "soulmcp key deny eye players.list", "eye may no longer use")
     well, told = waits.result()
     check("who waits is sent away", not well and time.monotonic() - begin < 5, told)
     (kind, fields, _), _ = told_soon("Ann leaves", ear, "players.left", does=ann.leave)
@@ -111,7 +111,7 @@ def hears(name):
     ban = lambda: server.say("ban-ip 198.51.100.9 Bots")
     (kind, fields, _), _ = told_soon("an address", eye, "players.banned", does=ban)
     check("it is hidden", fields["address"] == "<address 1>" and "player" not in fields, fields)
-    server.expect("its right goes", "soulmcp key deny eye players.bans", "")
+    server.expect("its right goes", "soulmcp key deny eye players.bans", "eye may no longer use")
     well, told = eye.call("events_wait", kinds=["players.banned"], seconds=0)
     check("no bans without the right to read them", not well and "no kind players.banned" in told, told)
 
