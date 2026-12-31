@@ -83,7 +83,7 @@ def calls(server, agent):
     check("others read who asks for what", well and hidden and "5000" not in str(told), told)
     message = reader.ask("resources/read", {"uri": "soulmcp://log/latest"})[1]
     check("nor in the resource", "result" in message and "5000" not in str(message), message)
-    server.expect("with the right", "soulmcp key allow reader soulmcp.see.private", "")
+    server.expect("with the right", "soulmcp key allow reader soulmcp.see.private", "reader may use")
     well, told = reader.call("log_read", text="5000")
     check("it is read", well and "coins: 5000" in str(told), told)
     server.expect("a yes", "soulmcp yes 1", "may go on")
@@ -146,11 +146,11 @@ def beside(server, agent):
     fields = [(event["kind"], event["fields"]) for event in told["events"]]
     check("told by itself", fields == [("shop.repriced", {"item": "minecraft:dirt", "coins": 1})], told)
     check("soon", time.monotonic() - begin < 3 and not told.get("missed"), time.monotonic() - begin)
-    server.expect("without the right", "soulmcp key deny helper shop.price", "")
+    server.expect("without the right", "soulmcp key deny helper shop.price", "helper may no longer use")
     check("nothing leans on it", "shop.repriced" not in names("events") and "shop_sale" not in names("prompts"), "it does")
     well, told = agent.call("events_wait", kinds=["shop.*"], after=first["last"], seconds=0)
     check("and nothing more is told", not well, told)
-    server.expect("with it again", "soulmcp key allow helper shop.price", "")
+    server.expect("with it again", "soulmcp key allow helper shop.price", "helper may use")
 
 
 def test(server):

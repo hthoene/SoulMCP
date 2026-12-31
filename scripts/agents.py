@@ -354,7 +354,7 @@ def seeks(name):
     wrong("a side", "world_view", "", at=[34, -58, 34], side="up")
     wrong("inside a block", "world_view", "", at=[34, -58, 34], eye=[34, -57, 34])
     check("it cannot build", not {"world_put_block", "entities_spawn", "entities_remove"} & set(agent.functions()), agent.functions())
-    expect("less worlds", "soulmcp key deny scout soulmcp.world.hills", "")
+    expect("less worlds", "soulmcp key deny scout soulmcp.world.hills", "scout may no longer use")
     for function, given in (("worlds_find", {"what": "village"}), ("world_search", {"around": [0, 0, 0]}),
                             ("world_block", {"position": [0, 0, 0]}), ("world_view", {"at": [0, 0, 0]})):  # fmt: skip
         wrong(f"{function} in a world it may not touch", function, "", world="hills", **given)
@@ -381,7 +381,7 @@ def builds(name):
 
     def agrees(what, function, text, **given):
         told = call(f"{what}: a person is asked", function, lambda told: text in told["what"], **given)
-        expect(f"{what}: yes", f"soulmcp yes {told['job']}", "")
+        expect(f"{what}: yes", f"soulmcp yes {told['job']}", "may go on")
         return call(f"{what}: done", "jobs_wait", lambda told: told["state"] == "done", job=told["job"]).get("result", {})
 
     def back(what, answer):
@@ -422,7 +422,7 @@ def builds(name):
     wrong("a command block on wheels", "entities_spawn", "", kind="command_block_minecart", position=[20, -60, 20])
     agrees("a creeper", "entities_spawn", "creeper", kind="creeper", position=[40, -60, 40])
     expect("without it", "kill @e[type=creeper]", "Killed")
-    server.expect("and what it dropped", "kill @e[type=item]", "")
+    server.expect("and what it dropped", "kill @e[type=item]", "Killed|No entity")
 
     expect("a cart", "summon chest_minecart 24 -60 24 {Items:[{Slot:0b,id:emerald,count:7}]}", "Summoned")
     expect("a pig", "summon pig 22 -60 22 {NoAI:1b,Health:4f}", "Summoned")
@@ -507,7 +507,7 @@ def shows(name):
     board("as before", lambda told: scores(told)[0] == ("Ben", 9), objective="kills")
     back("the first score", first)
     board("without him", lambda told: scores(told) == [("Ann", 7), ("Total", 7)], objective="kills")
-    expect("a line of a plugin", "scoreboard players display numberformat Total kills fixed many", "")
+    expect("a line of a plugin", "scoreboard players display numberformat Total kills fixed many", "number format")
     gone = change("away with it", "remove-objective", objective="kills")
     board("nothing is there", lambda told: goals(told) == {})
     twice = back("the objective", gone)
@@ -533,7 +533,7 @@ def shows(name):
     joined = change("two in it", "join-team", team="red", players=["Ann", "Ben"])
     board("the team", lambda told: told["members"] == ["Ann", "Ben"] and told["teams"][0]["color"] == "dark_red"
           and told["teams"][0]["prefix"]["text"] == "[Red]" and not told["teams"][0]["friendly-fire"], team="red")  # fmt: skip
-    expect("with its blank", "team list", "")
+    expect("with its blank", "team list", "team")
     board("of a player", lambda told: told["teams"][0]["name"] == "red", player="ann")
     change("a blue one", "set-team", team="blue")
     moved = change("she changes sides", "join-team", team="blue", players=["Ann"])
@@ -575,7 +575,7 @@ def shows(name):
     call("she has it", "advancements_list", lambda told: [one["id"] for one in told["advancements"]] == ["story/mine_stone"]
          and told["advancements"][0]["title"].startswith("Stone Age: ") and told["done"] == 1, player="Ann", only="done")  # fmt: skip
     wrong("twice", "advancements_grant", "already", player="Ann", advancement="story/mine_stone")
-    expect("a part of one", "advancement grant Ann only adventure/kill_all_mobs minecraft:zombie", "")
+    expect("a part of one", "advancement grant Ann only adventure/kill_all_mobs minecraft:zombie", "Granted|Couldn.t grant")
     part = call("the rest", "advancements_grant", lambda told: told["done"], player="Ann", advancement="adventure/kill_all_mobs")
     back("the rest", part)
     call("the part stays", "advancements_list", lambda told: told["advancements"][0].get("progress", "").startswith("1/"),
@@ -587,7 +587,7 @@ def shows(name):
 
     call("data packs", "datapacks_list", lambda told: told["packs"][0]["name"] == "vanilla" and told["packs"][0]["on"]
          and "file/off" in [one["name"] for one in told["packs"]])  # fmt: skip
-    expect("switched off", 'datapack disable "file/off"', "")
+    expect("switched off", 'datapack disable "file/off"', "Disabling|not enabled")
     call("it is off", "datapacks_list", lambda told: {"name": "file/off", "on": False} in told["packs"])
 
     expect("a wolf", "summon wolf 8 -60 8 {NoAI:1b,Health:5f,Owner:[I;1,2,3,4],CustomName:'Rex',"
@@ -739,8 +739,8 @@ def test(name):
     check("leave room for others", "me" in old.functions(), "no")
     for one in held:
         one.close()
-    expect("no key", "soulmcp key remove old", "")
-    expect("no key at all", "soulmcp key remove new", "")
+    expect("no key", "soulmcp key remove old", "old is removed")
+    expect("no key at all", "soulmcp key remove new", "new is removed")
     check("closed without a key", until(5, lambda: not server.is_open()), "still open")
     server.stop()
     server.check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
@@ -805,7 +805,7 @@ def deletes(name):
          world="old", preview=True)  # fmt: skip
     asked = call("asks", "worlds_delete", lambda told: "nobody is in it" in told["what"], world="old")
     server.check("nothing has happened", worlds.place.is_dir() and not worlds.kept(), "it is gone")
-    server.expect("the yes", f"soulmcp yes {asked['job']}", "")
+    server.expect("the yes", f"soulmcp yes {asked['job']}", "may go on")
     server.check("it is deleted", until(20, lambda: worlds.kept() and not worlds.place.exists()), worlds.kept())
     call("its end", "jobs_wait", lambda told: told["result"]["undo"] == 1, job=asked["job"])
     call("it is gone", "worlds_list", lambda told: len(told["worlds"]) == 3 and told["not-loaded"] == [])
@@ -815,10 +815,10 @@ def deletes(name):
     call("undo.run", "undo_run", lambda told: "note" not in told, number=1)
     worlds.is_whole("it is back")
     server.check("in one place", worlds.place.is_dir() and not worlds.kept(), worlds.kept())
-    server.expect("agrees for ever", "soulmcp key confirm gardener never", "")
+    server.expect("agrees for ever", "soulmcp key confirm gardener never", "gardener never asks")
     call("deletes again", "worlds_delete", lambda told: told["undo"] == 2, world="old")
-    server.expect("a person takes it back", "soulmcp undo 2", "")
-    server.check("and it is there", until(20, worlds.place.is_dir), "it is not")
+    server.say("soulmcp undo 2")
+    server.check("a person takes it back", until(20, worlds.place.is_dir), "it is not")
     server.stop()
     server.check("a clean log", not [l for l in server.lines if re.search("panicked|leaked|ERROR", l)], "see the log")
     return server
@@ -861,7 +861,7 @@ def sets(name):
     ):
         well, told = agent.call("worlds_set", **given)
         check(f"wrong: {what}", not well and why in told, told)
-    server.expect("less worlds", "soulmcp key deny weatherman soulmcp.world.world_nether", "")
+    server.expect("less worlds", "soulmcp key deny weatherman soulmcp.world.world_nether", "weatherman may no longer use")
     well, told = agent.call("worlds_set", weather="clear")
     check("not for worlds it may not touch", not well and "share" in told, told)
     call("but its own border", "worlds_set", border={"width": 90, "seconds": 5})
@@ -894,7 +894,7 @@ def room(name):
     server.go_on()
 
     def ends(job):
-        server.expect(f"yes to {job}", f"soulmcp yes {job}", "")
+        server.expect(f"yes to {job}", f"soulmcp yes {job}", "may go on")
         return agent.call("jobs_wait", job=job)[1]
 
     jobs = [agent.call("worlds_delete", world=world)[1]["job"] for world in ("old", "new")]
@@ -907,7 +907,7 @@ def room(name):
     check("the first one comes back", well and (place / "old").is_dir(), told)
     check("now there is room", ends(again["job"])["state"] == "done", again)
 
-    server.expect("less worlds", "soulmcp key deny gardener soulmcp.world.new", "")
+    server.expect("less worlds", "soulmcp key deny gardener soulmcp.world.new", "gardener may no longer use")
     number = agent.call("undo_list")[1]["undos"][0]["number"]
     well, told = agent.call("undo_run", number=number)
     check("not a world it may not touch any more", not well and "may not touch" in told, told)
@@ -999,7 +999,7 @@ def operates(name):
     def agrees(what, is_right, **given):
         well, told = agent.call("server_restart", **given)
         check(f"{what}: a person is asked", well and is_right(told["what"]), told)
-        expect(f"{what}: yes", f"soulmcp yes {told['job']}", "")
+        expect(f"{what}: yes", f"soulmcp yes {told['job']}", "may go on")
         return agent.call("jobs_wait", job=told["job"])[1]
 
     well, told = agent.call("server_restart", cancel=True)
@@ -1015,7 +1015,7 @@ def operates(name):
     server.say("soulshale restart 900")
     check("somebody plans another one", until(5, lambda: (now := status_of(agent, "restarts")) and not near(now, planned, 60)), planned)
     planned = status_of(agent, "restarts")
-    expect("a yes for the first one", f"soulmcp yes {job}", "")
+    expect("a yes for the first one", f"soulmcp yes {job}", "may go on")
     told = agent.call("jobs_wait", job=job)[1]
     check("is none for the other", told["state"] == "not done" and "asked again as job" in told["why"], told)
     check("which stays", near(status_of(agent, "restarts"), planned), planned)
@@ -1053,7 +1053,7 @@ def backs_up(name):
         check(what, well and told.get("backup") in there(), told)
 
     check("no list without a yes of the owner", "backups_list" not in one.functions(), one.functions())
-    server.expect("the list", "soulmcp key allow one backups.list", "")
+    server.expect("the list", "soulmcp key allow one backups.list", "one may use")
     for what in ("the first", "the second", "the third, for its own first"):
         makes(what, one)
     before = there()
@@ -1068,11 +1068,11 @@ def backs_up(name):
     well, told = two.call("backups_create")
     asks = well and told["state"] == "waiting for a person" and f"{before[0]}, not made with this key" in told["what"]
     check("another key has to ask", asks and there() == before, (told, there()))
-    server.expect("a no", f"soulmcp no {told['job']}", "")
+    server.expect("a no", f"soulmcp no {told['job']}", "is told no")
     check("then nothing goes", there() == before, there())
     time.sleep(1.1)
     job = two.call("backups_create")[1]["job"]
-    server.expect("a yes", f"soulmcp yes {job}", "")
+    server.expect("a yes", f"soulmcp yes {job}", "may go on")
     well, told = two.call("jobs_wait", job=job)
     check("then the oldest goes", told["state"] == "done" and there()[0] == before[1], (told, there()))
     (server.folder / "backups").rename(server.folder / "backups-away")
@@ -1109,7 +1109,7 @@ def players(name):
 
     def agrees(what, function, text, **given):
         told = call(f"{what}: a person is asked", function, lambda told: text in told["what"], **given)
-        expect(f"{what}: yes", f"soulmcp yes {told['job']}", "")
+        expect(f"{what}: yes", f"soulmcp yes {told['job']}", "may go on")
         return call(f"{what}: done", "jobs_wait", lambda told: told["state"] == "done", job=told["job"]).get("result", {})
 
     def place(who):
@@ -1151,10 +1151,10 @@ def players(name):
     call("they stay", "jobs_cancel", job=told["job"])
     wrong("too deep", "players_teleport", "outside", players=["Ann"], position=[0, -500, 0])
     wrong("nowhere", "players_teleport", "Say where to", players=["Ann"])
-    expect("less worlds", "soulmcp key deny guard soulmcp.world.world_nether", "")
+    expect("less worlds", "soulmcp key deny guard soulmcp.world.world_nether", "guard may no longer use")
     wrong("a world it may not touch", "players_teleport", "world_nether", players=["Ann"], world="world_nether")
 
-    expect("another function", "soulmcp key allow guard worlds.load", "")
+    expect("another function", "soulmcp key allow guard worlds.load", "guard may use")
     told = agrees("out of a world", "worlds_load", "Players in it, who go to the main world: ", world="old", loaded=False)
     check("they are out", sorted(told.get("moved-players", [])) == ["Ann", "Ben", "Cem"], told)
     told = call("one after the other: a person is asked", "players_kick", lambda told: told["what"]
@@ -1224,7 +1224,7 @@ def players(name):
     call("and out again", "undo_run", number=told["undo"])
     check("with its date", made() == since, (since, made()))
     expect("with its reason", "banlist ips", "198.51.100.9.*Bots")
-    expect("an operator", "op Ben", "")
+    expect("an operator", "op Ben", "operator")
     call("an operator: a person is asked", "players_ban", lambda told: told["what"]
          == "Ban Ben. Operators among them: Ben. The agent writes: \"x'. No operator\"", players=["Ben"], reason='x". No operator')
 
@@ -1319,9 +1319,9 @@ def chat(name):
     check("and when somebody came", came and all(len(line["time"]) == 10 for line in came), came)
     well, told = reader.call("log_read", text="logged in", since="1h")
     check("in any case", well and told["lines"] == [], told)
-    expect("a right for the chat", "soulmcp key allow reader chat.read", "")
+    expect("a right for the chat", "soulmcp key allow reader chat.read", "reader may use")
     check("shows it in the log", logged(lambda text: "hello from <address" in text), "it does not")
-    expect("a right for private data", "soulmcp key allow reader soulmcp.see.private", "")
+    expect("a right for private data", "soulmcp key allow reader soulmcp.see.private", "reader may use")
     lines_of_log = logged(lambda text: "secret-four" in text)
     check("never shows a password", lines_of_log and "secret-five" not in str(lines_of_log), lines_of_log)
     came = [line for line in lines_of_log if "logged in" in line["text"]]
@@ -1331,7 +1331,7 @@ def chat(name):
     expect("it is put back", "soulmcp key lock reader all", "In force again for reader")
     text = str(logged(lambda text: "/auth <hidden>" in text))
     check("hides everything again", "/party <hidden>" in text and "secret-five" not in text, text)
-    expect("it goes", "soulmcp key remove reader", "")
+    expect("it goes", "soulmcp key remove reader", "reader is removed")
 
     expect("nobody may read it", "soulmcp key deny ear chat.read", "ear may no longer use chat.read")
     says(ann, "say between", ben)
@@ -1347,7 +1347,7 @@ def killed(name):
     """The server is killed while a world is deleted or brought back. It is whole in one place then."""
     worlds = Worlds(name)
     server, agent, call = worlds.server, worlds.agent, worlds.call
-    server.expect("agrees for ever", "soulmcp key confirm gardener never", "")
+    server.expect("agrees for ever", "soulmcp key confirm gardener never", "gardener never asks")
     call("loads", "worlds_load", world="old")
     call("deletes", "worlds_delete", world="old")
     deleting = worlds.seconds
@@ -1743,7 +1743,7 @@ def files(name):
     asked = call("asks", "files_write", lambda told: "1 lines go, 1 come" in told["what"],
                  path="plugins/Shop/config.yml", old="price: 5", new="price: 7")  # fmt: skip
     check("nothing has happened", config.read_text() == whole, config.read_text())
-    server.expect("the yes", f"soulmcp yes {asked['job']}", "")
+    server.expect("the yes", f"soulmcp yes {asked['job']}", "may go on")
     check("it is written, with its secret", until(20, lambda: config.read_text() == whole.replace("5", "7")), config.read_text())
     call("undo.run", "undo_run", number=1)
     check("as it was", config.read_text() == whole, config.read_text())
