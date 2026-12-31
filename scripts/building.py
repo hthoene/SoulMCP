@@ -415,7 +415,7 @@ def plots(name):
     check("anna is there", anna.hears("health", seconds=30), anna.heard[-5:])
     expect("she is an operator", "op anna", "operator")
     has_session(server, anna)
-    expect("the agent may use the functions for plots", "soulmcp key allow helper soulplots.*", "")
+    expect("the agent may use the functions for plots", "soulmcp key allow helper soulplots.*", "helper may use")
 
     def trust():
         start = len(anna.heard)

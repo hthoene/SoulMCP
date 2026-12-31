@@ -68,7 +68,7 @@ def serve(folder):
     server.expect("SoulPlots offers functions", "soulmcp functions soulplots", r"soulplots\.change . change")
     agents = {name: server.agent(name, "build") for name in ("anna", "carl", "dora", "area")}
     agents["eve"] = server.agent("eve", "moderate")
-    server.expect("plots", "soulmcp key allow carl soulplots.*", "")
+    server.expect("plots", "soulmcp key allow carl soulplots.*", "carl may use")
     server.expect("an area", "soulmcp key area area world 100,-64,100 119,100,119", "only within")
     (folder / "keys.json").write_text(json.dumps({name: [one.port, one.key] for name, one in agents.items()}))
     players = {name: tester.Player(tester.build(), server, name) for name in ("anna", "carl", "dora")}
