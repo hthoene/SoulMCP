@@ -2,7 +2,7 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## 0.4.0
+## 0.4.0 (2026-12-31)
 
 - **Needs Soulshale 0.1.0-beta.42 or newer.**
 - **Data packs are checked before they count:** `datapacks.write`, `datapacks.switch` and the way back of a changed pack first have the server try the packs, without changing anything. A mistake is named with its pack, file and reason, also one that would show only at the next start. `preview` does the same check.
