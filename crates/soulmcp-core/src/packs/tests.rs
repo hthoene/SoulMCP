@@ -59,6 +59,21 @@ fn a_path_stays_in_the_pack_and_among_what_can_be_checked() {
     let load = Part::of("data/minecraft/tags/function/load.json").unwrap();
     assert!(matches!(load, Part::Tag { runs: Some(_), .. }), "{load:?}");
     assert!(Part::of("data/shop/loot_table/box.json").is_ok());
+    let start = |id: &str| Ok(Part::Start(id.to_owned()));
+    for path in ["dimension/a", "worldgen/biome/a", "enchantment/a"] {
+        let path = format!("data/shop/{path}.json");
+        assert_eq!(Part::of(&path), start("shop:a"), "{path}");
+        assert!(Part::is_for_start(&path));
+    }
+    assert_eq!(
+        Part::of("data/shop/worldgen/noise/deep/a.json"),
+        start("shop:deep/a")
+    );
+    // The server reads these at each reload.
+    for path in ["tags/worldgen/biome/a", "loot_table/a"] {
+        let path = format!("data/shop/{path}.json");
+        assert!(Part::of(&path).is_ok() && !Part::is_for_start(&path));
+    }
     let bad = [
         "",
         "..",
@@ -71,11 +86,13 @@ fn a_path_stays_in_the_pack_and_among_what_can_be_checked() {
         "data/shop/function",
         "data/shop/function/a\\b.mcfunction",
         "data/shop/function/A.mcfunction",
-        "data/shop/dimension/a.json",
-        "data/shop/worldgen/biome/a.json",
+        "data/shop/dimension/a.nbt",
+        "data/shop/worldgen/a.json",
+        "data/shop/worldgen/biome.json",
+        "data/shop/worldgen/nothing/a.json",
         "data/shop/structure/a.nbt",
-        "data/shop/tags/worldgen/biome/a.json",
-        "data/shop/enchantment/a.json",
+        "data/shop/tags/worldgen/a.json",
+        "data/shop/test_instance/a.json",
         "overlay/data/shop/function/a.mcfunction",
         "pack.png",
     ];
@@ -209,6 +226,12 @@ fn a_file_says_what_it_does_beside_being_there() {
     let replaces = effect(tag, r#"{"replace": true, "values": []}"#);
     assert!(replaces.is_some_and(|what| what.contains("replaces")));
     assert_eq!(effect(tag, r#"{"values": []}"#), None);
+    let run = r#"{"effects": {"minecraft:tick": [{"effect": {"type": "run_function"}}]}}"#;
+    let runs = effect("data/shop/enchantment/a.json", run);
+    assert!(runs.is_some_and(|what| what.contains("by itself")));
+    let own = effect("data/minecraft/worldgen/biome/plains.json", "{}");
+    assert!(own.is_some_and(|what| what.contains("the game itself")));
+    assert_eq!(effect("data/shop/worldgen/biome/a.json", "{}"), None);
 }
 
 #[test]

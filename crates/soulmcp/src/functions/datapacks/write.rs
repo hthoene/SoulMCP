@@ -10,7 +10,8 @@ use soulmcp_core::told::{Question, Stop};
 use super::super::undo::room::{Room, day, until};
 use super::super::{Own, Reply};
 use super::change::{
-    Change, Coming, Pack, also_in_others, asked, change, effects, id, may_change, name_of,
+    AT_START, Change, Coming, Pack, Written, also_in_others, asked, change, effects, for_start, id,
+    may_change, name_of, try_out,
 };
 
 /// Files in one call.
@@ -22,7 +23,7 @@ record! {
     /// A file of the pack.
     pub struct File {
         /// Its path in the pack: `pack.mcmeta`, `data/shop/function/open.mcfunction`,
-        /// `data/minecraft/tags/function/load.json`.
+        /// `data/minecraft/tags/function/load.json`, `data/shop/worldgen/biome/hill.json`.
         path: String,
         /// The whole new content. Without it the file goes.
         text: Option<String>,
@@ -51,6 +52,10 @@ record! {
         on: bool,
         /// Each file with what has become of it: `new`, `changed` or `gone`.
         files: Vec<String>,
+        /// What of it counts only from the next start of the server on, if anything.
+        from_next_start: Option<String>,
+        /// What the server has left out of any pack that is on, and why. None of it is in these files.
+        left_out: Vec<String> = Vec::new(),
         /// Until when undo.run can bring the old version back. It goes earlier if its room is needed.
         kept_until: Option<String>,
         /// What was kept until now and goes for good, since its room is needed.
@@ -68,8 +73,8 @@ struct Plan {
     changes: BTreeMap<String, Option<String>>,
     /// The files with what becomes of them.
     files: Vec<String>,
-    /// The ids of what is written.
-    ids: Vec<String>,
+    /// What is written.
+    written: Written,
     /// How many functions come.
     functions: usize,
     /// What a person has to know of single files: what runs by itself or takes the place of others.
@@ -95,7 +100,7 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
             "a new pack is called with up to 64 letters a to z, digits, _, - and dots.".to_owned(),
         );
     }
-    let (mut changes, mut files, mut ids) = (BTreeMap::new(), Vec::new(), Vec::new());
+    let (mut changes, mut files, mut written) = (BTreeMap::new(), Vec::new(), Written::default());
     let (mut parts, mut says, mut functions) = (Vec::new(), Vec::new(), 0);
     for File { path, text } in &input.files {
         let part =
@@ -124,10 +129,10 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
                 says.insert(0, runs);
             }
             functions += usize::from(matches!(part, Part::Function(_)));
-            match &part {
-                Part::Function(id) | Part::Json(id) | Part::Tag { id, .. } => ids.push(id.clone()),
-                Part::Meta => {}
+            if let Part::Tag { id, .. } = &part {
+                written.tags.push(format!("#{id}"));
             }
+            written.files.push(path.clone());
         }
         parts.push((part, path, text));
     }
@@ -192,7 +197,7 @@ fn plan(call: &Call<'_>, input: &Input) -> Result<Plan, Stop> {
         pack,
         changes,
         files,
-        ids,
+        written,
         functions,
         says,
         room,
@@ -227,6 +232,9 @@ impl Plan {
             );
         }
         text.push_str(&effects(&self.says));
+        if for_start(self.changes.keys()) {
+            let _ = write!(text, " {AT_START}");
+        }
         text = format!("{text} {}", pack.effect());
         let words: Vec<_> = self.changes.iter().collect();
         let words = words
@@ -243,10 +251,12 @@ impl Own for Write {
 
     fn tool() -> Tool {
         let text = "Writes files of a data pack: functions, tags, loot tables, recipes, advancements, \
-            predicates, item modifiers. All in one call count together. The server reads them at once, and \
-            if it cannot, all is as before and you are told why. A function may only have commands of the game \
-            your key may run and nobody has to be asked about. A new pack is on at once. files.read shows \
-            what is in a pack, in the folder datapacks of the main world. A person has to agree each time.";
+            predicates, item modifiers, and dimensions, biomes, enchantments and all of worldgen, which count \
+            only from the next start on. All in one call count together. The server checks them first, which \
+            takes some seconds, and with a mistake nothing changes and you are told the file and why; preview \
+            does the same check. A function may only have commands of the game your key may run and nobody has \
+            to be asked about. A new pack is on at once. files.read shows what is in a pack, in the folder \
+            datapacks of the main world. A person has to agree each time.";
         Tool::danger("datapacks.write", text)
             .title("Write files of a data pack")
             .long()
@@ -266,7 +276,7 @@ impl Own for Write {
             pack,
             changes,
             files,
-            ids,
+            written,
             room,
             ..
         } = plan;
@@ -276,32 +286,39 @@ impl Own for Write {
             is_new,
             on: counts,
             files,
+            from_next_start: for_start(changes.keys()).then(|| AT_START.to_owned()),
+            left_out: Vec::new(),
             kept_until: (!is_new).then(|| until(call)),
             gone_for_good: room.names(),
             undo: None,
         };
+        if !call.is_preview {
+            let bytes: usize = changes.values().flatten().map(String::len).sum();
+            call.take_bytes(bytes as u64)?;
+        }
+        let comes = Coming::new(&pack, |to| build(pack.folder.as_ref(), to, &changes))?;
         if call.is_preview {
+            try_out(call, &pack, Some(&comes), counts, &written)?;
             return Ok(answer.into());
         }
-        let bytes: usize = changes.values().flatten().map(String::len).sum();
-        call.take_bytes(bytes as u64)?;
-        let comes = Coming::new(|to| build(pack.folder.as_ref(), to, &changes))?;
         let about = if is_new {
             format!("The data pack {} was made.", pack.name)
         } else {
             format!("The data pack {} was changed.", pack.name)
         };
-        answer.undo = Some(change(
+        let changed = change(
             call,
             Change {
                 about,
                 pack: &pack,
                 comes: Some(comes),
                 counts,
-                ids,
+                own: written,
                 named: room.numbers(),
             },
-        )?);
+        )?;
+        answer.undo = Some(changed.undo);
+        answer.left_out = changed.left_out;
         Ok(answer.into())
     }
 }

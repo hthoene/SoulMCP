@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/hthoene/SoulMCP/releases"><img src="https://img.shields.io/github/v/release/hthoene/SoulMCP?sort=semver&label=release&color=e2ac3f" alt="Latest release"></a>
-  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.41%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.41 or newer"></a>
+  <a href="https://github.com/hthoene/soulshale/releases"><img src="https://img.shields.io/badge/Soulshale-0.1.0--beta.42%20or%20newer-e2ac3f" alt="Needs Soulshale 0.1.0-beta.42 or newer"></a>
   <img src="https://img.shields.io/badge/Minecraft-26.4.1-62b47a" alt="Minecraft 26.4.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License: Apache 2.0"></a>
 </p>
@@ -57,7 +57,7 @@ SoulMCP » The agent helper waits for you:
 
 ## Start here
 
-You need a test server with [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.41 or newer, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
+You need a test server with [Soulshale](https://github.com/hthoene/soulshale/releases) 0.1.0-beta.42 or newer, and [Claude Code](https://code.claude.com/docs) or [Codex](https://developers.openai.com/codex) on the same machine. For another machine see [here](docs/remote.md).
 
 **1. Install the plugin.** Download `soulmcp.soul` from the [releases](https://github.com/hthoene/SoulMCP/releases), copy it into `plugins/` and restart the server. The one file is for Linux and macOS (x86_64 and ARM64) and for Windows (x86_64). The builds for Windows and macOS have hardly been tried yet.
 
@@ -132,7 +132,7 @@ This does not switch off the questions of SoulMCP, and `unlocked` does not switc
 | use functions of other plugins | there, for plugins that [offer some](https://github.com/hthoene/SoulKit/blob/main/docs/tools.md) |
 | take back what it has done | there, for most of what it changes |
 | run commands of the server and its plugins, under its own name | there, for [each command you allow](docs/guide.md#commands) |
-| write data packs, and switch them on and off | there, with the level `full` and [free commands](docs/guide.md#data-packs) |
+| write data packs, also for dimensions, biomes and world generation, and switch them on and off | there, with the level `full` and [free commands](docs/guide.md#data-packs) |
 | build | there, with [SoulEdit](docs/guide.md#building) |
 | plan tasks | planned |
 

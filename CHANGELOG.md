@@ -2,6 +2,14 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
+## 0.4.0
+
+- **Needs Soulshale 0.1.0-beta.42 or newer.**
+- **Data packs are checked before they count:** `datapacks.write`, `datapacks.switch` and the way back of a changed pack first have the server try the packs, without changing anything. A mistake is named with its pack, file and reason, also one that would show only at the next start. `preview` does the same check.
+- **Dimensions, biomes and world generation:** `datapacks.write` also writes `dimension`, `dimension_type`, everything in `worldgen` but structures' files, enchantments and what else the server only reads when it starts. The question and the answer say that it counts from the next start on.
+- **A pack that was switched off comes back at its old place** in the order when that is taken back, also if the pack behind it is off by then. `datapacks.switch` takes `after` beside `before`.
+- After a change the answer names what the server has left out of other packs, and somebody else's `/reload` at the same moment is no longer taken for the agent's.
+
 ## 0.3.0 (2026-12-28)
 
 - **Needs Soulshale 0.1.0-beta.41 or newer.** On beta.40 and older this version does not start.

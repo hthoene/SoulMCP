@@ -1,62 +1,60 @@
-//! Loads the data packs anew and hears how that ends.
-//!
-//! The server has no call for it, so it is the command, and that says only that it begins: what comes
-//! of it is an event, or a message that comes later. What of a pack was left out stands in the log.
+//! Checks data packs, loads them anew and hears how that ends.
 
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
-use soulkit_server::sdk::abi::log_level;
-use soulkit_server::sdk::event::{ResourcesReloaded, ServerLog};
-use soulkit_server::sdk::slots::Permission;
-use soulkit_server::sdk::{Load, Mode, Result as Done, Subscription, Text, World, raw, warn};
+use soulkit_server::sdk::event::ResourcesReloadFinish;
+use soulkit_server::sdk::{
+    Error, ErrorCode, Load, Mode, PackChange, PackProblem, Result as Done, begin_check_packs, raw,
+    reload_packs,
+};
 use soulmcp_core::gate::Call;
 use soulmcp_core::hide;
 use soulmcp_core::told::Stop;
 
-use super::super::command::program;
-use super::super::tick::failed;
-use super::super::worlds::extra::MAIN;
+use super::super::tick::{Awake, failed};
 
-/// How long the server may take. With many packs it needs some seconds.
+/// How long the server may take. With many packs it needs some seconds, and more to check those
+/// that make worlds.
 const PATIENCE: Duration = Duration::from_secs(300);
-/// How long its last lines may take to come here.
-const LINES: Duration = Duration::from_millis(400);
-/// Lines that are kept.
-const MOST_LINES: usize = 200;
-/// Letters of what the server says is wrong.
-const MOST_LETTERS: usize = 700;
+/// How often a wait looks whether it should go on.
+const LOOK: Duration = Duration::from_millis(100);
+/// Problems that are told.
+const MOST_PROBLEMS: usize = 10;
+/// Letters of each.
+const MOST_LETTERS: usize = 400;
 
-/// How often packs were loaded anew.
-static RELOADS: AtomicU64 = AtomicU64::new(0);
-/// What the log has said of problems since somebody listens.
-static LINES_HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static LOG: Mutex<Option<Subscription>> = Mutex::new(None);
+/// How one reload has ended.
+struct Ended {
+    number: u64,
+    has_failed: bool,
+    problems: Vec<PackProblem>,
+}
+
+/// Reloads that have ended since somebody waits, whoever began them.
+static ENDED: Mutex<Option<Vec<Ended>>> = Mutex::new(None);
+static NEWS: Condvar = Condvar::new();
 /// Whoever changes packs does so alone.
 static BUSY: Mutex<()> = Mutex::new(());
 
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+fn ended() -> MutexGuard<'static, Option<Vec<Ended>>> {
+    ENDED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Hears of reloads from now on. In `load`.
 pub fn listen<P: Send + 'static, M: Mode<P>>(load: &mut Load<P, M>) -> Done<()> {
-    load.on::<ResourcesReloaded>().handle(|_, _, _| {
-        RELOADS.fetch_add(1, Relaxed);
-        Ok(())
-    })?;
-    // The server copies no line while this rests.
-    let log = load.on::<ServerLog>().rested().handle(|_, _, event| {
-        let mut heard = locked(&LINES_HEARD);
-        for line in event.lines() {
-            if line.level() <= log_level::WARN && heard.len() < MOST_LINES {
-                heard.push(line.text().to_owned());
-            }
+    load.on::<ResourcesReloadFinish>().handle(|_, _, event| {
+        if let Some(ended) = &mut *ended() {
+            ended.push(Ended {
+                number: event.number(),
+                has_failed: event.failed() != 0,
+                problems: event.problems(),
+            });
+            NEWS.notify_all();
         }
         Ok(())
     })?;
-    *locked(&LOG) = Some(log);
     Ok(())
 }
 
@@ -71,76 +69,79 @@ pub fn alone() -> Result<MutexGuard<'static, ()>, Stop> {
     }
 }
 
-/// Listens to the log as long as it is there.
-struct Listens;
+/// Keeps what ends as long as it is there. It begins before the reload does, since that can end
+/// before its number is known.
+struct Hears;
 
-impl Listens {
+impl Hears {
     fn begin() -> Self {
-        locked(&LINES_HEARD).clear();
-        Self::set(true);
+        *ended() = Some(Vec::new());
         Self
-    }
-
-    fn set(listens: bool) {
-        if let Some(log) = &*locked(&LOG)
-            && let Err(error) = log.set_armed(listens)
-        {
-            warn!("the log cannot be followed: {error}");
-        }
     }
 }
 
-impl Drop for Listens {
+impl Drop for Hears {
     fn drop(&mut self) {
-        Self::set(false);
+        *ended() = None;
     }
+}
+
+/// Waits a moment for the end of the reload with this number.
+fn end(number: u64) -> Option<Ended> {
+    let take = |ended: &mut Option<Vec<Ended>>| {
+        let ended = ended.as_mut()?;
+        let place = ended.iter().position(|one| one.number == number)?;
+        Some(ended.swap_remove(place))
+    };
+    let mut all = ended();
+    if let Some(end) = take(&mut all) {
+        return Some(end);
+    }
+    let (mut all, _) = NEWS
+        .wait_timeout(all, LOOK)
+        .unwrap_or_else(PoisonError::into_inner);
+    take(&mut all)
 }
 
 /// How a reload has ended.
 #[derive(Debug)]
 pub enum End {
-    /// The packs count as they are now, except for what these lines tell.
-    Counts(Vec<String>),
-    /// The server could not read them, and goes on with what it had. The lines say why.
+    /// The packs count as they are now, except for what these tell.
+    Counts(Vec<PackProblem>),
+    /// The server could not read them, and goes on with what it had. The text says why.
     Fails(String),
     /// Nobody knows.
     Unclear(&'static str),
 }
 
-/// The lines as the agent may read them.
-fn told(call: &Call<'_>, lines: &[String]) -> String {
-    let lines = lines.iter().map(|line| call.view.hide().text(line));
-    hide::line(&lines.collect::<Vec<_>>().join(" "), MOST_LETTERS)
+fn refused(error: Error) -> Stop {
+    match error.code() {
+        ErrorCode::Limit => Stop::refused(
+            "Nothing has happened: the server is busy with other data packs. Try again.",
+        ),
+        ErrorCode::NotFound | ErrorCode::InvalidArgument | ErrorCode::Denied => {
+            Stop::Refused(format!("Nothing has happened: the server says: {error}."))
+        }
+        _ => failed(error),
+    }
 }
 
-/// Runs one of the commands that load the packs anew, and waits until they are. Whether the caller
-/// may do that is settled by now. It is not given up when nobody waits any more: what has begun has to
-/// be known.
-pub fn run(call: &Call<'_>, line: &str) -> Result<End, Stop> {
-    let world = World::find(MAIN).map_err(failed)?;
-    let listens = Listens::begin();
-    let before = RELOADS.load(Relaxed);
-    let holds = |node: &str| match node {
-        "minecraft.command.reload" | "minecraft.command.datapack" => Permission::Allow,
-        _ => Permission::Deny,
-    };
-    let ended = program::begin(call, world, line, 2, holds)?;
-    if !ended.ran.is_understood || ended.ran.successes == 0 && ended.ran.result == 0 {
-        let says = told(call, std::slice::from_ref(&ended.ran.says));
-        // The reload itself gives 0, and says that it begins.
-        if !ended.ran.is_understood || line != "reload" {
-            return Err(Stop::Refused(format!("The server says: {says}")));
-        }
-    }
-    let is_failure = |text: &Text| text.as_str().contains("commands.reload.failure");
+/// Loads the packs anew, and waits until they are. Whether the caller may do that is settled by now.
+/// It is not given up when nobody waits any more: what has begun has to be known.
+pub fn run(call: &Call<'_>, change: PackChange<'_>) -> Result<End, Stop> {
+    // The end is told between two ticks.
+    let _awake = Awake::hold()?;
+    let _hears = Hears::begin();
+    let number = reload_packs(change).map_err(refused)?;
     let begun = Instant::now();
-    let end = loop {
-        // A quick one has ended before its line has.
-        if ended.said.iter().any(is_failure) {
-            break Some(());
-        }
-        if RELOADS.load(Relaxed) != before {
-            break None;
+    loop {
+        if let Some(end) = end(number) {
+            return Ok(if end.has_failed {
+                let failed = end.problems.iter().filter(|one| one.fails_reload());
+                End::Fails(told(call, failed))
+            } else {
+                End::Counts(end.problems)
+            });
         }
         if call.gate.is_over() {
             return Ok(End::Unclear("SoulMCP is stopping"));
@@ -150,60 +151,117 @@ pub fn run(call: &Call<'_>, line: &str) -> Result<End, Stop> {
         }
         let seconds = begun.elapsed().as_secs();
         call.is_at(None, &format!("The data packs are loaded, for {seconds} s"));
-        let later = ended.later(Duration::from_millis(100));
-        if later.as_ref().is_some_and(is_failure) {
-            break Some(());
+    }
+}
+
+/// Has the server try a change of the packs without making it, and refuses one with which it could
+/// not go on or not start again. `is_own` tells the files of which all has to count.
+pub fn check(
+    call: &Call<'_>,
+    change: PackChange<'_>,
+    is_own: impl Fn(&PackProblem) -> bool,
+) -> Result<(), Stop> {
+    let _awake = Awake::hold()?;
+    let (sender, found) = channel();
+    begin_check_packs(change, move |_, problems| {
+        // Nobody waits any more if this fails.
+        let _ = sender.send(problems);
+        Ok(())
+    })
+    .map_err(refused)?;
+    let begun = Instant::now();
+    let problems = loop {
+        match found.recv_timeout(LOOK) {
+            Ok(problems) => break problems.map_err(failed)?,
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(Stop::refused(
+                    "Nothing has happened: the server is stopping.",
+                ));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if let Some(why) = call.ended_by() {
+            return Err(Stop::Failed(format!("{why} Nothing has happened.")));
+        }
+        let seconds = begun.elapsed().as_secs();
+        if begun.elapsed() > PATIENCE {
+            return Err(Stop::Failed(format!(
+                "Nothing has happened: the server has not checked the data packs within {seconds} s."
+            )));
+        }
+        call.is_at(
+            None,
+            &format!("The data packs are checked, for {seconds} s"),
+        );
+    };
+    let is_bad = |one: &&PackProblem| {
+        one.fails_reload() || one.fails_start() || one.is_left_out() && is_own(one)
+    };
+    let bad: Vec<_> = problems.iter().filter(is_bad).collect();
+    if bad.is_empty() {
+        return Ok(());
+    }
+    let what = if bad.iter().any(|one| one.fails_start()) {
+        "the server would not start with the data packs any more"
+    } else if bad.iter().any(|one| one.fails_reload()) {
+        "the server could not read the data packs any more"
+    } else {
+        "the server would leave something of it out"
+    };
+    let mut why = told(call, bad.iter().copied());
+    if bad
+        .iter()
+        .any(|one| one.fails_start() && !one.fails_reload())
+    {
+        why.push_str(
+            " Of each dimension only the first mistake of what makes its land is named, so there can be \
+             more: mend it and try again.",
+        );
+    }
+    if bad.iter().any(|one| one.id.starts_with('#')) {
+        why.push_str(
+            " A tag cannot name what itself counts only from the next start on, unless as \
+             {\"id\": \"\u{2026}\", \"required\": false}.",
+        );
+    }
+    Err(Stop::Refused(format!(
+        "Nothing has happened: {what}. {why}"
+    )))
+}
+
+/// Problems in words, each with its pack and file as far as they are known. Texts of others can be
+/// in them.
+pub fn told<'a>(call: &Call<'_>, problems: impl Iterator<Item = &'a PackProblem>) -> String {
+    let mut lines = each(call, problems);
+    let more = lines.len().saturating_sub(MOST_PROBLEMS);
+    lines.truncate(MOST_PROBLEMS);
+    if more > 0 {
+        lines.push(format!("And {more} more."));
+    }
+    lines.join(" ")
+}
+
+/// The same, one by one.
+pub fn each<'a>(call: &Call<'_>, problems: impl Iterator<Item = &'a PackProblem>) -> Vec<String> {
+    let line = |one: &PackProblem| {
+        let place = [&one.pack, &one.file, &one.id].map(String::as_str);
+        let place = match place {
+            ["", _, ""] => String::new(),
+            ["", _, id] => format!("{} {id}: ", one.registry),
+            [pack, file, _] => format!("{pack} {file}: "),
+        };
+        let text = call.view.hide().text(&format!("{place}{}", one.message));
+        let text = hide::line(&text, MOST_LETTERS);
+        if text.ends_with(['.', '\u{2026}']) {
+            text
+        } else {
+            format!("{text}.")
         }
     };
-    // The lines come in batches.
-    let waits = Instant::now();
-    while waits.elapsed() < LINES {
-        ended.later(LINES);
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    drop(listens);
-    let lines = std::mem::take(&mut *locked(&LINES_HEARD));
-    Ok(match end {
-        None => End::Counts(lines),
-        Some(()) => End::Fails(told(call, &lines)),
-    })
-}
-
-/// What of these ids the lines complain about.
-pub fn complaints(call: &Call<'_>, lines: &[String], ids: &[String]) -> Option<String> {
-    let is_named = |line: &&String| ids.iter().any(|id| names(line, id));
-    let own: Vec<_> = lines.iter().filter(is_named).cloned().collect();
-    (!own.is_empty()).then(|| told(call, &own))
-}
-
-/// Whether a line has this id in it, and not only a longer one.
-fn names(line: &str, id: &str) -> bool {
-    let is_letter = |c: char| c.is_ascii_alphanumeric() || "_-/".contains(c);
-    line.match_indices(id).any(|(at, _)| {
-        let before = line.get(..at).and_then(|text| text.chars().next_back());
-        let after = line.get(at + id.len()..);
-        let after = after.and_then(|text| text.chars().next());
-        !before.is_some_and(is_letter) && !after.is_some_and(is_letter)
-    })
+    problems.map(line).collect()
 }
 
 /// The packs that are on, in their order.
 pub fn on() -> Result<Vec<String>, Stop> {
     raw::strings(raw::data::data_packs).map_err(failed)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_line_names_an_id_only_as_a_whole() {
-        let line = "Failed to load function shop:open: Unknown command";
-        assert!(names(line, "shop:open"));
-        assert!(!names(line, "shop:op") && !names(line, "hop:open"));
-        assert!(!names(
-            "Failed to load function shop:open/now: x",
-            "shop:open"
-        ));
-    }
 }

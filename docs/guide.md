@@ -202,9 +202,11 @@ An agent of the level `operate` or `full` can run commands of the server and its
 With free commands an agent of the level `full` can also write data packs and switch them on and off: *"Make a function that greets everybody, and run it at each start."* A person is asked each time.
 
 - **What a pack does, the server does.** So SoulMCP looks at each line first: only commands of the game which this key may run and about which nobody has to be asked. That refuses `op` and `stop`, all commands of plugins, and everything in which a command could hide.
-- **A mistake changes nothing.** The server reads the pack at once. If it cannot, or if it dies meanwhile, the old version is back, and the agent is told why. `undo.run` or `/soulmcp undo` bring back any earlier version for 30 days.
+- **A mistake changes nothing.** The server checks all packs with the change first, which takes some seconds, and only then the files are written. The agent is told the file and what is wrong. If the server dies before it has read them, the old version is back. `undo.run` or `/soulmcp undo` bring back any earlier version for 30 days.
 - **All packs are loaded anew for it,** also what you have changed in others and not loaded yet, and the functions of `#minecraft:load` run again.
-- **Worlds, biomes, dimensions and enchantments** you put in yourself: they count from the next start on, and a mistake in them keeps the server from starting.
+- **Dimensions, biomes, world generation and enchantments** count from the next start on, and the question says so. The check also finds what would keep the server from starting. Of a dimension it names one mistake at a time.
+- **Look twice before land changes:** new land is made by the new files, beside what is there already. A dimension that goes is not loaded any more, its files stay. Nobody checks what is saved with a biome that goes. Make a backup first.
+- **Structures and zip files** you put in yourself.
 - Without this: `/soulmcp key deny helper datapacks.*`.
 
 ### Functions between plugins
