@@ -897,7 +897,7 @@ SoulMCP reads `<plugin>:panel` itself, the interface that `docs/panel.md` of Sou
 
 | Question | Answer |
 |---|---|
-| **Which version** | While the interface is a draft (0.x), exactly the one SoulMCP was made for. `pages.list` names plugins with another one |
+| **Which version** | 0.2 and every 1.x, since 1.0 is 0.2 with additions; of several the newest one. SoulKit's `panel::readable` decides that. `pages.list` names plugins with another one |
 | **Who asks** | For the plugin an agent, by the name of its key. The rights of players inside the plugin do not count: those of the key do (6.1) |
 | **What we do not know** | is neither shown as if we did nor changed: a kind of value, a condition, a mark of a later version. A value without a mark counts as `power` |
 | **Conflicts** | The agent names each value as it has seen it. If it is another one, nothing happens and the answer has the present one. Between that look and the change the versions of the plugin guard |

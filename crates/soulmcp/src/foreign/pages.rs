@@ -12,10 +12,9 @@ use soulkit_server::sdk::{Error, ErrorCode, Owner, Result};
 
 use super::{locked, lost};
 
-/// How long somebody waits for what a plugin only has to look up.
+/// How long somebody waits at least. For what a plugin does it is that much longer than the server,
+/// which ends each call with an answer.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// The same for what it does. The server ends each call with an answer after 30 seconds.
-const LONG: Duration = Duration::from_secs(40);
 
 /// A plugin with pages.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,10 +28,9 @@ pub struct Offers {
 }
 
 impl Offers {
-    /// Whether we can read its pages. A draft is read only by those who were made for it.
+    /// Whether we can read its pages.
     pub fn is_readable(&self) -> bool {
-        let (ours, theirs) = (panel::VERSION, self.version);
-        ours.0 == theirs.0 && (ours.0 > 0 || ours.1 == theirs.1)
+        panel::readable([self.version]).is_some()
     }
 
     /// Whether it has this function.
@@ -56,13 +54,15 @@ pub trait Owners: Send + Sync {
     fn close(&self);
 }
 
+type Version = (u32, u32);
+
 /// Those of the server.
 #[derive(Default)]
 pub struct Live {
     calls: Arc<Mutex<Calls>>,
-    /// The SDK wants names that live for ever, and there are only as many as plugins with pages were
-    /// ever loaded.
-    known: Mutex<BTreeMap<String, &'static PluginApi>>,
+    /// By plugin and the version that is looked for. The SDK wants names that live for ever, and there
+    /// are only as many as plugins with pages were ever loaded.
+    known: Mutex<BTreeMap<(String, Version), &'static PluginApi>>,
 }
 
 /// The questions whose answer is still to come.
@@ -125,20 +125,21 @@ impl Calls {
 
 impl Live {
     fn api(&self, plugin: &str) -> Result<&'static PluginApi> {
-        if let Some(api) = locked(&self.known).get(plugin) {
-            return Ok(api);
-        }
-        // So that nobody can fill the memory with names of plugins there are not.
-        if !self.offers().iter().any(|offers| offers.plugin == plugin) {
-            let why = "the plugin has no pages";
+        // Looked up each time: a plugin can come back with another version. So nobody can fill the
+        // memory with names of plugins there are not, either.
+        let offers = self.offers().into_iter().filter(|one| one.plugin == plugin);
+        let Some(found) = panel::readable(offers.map(|one| one.version)) else {
+            let why = "the plugin has no pages we can read";
             return Err(Error::new(ErrorCode::NotFound, why));
-        }
+        };
         let mut known = locked(&self.known);
         let new = || -> &'static PluginApi {
             let name = Box::leak(format!("{plugin}:{}", panel::NAME).into_boxed_str());
-            Box::leak(Box::new(PluginApi::new(name, panel::VERSION)))
+            Box::leak(Box::new(PluginApi::new(name, found.look_for)))
         };
-        Ok(known.entry(plugin.to_owned()).or_insert_with(new))
+        Ok(known
+            .entry((plugin.to_owned(), found.look_for))
+            .or_insert_with(new))
     }
 }
 
@@ -164,9 +165,11 @@ impl Owners for Live {
             locked(&self.calls).open.remove(&number);
             return Err(error);
         }
-        let patience = match function {
-            "apply" | "do" => LONG,
-            _ => PATIENCE,
+        let least = panel::patience(function);
+        let patience = if least > PATIENCE {
+            least + PATIENCE
+        } else {
+            PATIENCE
         };
         answer.recv_timeout(patience).unwrap_or_else(|end| {
             if let Some(open) = locked(&self.calls).open.get_mut(&number) {
@@ -206,10 +209,30 @@ mod tests {
 
     #[test]
     fn of_two_versions_the_one_we_can_read_counts() {
-        let (ours, other) = (panel::VERSION, (panel::VERSION.0, panel::VERSION.1 + 1));
-        let all = vec![offers("b", other), offers("a", other), offers("a", ours)];
-        assert_eq!(chosen(all), [offers("a", ours), offers("b", other)]);
-        assert!(offers("a", ours).is_readable() && !offers("b", other).is_readable());
+        let all = [
+            ("b", (2, 0)),
+            ("a", (0, 2)),
+            ("a", (1, 0)),
+            ("a", (2, 0)),
+            ("b", (0, 3)),
+        ];
+        let all = all.map(|(plugin, version)| offers(plugin, version));
+        assert_eq!(
+            chosen(all.into()),
+            [offers("a", (1, 0)), offers("b", (2, 0))]
+        );
+        for (version, is_readable) in [
+            ((0, 2), true),
+            ((1, 0), true),
+            ((1, 7), true),
+            ((2, 0), false),
+        ] {
+            assert_eq!(
+                offers("a", version).is_readable(),
+                is_readable,
+                "{version:?}"
+            );
+        }
     }
 
     #[test]

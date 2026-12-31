@@ -98,7 +98,7 @@ impl Owners for Shop {
             version,
             functions: functions.map(str::to_owned).into(),
         };
-        let other = (VERSION.0, VERSION.1 + 7);
+        let other = (2, 0);
         vec![
             offers("shop", VERSION),
             offers("soulmcp", VERSION),
