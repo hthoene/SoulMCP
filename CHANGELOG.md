@@ -2,7 +2,7 @@
 
 Versions follow [SemVer](https://semver.org); below 1.0 a breaking change raises the middle number.
 
-## 0.5.0
+## 0.5.0 (2027-01-01)
 
 - **Pages of plugins stay readable when the interface for them becomes 1.0:** SoulMCP reads version 0.2 and every 1.x. Until now a plugin on any other version than 0.2 had no pages for agents. `pages.list` still names those on a version it cannot read.
 
